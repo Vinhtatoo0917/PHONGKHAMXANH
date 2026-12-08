@@ -80,19 +80,29 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
 
   Future<void> _themCaKham() async {
     if (!_validateForm()) return;
+    final soLuong = int.tryParse(_soLuongController.text.trim());
+    final thoiLuong = int.tryParse(_thoiLuongController.text.trim());
+    if (soLuong == null || soLuong <= 0 || thoiLuong == null || thoiLuong < 5) {
+      _showSnackBar('Số lượng tối đa (>0) và thời lượng (>=5 phút) phải là số nguyên hợp lệ', isError: true);
+      return;
+    }
 
     LoadingUtils.showLoading(message: 'Đang thêm ca khám...');
-    final result = await _adminController.themCaKham(
-      tenCa: _tenCaController.text.trim(),
-      gioBatDau:
-          '${_gioBatDau!.hour.toString().padLeft(2, '0')}:${_gioBatDau!.minute.toString().padLeft(2, '0')}',
-      gioKetThuc:
-          '${_gioKetThuc!.hour.toString().padLeft(2, '0')}:${_gioKetThuc!.minute.toString().padLeft(2, '0')}',
-      soLuongToiDa: int.parse(_soLuongController.text),
-      thoiLuongKham: int.parse(_thoiLuongController.text),
-      trangThai: _trangThai,
-    );
-    LoadingUtils.hideLoading();
+    Map<String, dynamic> result;
+    try {
+      result = await _adminController.themCaKham(
+        tenCa: _tenCaController.text.trim(),
+        gioBatDau:
+            '${_gioBatDau!.hour.toString().padLeft(2, '0')}:${_gioBatDau!.minute.toString().padLeft(2, '0')}',
+        gioKetThuc:
+            '${_gioKetThuc!.hour.toString().padLeft(2, '0')}:${_gioKetThuc!.minute.toString().padLeft(2, '0')}',
+        soLuongToiDa: soLuong,
+        thoiLuongKham: thoiLuong,
+        trangThai: _trangThai,
+      );
+    } finally {
+      LoadingUtils.hideLoading();
+    }
 
     if (mounted) {
       if (result['success'] == true) {
@@ -111,20 +121,30 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
 
   Future<void> _capNhatCaKham() async {
     if (_editingCaId == null || !_validateForm()) return;
+    final soLuong = int.tryParse(_soLuongController.text.trim());
+    final thoiLuong = int.tryParse(_thoiLuongController.text.trim());
+    if (soLuong == null || soLuong <= 0 || thoiLuong == null || thoiLuong < 5) {
+      _showSnackBar('Số lượng tối đa (>0) và thời lượng (>=5 phút) phải là số nguyên hợp lệ', isError: true);
+      return;
+    }
 
     LoadingUtils.showLoading(message: 'Đang cập nhật ca khám...');
-    final result = await _adminController.capNhatCaKham(
-      maCa: _editingCaId!,
-      tenCa: _tenCaController.text.trim(),
-      gioBatDau:
-          '${_gioBatDau!.hour.toString().padLeft(2, '0')}:${_gioBatDau!.minute.toString().padLeft(2, '0')}',
-      gioKetThuc:
-          '${_gioKetThuc!.hour.toString().padLeft(2, '0')}:${_gioKetThuc!.minute.toString().padLeft(2, '0')}',
-      soLuongToiDa: int.parse(_soLuongController.text),
-      thoiLuongKham: int.parse(_thoiLuongController.text),
-      trangThai: _trangThai,
-    );
-    LoadingUtils.hideLoading();
+    Map<String, dynamic> result;
+    try {
+      result = await _adminController.capNhatCaKham(
+        maCa: _editingCaId!,
+        tenCa: _tenCaController.text.trim(),
+        gioBatDau:
+            '${_gioBatDau!.hour.toString().padLeft(2, '0')}:${_gioBatDau!.minute.toString().padLeft(2, '0')}',
+        gioKetThuc:
+            '${_gioKetThuc!.hour.toString().padLeft(2, '0')}:${_gioKetThuc!.minute.toString().padLeft(2, '0')}',
+        soLuongToiDa: soLuong,
+        thoiLuongKham: thoiLuong,
+        trangThai: _trangThai,
+      );
+    } finally {
+      LoadingUtils.hideLoading();
+    }
 
     if (mounted) {
       if (result['success'] == true) {
@@ -249,11 +269,12 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Dialog(
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDlg) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
+            maxHeight: MediaQuery.of(dialogCtx).size.height * 0.8,
           ),
           child: SingleChildScrollView(
             child: Padding(
@@ -276,7 +297,7 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
                       IconButton(
                         onPressed: _isLoading
                             ? null
-                            : () => Navigator.pop(context),
+                            : () => Navigator.pop(dialogCtx),
                         icon: const Icon(Icons.close),
                       ),
                     ],
@@ -290,7 +311,10 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
                         child: _buildTimeField(
                           'Giờ bắt đầu *',
                           _gioBatDau,
-                          (time) => setState(() => _gioBatDau = time),
+                          (time) {
+                            setState(() => _gioBatDau = time);
+                            setDlg(() {});
+                          },
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -298,7 +322,10 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
                         child: _buildTimeField(
                           'Giờ kết thúc *',
                           _gioKetThuc,
-                          (time) => setState(() => _gioKetThuc = time),
+                          (time) {
+                            setState(() => _gioKetThuc = time);
+                            setDlg(() {});
+                          },
                         ),
                       ),
                     ],
@@ -338,29 +365,24 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
                   Row(
                     children: [
                       Expanded(
-                        child: Row(
-                          children: [
-                            Radio<String>(
-                              value: 'active',
-                              groupValue: _trangThai,
-                              onChanged: (v) => setState(() => _trangThai = v!),
-                              activeColor: AppColors.primary,
-                            ),
-                            const Text('Hoạt động'),
-                          ],
+                        child: ChoiceChip(
+                          label: const Text('Hoạt động'),
+                          selected: _trangThai == 'active',
+                          onSelected: (_) {
+                            setState(() => _trangThai = 'active');
+                            setDlg(() {});
+                          },
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: Row(
-                          children: [
-                            Radio<String>(
-                              value: 'inactive',
-                              groupValue: _trangThai,
-                              onChanged: (v) => setState(() => _trangThai = v!),
-                              activeColor: AppColors.primary,
-                            ),
-                            const Text('Không hoạt động'),
-                          ],
+                        child: ChoiceChip(
+                          label: const Text('Không hoạt động'),
+                          selected: _trangThai == 'inactive',
+                          onSelected: (_) {
+                            setState(() => _trangThai = 'inactive');
+                            setDlg(() {});
+                          },
                         ),
                       ),
                     ],
@@ -395,6 +417,7 @@ class _QuanLyCaKhamViewState extends State<QuanLyCaKhamView> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

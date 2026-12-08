@@ -16,7 +16,7 @@ class OtpResetPasswordMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Mã xác nhận đặt lại mật khẩu - Phòng Khám FY');
+        return new Envelope(subject: 'Mã xác nhận đặt lại mật khẩu - Bệnh viện MediCore');
     }
 
     public function content(): Content

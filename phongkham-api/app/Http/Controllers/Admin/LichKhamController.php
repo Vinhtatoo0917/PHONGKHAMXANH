@@ -65,6 +65,10 @@ class LichKhamController extends Controller
             'TrangThai' => $lich->TrangThai,
             'TrangThaiThanhToan' => $lich->TrangThaiThanhToan,
             'TongTien' => (float) ($lich->TongTien ?? 0),
+            'ly_do_kham' => $lich->ly_do_kham ?? null,
+            'la_uu_tien' => (bool) ($lich->la_uu_tien ?? false),
+            'doi_tuong_uu_tien' => $lich->doi_tuong_uu_tien ?? null,
+            'MaQR' => 'MEDICORE:LK:' . $lich->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $lich->MaLichKham . '-' . $lich->MaBenhNhan), 0, 8)),
             'BenhNhan' => $benhNhan ? [
                 'MaBenhNhan' => $benhNhan->MaBenhNhan,
                 'HoTen' => trim($benhNhan->ho . ' ' . $benhNhan->ten),
@@ -203,6 +207,11 @@ class LichKhamController extends Controller
                         ->update(['TRANGTHAIDUYET' => 'confirmed']);
                 }
             });
+
+            \App\Services\NotificationService::notifyReception(
+                'Admin cập nhật lịch khám #' . $lichKham->MaLichKham,
+                'Trạng thái lịch khám #' . $lichKham->MaLichKham . ' đã chuyển sang "' . $validated['trang_thai'] . '".'
+            );
 
             return response()->json([
                 'success' => true,

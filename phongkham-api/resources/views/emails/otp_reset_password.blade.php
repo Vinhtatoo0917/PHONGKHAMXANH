@@ -24,7 +24,7 @@
 <body>
   <div class="wrapper">
     <div class="header">
-      <h1>Phòng Khám FY</h1>
+      <h1>Bệnh viện MediCore</h1>
       <p>Đặt lại mật khẩu tài khoản</p>
     </div>
     <div class="body">
@@ -37,7 +37,7 @@
       <div class="warning">
         <p>Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này. Tài khoản của bạn vẫn an toàn.</p>
       </div>
-      <p>Trân trọng,<br><strong>Phòng Khám FY</strong></p>
+      <p>Trân trọng,<br><strong>Bệnh viện MediCore</strong></p>
     </div>
     <div class="footer">
       <p>Email này được gửi tự động, vui lòng không trả lời.</p>

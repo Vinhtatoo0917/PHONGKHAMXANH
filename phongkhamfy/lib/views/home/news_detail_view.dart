@@ -66,7 +66,7 @@ class NewsDetailView extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Đây là một tin tức quan trọng từ Phòng Khám FY. Vui lòng đọc kỹ thông tin và tuân thủ các hướng dẫn được cung cấp để đảm bảo sức khỏe tốt nhất của bạn.',
+                'Đây là một tin tức quan trọng từ Bệnh viện MediCore. Vui lòng đọc kỹ thông tin và tuân thủ các hướng dẫn được cung cấp để đảm bảo sức khỏe tốt nhất của bạn.',
                 style: AppText.body.copyWith(
                   color: AppColors.subLabel,
                   height: 1.6,

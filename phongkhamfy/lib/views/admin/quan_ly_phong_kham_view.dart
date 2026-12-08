@@ -325,7 +325,8 @@ class _QuanLyPhongKhamViewState extends State<QuanLyPhongKhamView> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Dialog(
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDlg) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         elevation: 12,
         child: SingleChildScrollView(
@@ -415,7 +416,10 @@ class _QuanLyPhongKhamViewState extends State<QuanLyPhongKhamView> {
                           'Khu *',
                           _khuChon,
                           _danhSachKhu,
-                          (v) => setState(() => _khuChon = v),
+                          (v) {
+                            setState(() => _khuChon = v);
+                            setDlg(() {});
+                          },
                         ),
                       ],
                     ),
@@ -455,6 +459,7 @@ class _QuanLyPhongKhamViewState extends State<QuanLyPhongKhamView> {
             ),
           ),
         ),
+      ),
       ),
     ).then((_) => _clearForm());
   }
@@ -595,7 +600,7 @@ class _QuanLyPhongKhamViewState extends State<QuanLyPhongKhamView> {
                 : [],
           ),
           child: DropdownButton<String>(
-            value: value,
+            value: (value != null && items.contains(value)) ? value : null,
             isExpanded: true,
             underline: const SizedBox(),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

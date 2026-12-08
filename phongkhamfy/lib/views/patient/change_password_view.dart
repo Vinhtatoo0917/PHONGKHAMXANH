@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:phongkhamfy/theme/app_theme.dart';
 import 'package:dio/dio.dart';
 import 'package:phongkhamfy/config/api_config.dart';
+import 'package:phongkhamfy/services/session_manager.dart';
+import 'package:phongkhamfy/views/auth/login_view.dart';
 
 class ChangePasswordView extends StatefulWidget {
   const ChangePasswordView({super.key});
@@ -43,7 +45,7 @@ class _ChangePasswordViewState extends State<ChangePasswordView> {
       }
 
       final response = await _dio.post(
-        ApiConfig.getFullUrl('/api/change-password'),
+        ApiConfig.getFullUrl('/change-password'),
         data: {
           'old_password': _oldPasswordCtrl.text,
           'password': _newPasswordCtrl.text,
@@ -52,6 +54,7 @@ class _ChangePasswordViewState extends State<ChangePasswordView> {
         options: Options(
           headers: {
             'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
             'Content-Type': 'application/json',
           },
           validateStatus: (_) => true,
@@ -59,17 +62,29 @@ class _ChangePasswordViewState extends State<ChangePasswordView> {
       );
 
       if (!mounted) return;
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 && resMap?['success'] == true) {
+        final requireRelogin = resMap?['require_relogin'] == true;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Đổi mật khẩu thành công'),
+            content: Text(resMap?['message']?.toString() ?? 'Đổi mật khẩu thành công'),
             backgroundColor: AppColors.primary,
           ),
         );
-        Navigator.pop(context);
+        if (requireRelogin) {
+          await SessionManager().clearSession();
+          if (!mounted) return;
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const ManHinhDangNhap()),
+            (_) => false,
+          );
+        } else {
+          Navigator.pop(context);
+        }
       } else {
-        final message = response.data?['message'] ?? 'Đổi mật khẩu thất bại';
+        final message = resMap?['message']?.toString() ?? 'Đổi mật khẩu thất bại';
         _showError(message);
       }
     } catch (e) {
@@ -80,9 +95,7 @@ class _ChangePasswordViewState extends State<ChangePasswordView> {
   }
 
   Future<String?> _getToken() async {
-    // TODO: Lấy token từ storage
-    // Tạm thời return null, cần implement lấy token từ SharedPreferences/secure storage
-    return null;
+    return SessionManager.getTokenStatic();
   }
 
   void _showError(String message) {

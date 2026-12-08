@@ -52,6 +52,7 @@ class _ThongKeViewState extends State<ThongKeView> {
         },
       ).timeout(const Duration(seconds: 15));
 
+      if (!mounted) return;
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         if (body['success'] == true) {
@@ -61,7 +62,9 @@ class _ThongKeViewState extends State<ThongKeView> {
       }
       setState(() { _error = 'Không tải được dữ liệu'; _isLoading = false; });
     } catch (e) {
-      setState(() { _error = 'Lỗi kết nối: $e'; _isLoading = false; });
+      if (mounted) {
+        setState(() { _error = 'Lỗi kết nối: $e'; _isLoading = false; });
+      }
     }
   }
 
@@ -389,7 +392,7 @@ class _ThongKeViewState extends State<ThongKeView> {
           barTouchData: BarTouchData(
             touchTooltipData: BarTouchTooltipData(
               getTooltipColor: (_) => AppColors.label,
-              getTooltipItem: (group, _, rod, __) {
+              getTooltipItem: (group, _, rod, _) {
                 final date = DateTime.parse(days[group.x]['date']);
                 return BarTooltipItem(
                   '${DateFormat('dd/MM').format(date)}\n',

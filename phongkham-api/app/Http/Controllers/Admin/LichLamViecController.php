@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\AuditLogger;
+use App\Services\SlotService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -54,6 +57,7 @@ class LichLamViecController extends Controller
 
         $query = DB::table('lichlamviec as llv')
             ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+            ->leftJoin('khoa as k', 'bs.MaKhoa', '=', 'k.MaKhoa')
             ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
             ->join('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
             ->select(
@@ -61,6 +65,8 @@ class LichLamViecController extends Controller
                 'llv.MaBacSi',
                 DB::raw("CONCAT(bs.ho, ' ', bs.ten) as TenBacSi"),
                 'bs.ChuyenKhoa',
+                'bs.MaKhoa',
+                'k.TenKhoa',
                 'llv.Ngay',
                 'llv.MaCa',
                 'ck.TenCa',
@@ -69,8 +75,16 @@ class LichLamViecController extends Controller
                 'ck.SoLuongToiDa',
                 'llv.MaPhong',
                 'pk.TenPhong',
-                'pk.Khu'
+                'pk.Khu',
+                'llv.trang_thai',
+                'llv.ghi_chu',
+                DB::raw("(SELECT COUNT(*) FROM slot_kham s WHERE s.MaLichLamViec = llv.MaLichLamViec) as tong_slot"),
+                DB::raw("(SELECT COUNT(*) FROM slot_kham s WHERE s.MaLichLamViec = llv.MaLichLamViec AND s.trang_thai = 'da_dat') as da_dat")
             );
+
+        if ($request->filled('MaKhoa')) {
+            $query->where('bs.MaKhoa', $request->MaKhoa);
+        }
 
         // Lọc theo ngày
         if ($request->has('ngay')) {
@@ -226,21 +240,259 @@ class LichLamViecController extends Controller
             ], 422);
         }
 
-        // Tạo lịch làm việc mới
+        // Tạo lịch làm việc mới & tự động sinh slot khám
         $MaLichLamViec = DB::table('lichlamviec')->insertGetId([
             'MaBacSi' => $request->MaBacSi,
             'Ngay' => $request->Ngay,
             'MaCa' => $request->MaCa,
-            'MaPhong' => $request->MaPhong
+            'MaPhong' => $request->MaPhong,
+            'trang_thai' => 'hoat_dong',
         ]);
+
+        $slotsCreated = SlotService::generateForSchedule((int) $MaLichLamViec);
+
+        \App\Services\NotificationService::notifyReception(
+            'Admin vừa tạo lịch làm việc mới',
+            "Lịch làm việc #{$MaLichLamViec} ngày {$request->Ngay} đã được mở ($slotsCreated slot)."
+        );
 
         return response()->json([
             'success' => true,
-            'message' => 'Tạo lịch làm việc thành công',
+            'message' => "Tạo lịch làm việc thành công (đã tự động sinh $slotsCreated slot khám)",
             'data' => [
-                'MaLichLamViec' => $MaLichLamViec
+                'MaLichLamViec' => $MaLichLamViec,
+                'slots_created' => $slotsCreated,
             ]
         ], 201);
+    }
+
+    /**
+     * Xếp lịch nhanh theo khoảng ngày, các thứ trong tuần và danh sách ca (tự né ngày lễ & tự sinh slot).
+     * POST /admin/lich-lam-viec/tao-nhanh
+     */
+    public function storeBulk(Request $request)
+    {
+        $checkAdmin = $this->checkAdmin($request);
+        if ($checkAdmin) return $checkAdmin;
+
+        $v = $request->validate([
+            'MaBacSi' => 'required|integer|exists:bacsi,MaBacSi',
+            'MaPhong' => 'required|integer|exists:phongkham,MaPhong',
+            'tu_ngay' => 'required|date',
+            'den_ngay' => 'required|date|after_or_equal:tu_ngay',
+            'ca_ids' => 'required|array|min:1',
+            'ca_ids.*' => 'integer|exists:cakham,MaCa',
+            'thu_trong_tuan' => 'nullable|array',
+            'thu_trong_tuan.*' => 'integer|min:1|max:7',
+        ]);
+
+        $start = Carbon::parse($v['tu_ngay'])->startOfDay();
+        $end = Carbon::parse($v['den_ngay'])->startOfDay();
+        if ($start->diffInDays($end) > 62) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Chỉ hỗ trợ xếp lịch nhanh tối đa 62 ngày mỗi lần',
+            ], 422);
+        }
+
+        $allowedDays = !empty($v['thu_trong_tuan']) ? array_map('intval', $v['thu_trong_tuan']) : [1, 2, 3, 4, 5, 6, 7];
+        $holidays = DB::table('ngay_nghi_le')->where('cho_phep_truc_le', false)->pluck('ngay')->flip();
+
+        $created = 0;
+        $slotsCreated = 0;
+        $skippedHoliday = 0;
+        $skippedConflict = 0;
+
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $dateStr = $d->toDateString();
+            if ($holidays->has($dateStr)) {
+                $skippedHoliday++;
+                continue;
+            }
+            if (!in_array((int) $d->dayOfWeekIso, $allowedDays, true)) {
+                continue;
+            }
+
+            foreach ($v['ca_ids'] as $maCa) {
+                $conflictDoctor = DB::table('lichlamviec')
+                    ->where('MaBacSi', $v['MaBacSi'])
+                    ->whereDate('Ngay', $dateStr)
+                    ->where('MaCa', $maCa)
+                    ->exists();
+                $conflictRoom = DB::table('lichlamviec')
+                    ->whereDate('Ngay', $dateStr)
+                    ->where('MaCa', $maCa)
+                    ->where('MaPhong', $v['MaPhong'])
+                    ->exists();
+
+                if ($conflictDoctor || $conflictRoom) {
+                    $skippedConflict++;
+                    continue;
+                }
+
+                $id = DB::table('lichlamviec')->insertGetId([
+                    'MaBacSi' => $v['MaBacSi'],
+                    'Ngay' => $dateStr,
+                    'MaCa' => $maCa,
+                    'MaPhong' => $v['MaPhong'],
+                    'trang_thai' => 'hoat_dong',
+                ]);
+                $created++;
+                $slotsCreated += SlotService::generateForSchedule((int) $id);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Đã xếp $created buổi khám và sinh $slotsCreated slot" .
+                ($skippedConflict > 0 ? " (bỏ qua $skippedConflict buổi trùng)" : '') .
+                ($skippedHoliday > 0 ? " (né $skippedHoliday ngày lễ)" : ''),
+            'data' => [
+                'created' => $created,
+                'slots_created' => $slotsCreated,
+                'skipped_conflict' => $skippedConflict,
+                'skipped_holiday' => $skippedHoliday,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Sao chép toàn bộ lịch từ tuần nguồn (7 ngày) sang tuần đích (7 ngày), tự né ngày lễ & sinh slot.
+     * POST /admin/lich-lam-viec/sao-chep-tuan
+     */
+    public function copyWeek(Request $request)
+    {
+        $checkAdmin = $this->checkAdmin($request);
+        if ($checkAdmin) return $checkAdmin;
+
+        $v = $request->validate([
+            'tu_ngay_nguon' => 'required|date',
+            'tu_ngay_dich' => 'required|date',
+            'MaKhoa' => 'nullable|integer|exists:khoa,MaKhoa',
+        ]);
+
+        $srcStart = Carbon::parse($v['tu_ngay_nguon'])->startOfDay();
+        $dstStart = Carbon::parse($v['tu_ngay_dich'])->startOfDay();
+        $srcEnd = $srcStart->copy()->addDays(6);
+
+        $srcQuery = DB::table('lichlamviec as llv')
+            ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+            ->whereBetween('llv.Ngay', [$srcStart->toDateString(), $srcEnd->toDateString()])
+            ->where('llv.trang_thai', '!=', 'da_huy')
+            ->select('llv.MaBacSi', 'llv.Ngay', 'llv.MaCa', 'llv.MaPhong');
+
+        if (!empty($v['MaKhoa'])) {
+            $srcQuery->where('bs.MaKhoa', $v['MaKhoa']);
+        }
+
+        $srcRows = $srcQuery->get();
+        if ($srcRows->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tuần nguồn chưa có lịch làm việc nào để sao chép',
+            ], 422);
+        }
+
+        $holidays = DB::table('ngay_nghi_le')->where('cho_phep_truc_le', false)->pluck('ngay')->flip();
+        $created = 0;
+        $slotsCreated = 0;
+        $skipped = 0;
+
+        foreach ($srcRows as $row) {
+            $offset = $srcStart->diffInDays(Carbon::parse($row->Ngay)->startOfDay());
+            $targetDate = $dstStart->copy()->addDays($offset)->toDateString();
+
+            if ($holidays->has($targetDate)) {
+                $skipped++;
+                continue;
+            }
+
+            $exists = DB::table('lichlamviec')
+                ->where(function ($q) use ($row, $targetDate) {
+                    $q->where('MaBacSi', $row->MaBacSi)
+                        ->whereDate('Ngay', $targetDate)
+                        ->where('MaCa', $row->MaCa);
+                })
+                ->orWhere(function ($q) use ($row, $targetDate) {
+                    $q->where('MaPhong', $row->MaPhong)
+                        ->whereDate('Ngay', $targetDate)
+                        ->where('MaCa', $row->MaCa);
+                })
+                ->exists();
+
+            if ($exists) {
+                $skipped++;
+                continue;
+            }
+
+            $id = DB::table('lichlamviec')->insertGetId([
+                'MaBacSi' => $row->MaBacSi,
+                'Ngay' => $targetDate,
+                'MaCa' => $row->MaCa,
+                'MaPhong' => $row->MaPhong,
+                'trang_thai' => 'hoat_dong',
+            ]);
+            $created++;
+            $slotsCreated += SlotService::generateForSchedule((int) $id);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Đã sao chép $created buổi khám & sinh $slotsCreated slot" . ($skipped > 0 ? " (bỏ qua $skipped buổi trùng/lễ)" : ''),
+            'data' => ['created' => $created, 'slots_created' => $slotsCreated, 'skipped' => $skipped],
+        ], 201);
+    }
+
+    /**
+     * Đổi bác sĩ khám thay thế cho 1 buổi lịch làm việc (giữ nguyên toàn bộ slot & lịch hẹn của bệnh nhân).
+     * PATCH /admin/lich-lam-viec/{id}/doi-bac-si
+     */
+    public function swapDoctor(Request $request, $id)
+    {
+        $checkAdmin = $this->checkAdmin($request);
+        if ($checkAdmin) return $checkAdmin;
+
+        $v = $request->validate([
+            'MaBacSi' => 'required|integer|exists:bacsi,MaBacSi',
+            'ghi_chu' => 'nullable|string|max:255',
+        ]);
+
+        $llv = DB::table('lichlamviec')->where('MaLichLamViec', $id)->first();
+        if (!$llv) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch làm việc'], 404);
+        }
+
+        if ((int) $llv->MaBacSi === (int) $v['MaBacSi']) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế trùng với bác sĩ hiện tại'], 422);
+        }
+
+        $conflict = DB::table('lichlamviec')
+            ->where('MaBacSi', $v['MaBacSi'])
+            ->whereDate('Ngay', $llv->Ngay)
+            ->where('MaCa', $llv->MaCa)
+            ->where('MaLichLamViec', '!=', $id)
+            ->exists();
+
+        if ($conflict) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế đã có lịch ở phòng khác trong ca này'], 422);
+        }
+
+        DB::table('lichlamviec')->where('MaLichLamViec', $id)->update([
+            'MaBacSi' => $v['MaBacSi'],
+            'ghi_chu' => $v['ghi_chu'] ?? $llv->ghi_chu,
+        ]);
+
+        AuditLogger::log('swap_doctor', 'lichlamviec', $id, ['MaBacSi' => $llv->MaBacSi], ['MaBacSi' => $v['MaBacSi'], 'ghi_chu' => $v['ghi_chu'] ?? null], $request);
+
+        \App\Services\NotificationService::notifyReception(
+            'Admin vừa đổi bác sĩ trực phòng',
+            "Lịch làm việc #{$id} ngày {$llv->Ngay} đã được Admin đổi bác sĩ thay thế."
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã đổi bác sĩ thay thế thành công (giữ nguyên slot & lịch hẹn bệnh nhân)',
+        ]);
     }
 
     /**
@@ -349,6 +601,11 @@ class LichLamViecController extends Controller
             ->where('MaLichLamViec', $id)
             ->update($dataUpdate);
 
+        \App\Services\NotificationService::notifyReception(
+            'Admin cập nhật lịch làm việc #' . $id,
+            "Lịch làm việc #{$id} vừa được Admin điều chỉnh thông tin ca/phòng/trạng thái."
+        );
+
         return response()->json([
             'success' => true,
             'message' => 'Cập nhật lịch làm việc thành công'
@@ -375,6 +632,11 @@ class LichLamViecController extends Controller
 
         // Xóa lịch làm việc
         DB::table('lichlamviec')->where('MaLichLamViec', $id)->delete();
+
+        \App\Services\NotificationService::notifyReception(
+            'Admin đã xóa lịch làm việc #' . $id,
+            "Lịch làm việc #{$id} ngày {$lichLamViec->Ngay} đã bị xóa khỏi hệ thống."
+        );
 
         return response()->json([
             'success' => true,
@@ -413,7 +675,9 @@ class LichLamViecController extends Controller
                 'ck.GioKetThuc',
                 'llv.MaPhong',
                 'pk.TenPhong',
-                'pk.Khu'
+                'pk.Khu',
+                'llv.trang_thai',
+                'llv.ghi_chu'
             );
 
         // Lọc theo khoảng thời gian

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -11,6 +12,7 @@ class BenhNhanController
     {
         $query = DB::table('benhnhan')
             ->join('taikhoan', 'benhnhan.MaTaiKhoan', '=', 'taikhoan.MaTaiKhoan')
+            ->whereNull('benhnhan.deleted_at')
             ->select(
                 'benhnhan.MaBenhNhan',
                 'benhnhan.ho',
@@ -96,6 +98,15 @@ class BenhNhanController
             ->where('MaTaiKhoan', $benhNhan->MaTaiKhoan)
             ->update(['trangthaihoatdong' => $trangThai]);
 
+        AuditLogger::log(
+            'update_status',
+            'taikhoan',
+            $benhNhan->MaTaiKhoan,
+            null,
+            ['trangthaihoatdong' => $trangThai, 'MaBenhNhan' => $id],
+            $request
+        );
+
         $message = $trangThai === 'active' ? 'Mở khóa tài khoản thành công' : 'Khóa tài khoản thành công';
 
         return response()->json(['success' => true, 'message' => $message]);
@@ -116,8 +127,11 @@ class BenhNhanController
             ], 422);
         }
 
-        DB::table('benhnhan')->where('MaBenhNhan', $id)->delete();
-        DB::table('taikhoan')->where('MaTaiKhoan', $benhNhan->MaTaiKhoan)->delete();
+        $now = now();
+        DB::table('benhnhan')->where('MaBenhNhan', $id)->update(['deleted_at' => $now]);
+        DB::table('taikhoan')->where('MaTaiKhoan', $benhNhan->MaTaiKhoan)->update(['trangthaihoatdong' => 'inactive']);
+
+        AuditLogger::log('soft_delete', 'benhnhan', $id, $benhNhan, ['deleted_at' => $now->toDateTimeString()]);
 
         return response()->json(['success' => true, 'message' => 'Xóa bệnh nhân thành công']);
     }

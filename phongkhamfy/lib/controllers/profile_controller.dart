@@ -23,6 +23,7 @@ class ProfileController extends GetxController {
     return Options(
       headers: {
         'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
         'Content-Type': 'application/json',
       },
     );
@@ -36,11 +37,12 @@ class ProfileController extends GetxController {
         options: await _jsonOptions(),
       );
 
-      if (response.statusCode == 200 && response.data['success']) {
-        profile.value = Map<String, dynamic>.from(response.data['data']);
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
+      if (response.statusCode == 200 && resMap?['success'] == true && resMap?['data'] is Map) {
+        profile.value = Map<String, dynamic>.from(resMap!['data'] as Map);
         return;
       }
-      throw Exception(response.data['message'] ?? 'Lỗi khi lấy thông tin');
+      throw Exception(resMap?['message'] ?? 'Lỗi khi lấy thông tin');
     } catch (e) {
       Get.snackbar(
         'Lỗi',
@@ -62,7 +64,8 @@ class ProfileController extends GetxController {
         options: await _jsonOptions(),
       );
 
-      if (response.statusCode == 200 && response.data['success']) {
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
+      if (response.statusCode == 200 && resMap?['success'] == true) {
         Get.snackbar(
           'Thành công',
           'Cập nhật thông tin thành công',
@@ -71,7 +74,7 @@ class ProfileController extends GetxController {
         await getProfile();
         return true;
       }
-      throw Exception(response.data['message'] ?? 'Lỗi khi cập nhật');
+      throw Exception(resMap?['message'] ?? 'Lỗi khi cập nhật');
     } catch (e) {
       String msg = e.toString();
       if (e is DioException) {

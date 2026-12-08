@@ -1,6 +1,6 @@
 {
-    "name": "phongkhamfy",
-    "short_name": "phongkhamfy",
+    "name": "Bệnh viện MediCore",
+    "short_name": "MediCore",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

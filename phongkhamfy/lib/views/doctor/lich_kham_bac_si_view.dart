@@ -147,15 +147,32 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
   }
 
   Widget _buildScheduleContent() {
-    final schedule = controller.doctorSchedules[0]; // Assuming focus on selected date
-    final patients = schedule['LichKham'] as List? ?? [];
+    final schedules = controller.doctorSchedules;
+    final patients = schedules
+        .expand((s) => (s['LichKham'] as List? ?? []))
+        .toList();
+    final roomNames = schedules
+        .map((s) => s['TenPhong']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .join(', ');
+    final shiftNames = schedules
+        .map((s) => s['TenCa']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .join(', ');
+    final summarySchedule = {
+      'TenPhong': roomNames.isNotEmpty ? roomNames : 'N/A',
+      'TenCa': shiftNames.isNotEmpty ? shiftNames : 'N/A',
+      'LichKham': patients,
+    };
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildInfoCard(schedule),
+          _buildInfoCard(summarySchedule),
           const SizedBox(height: 24),
           Row(
             children: [
@@ -741,7 +758,11 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
                                 children: [
                                   Text('Mã phiếu: #${phieu['MaPhieu']}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
                                   Text(
-                                    DateFormat('dd/MM HH:mm').format(DateTime.parse(phieu['NgayChiDinh'])),
+                                    () {
+                                      final raw = phieu['NgayChiDinh']?.toString();
+                                      final dt = raw != null ? DateTime.tryParse(raw) : null;
+                                      return dt != null ? DateFormat('dd/MM HH:mm').format(dt) : (raw ?? '-');
+                                    }(),
                                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                                   ),
                                 ],
@@ -1377,8 +1398,11 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
     switch (status) {
       case 'completed': return AppColors.success;
       case 'examining': return AppColors.accent;
+      case 'cho_ket_qua_xn': return Colors.deepPurple;
       case 'confirmed': return AppColors.accent;
       case 'pending': return AppColors.warning;
+      case 'vang_mat':
+      case 'no-show':
       case 'cancelled': return Colors.red;
       default: return Colors.grey;
     }
@@ -1388,8 +1412,11 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
     switch (status) {
       case 'completed': return 'Đã khám xong';
       case 'examining': return 'Đang khám';
+      case 'cho_ket_qua_xn': return 'Chờ kết quả XN';
       case 'confirmed': return 'Đang chờ khám';
       case 'pending': return 'Chưa đến';
+      case 'vang_mat':
+      case 'no-show': return 'Vắng mặt';
       case 'cancelled': return 'Đã hủy';
       default: return 'Không xác định';
     }
@@ -1401,12 +1428,15 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
       // Hàm xác định ưu tiên của trạng thái (số nhỏ = ưu tiên cao)
       int getStatusPriority(String? status) {
         switch (status) {
-          case 'examining': return 0;    // Đang khám (ưu tiên cao nhất)
-          case 'confirmed': return 1;    // Đang chờ khám
-          case 'pending': return 2;      // Chưa đến
-          case 'cancelled': return 3;    // Đã hủy
-          case 'completed': return 4;    // Đã khám xong (ưu tiên thấp nhất)
-          default: return 5;
+          case 'examining': return 0;       // Đang khám (ưu tiên cao nhất)
+          case 'confirmed': return 1;       // Đang chờ khám
+          case 'cho_ket_qua_xn': return 2;  // Chờ kết quả XN
+          case 'pending': return 3;         // Chưa đến
+          case 'vang_mat':
+          case 'no-show':
+          case 'cancelled': return 4;       // Vắng mặt / Đã hủy
+          case 'completed': return 5;       // Đã khám xong (ưu tiên thấp nhất)
+          default: return 6;
         }
       }
 
@@ -1424,10 +1454,5 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
       return soThuTuA.compareTo(soThuTuB);
     });
     return sorted;
-  }
-
-  void _handleStatusUpdate(int maLichKham, String status) async {
-    await controller.updateAppointmentStatusByDoctor(maLichKham, status);
-    _loadSchedule();
   }
 }

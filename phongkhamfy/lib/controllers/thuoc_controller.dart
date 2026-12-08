@@ -102,21 +102,20 @@ class ThuocController extends GetxController {
       print('🔵 [THUOC] POST /admin/thuoc - Status: ${response.statusCode}');
       print('🔵 [THUOC] Response: ${response.data}');
 
-      if ((response.statusCode == 200 || response.statusCode == 201) && response.data['success']) {
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
+      if ((response.statusCode == 200 || response.statusCode == 201) && resMap?['success'] == true) {
         await getMedicines();
         Get.snackbar('Thành công', 'Đã thêm thuốc mới');
         return true;
       } else {
-        final message = response.data['message'] ?? 'Thêm thuốc thất bại';
-        print('❌ [THUOC] Lỗi: $message');
+        final message = resMap?['message']?.toString() ?? 'Thêm thuốc thất bại';
         Get.snackbar('Lỗi', message);
       }
       return false;
     } catch (e) {
-      print('❌ [THUOC] Exception thêm thuốc: $e');
       Get.snackbar('Lỗi', 'Không thể thêm thuốc: $e');
       return false;
-    } finally {}
+    }
   }
 
   Future<bool> updateMedicine(int id, Map<String, dynamic> data) async {
@@ -127,24 +126,20 @@ class ThuocController extends GetxController {
         options: await _jsonOptions(),
       );
 
-      print('🔵 [THUOC] PUT /admin/thuoc/$id - Status: ${response.statusCode}');
-      print('🔵 [THUOC] Response: ${response.data}');
-
-      if (response.statusCode == 200 && response.data['success']) {
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
+      if (response.statusCode == 200 && resMap?['success'] == true) {
         await getMedicines();
         Get.snackbar('Thành công', 'Đã cập nhật thông tin thuốc');
         return true;
       } else {
-        final message = response.data['message'] ?? 'Cập nhật thuốc thất bại';
-        print('❌ [THUOC] Lỗi: $message');
+        final message = resMap?['message']?.toString() ?? 'Cập nhật thuốc thất bại';
         Get.snackbar('Lỗi', message);
       }
       return false;
     } catch (e) {
-      print('❌ [THUOC] Exception cập nhật thuốc: $e');
       Get.snackbar('Lỗi', 'Không thể cập nhật thuốc: $e');
       return false;
-    } finally {}
+    }
   }
 
   Future<bool> deleteMedicine(int id) async {
@@ -154,23 +149,19 @@ class ThuocController extends GetxController {
         options: await _jsonOptions(),
       );
 
-      print('🔵 [THUOC] DELETE /admin/thuoc/$id - Status: ${response.statusCode}');
-      print('🔵 [THUOC] Response: ${response.data}');
-
-      if (response.statusCode == 200 && response.data['success']) {
+      final resMap = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : null;
+      if (response.statusCode == 200 && resMap?['success'] == true) {
         await getMedicines();
         Get.snackbar('Thành công', 'Đã xóa thuốc');
         return true;
       } else {
-        final message = response.data['message'] ?? 'Xóa thuốc thất bại';
-        print('❌ [THUOC] Lỗi: $message');
+        final message = resMap?['message']?.toString() ?? 'Xóa thuốc thất bại';
         Get.snackbar('Lỗi', message);
       }
       return false;
     } catch (e) {
-      print('❌ [THUOC] Exception xóa thuốc: $e');
       Get.snackbar('Lỗi', 'Không thể xóa thuốc: $e');
       return false;
-    } finally {}
+    }
   }
 }

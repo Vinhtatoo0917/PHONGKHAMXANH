@@ -24,10 +24,10 @@ class AppColors {
   static const Color separator  = Color(0xFFE5E5EA);
   static const Color border     = Color(0xFFD1D1D6);
 
-  // Brand
-  static const Color primary    = Color(0xFF0D47A1);
-  static const Color accent     = Color(0xFF1976D2);
-  static const Color primaryBg  = Color(0xFFE8EEF9); // primary with 10% opacity
+  // Brand (MediCore Medical Navy-Teal)
+  static const Color primary    = Color(0xFF0F4C81);
+  static const Color accent     = Color(0xFF0D9488);
+  static const Color primaryBg  = Color(0xFFE6F0F8); // primary with 10% opacity
 
   // Semantic
   static const Color success    = Color(0xFF34C759); // iOS green

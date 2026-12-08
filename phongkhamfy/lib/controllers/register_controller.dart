@@ -4,8 +4,10 @@
 // ═══════════════════════════════════════════════════════════════
 
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
+import '../services/session_manager.dart';
 import '../utils/loading_utils.dart';
 
 // ═══════════════════════════════════════════════════════════════
@@ -74,15 +76,54 @@ class DichVuDangKy {
     return null;
   }
 
+  Future<Map<String, dynamic>> guiOtpDangKy(String sdt) async {
+    final loiSdt = kiemTraSoDienThoai(sdt);
+    if (loiSdt != null) {
+      return {'success': false, 'message': loiSdt};
+    }
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/register/send-otp');
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: jsonEncode({'sdt': sdt.trim()}),
+      );
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'success': false, 'message': 'Không thể kết nối máy chủ'};
+    }
+  }
+
   Future<KetQuaDangKy> dangKy({
+    String ho = '',
+    String ten = '',
+    String ngaysinh = '',
+    String gioitinh = 'Nam',
+    String otp = '',
     required String sdt,
     required String email,
     required String matKhau,
     required String xacNhanMatKhau,
+    String? cccd,
+    String? diachi,
+    String? bhyt,
+    String? nhomMau,
+    String? tienSuDiUng,
+    String? nguoiLienHeKhan,
+    String? sdtKhanCap,
+    Uint8List? avatarBytes,
+    String? avatarFilename,
   }) async {
     final loiSdt = kiemTraSoDienThoai(sdt);
     if (loiSdt != null) {
       return KetQuaDangKy(thanhCong: false, thongBaoLoi: loiSdt);
+    }
+    if (otp.trim().isEmpty) {
+      return KetQuaDangKy(thanhCong: false, thongBaoLoi: 'Vui lòng bấm Gửi OTP và nhập mã xác thực 6 số');
+    }
+    final cccdClean = (cccd ?? '').trim();
+    if (!RegExp(r'^[0-9]{9,12}$').hasMatch(cccdClean)) {
+      return KetQuaDangKy(thanhCong: false, thongBaoLoi: 'Vui lòng nhập số CCCD/CMND hợp lệ (9-12 chữ số)');
     }
 
     final loiEmail = kiemTraEmail(email);
@@ -100,45 +141,58 @@ class DichVuDangKy {
       return KetQuaDangKy(thanhCong: false, thongBaoLoi: loiXacNhan);
     }
 
-    final requestBody = {
+    final fields = <String, String>{
       'sdt': sdt.trim(),
       'email': email.trim(),
       'MatKhau': matKhau,
+      'otp': otp.trim(),
+      if (ho.trim().isNotEmpty) 'ho': ho.trim(),
+      if (ten.trim().isNotEmpty) 'ten': ten.trim(),
+      if (ngaysinh.trim().isNotEmpty) 'ngaysinh': ngaysinh.trim(),
+      if (gioitinh.isNotEmpty) 'gioitinh': gioitinh,
+      if (cccd != null && cccd.trim().isNotEmpty) 'cccd': cccd.trim(),
+      if (diachi != null && diachi.trim().isNotEmpty) 'diachi': diachi.trim(),
+      if (bhyt != null && bhyt.trim().isNotEmpty) 'BHYT': bhyt.trim(),
+      if (nhomMau != null && nhomMau.trim().isNotEmpty) 'nhom_mau': nhomMau.trim(),
+      if (tienSuDiUng != null && tienSuDiUng.trim().isNotEmpty) 'tien_su_di_ung': tienSuDiUng.trim(),
+      if (nguoiLienHeKhan != null && nguoiLienHeKhan.trim().isNotEmpty) 'nguoi_lien_he_khan': nguoiLienHeKhan.trim(),
+      if (sdtKhanCap != null && sdtKhanCap.trim().isNotEmpty) 'sdt_khan_cap': sdtKhanCap.trim(),
     };
 
-    LoadingUtils.showLoading(message: 'Đang tạo tài khoản mới...');
+    LoadingUtils.showLoading(message: 'Đang tạo hồ sơ bệnh nhân...');
     try {
-      // GỌI API
       final url = Uri.parse(ApiConfig.getFullUrl(ApiConfig.register));
 
-      print('🔵 [REGISTER] Đang gọi: $url');
-      print('🔵 [REGISTER] Body: ${jsonEncode(requestBody)}');
+      final http.Response response;
+      if (avatarBytes != null && avatarBytes.isNotEmpty) {
+        final req = http.MultipartRequest('POST', url);
+        req.headers['Accept'] = 'application/json';
+        req.fields.addAll(fields);
+        req.files.add(http.MultipartFile.fromBytes(
+          'avatar_file',
+          avatarBytes,
+          filename: avatarFilename ?? 'avatar.jpg',
+        ));
+        final streamed = await req.send();
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await http.post(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: jsonEncode(fields),
+        );
+      }
 
-      final response = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode(requestBody),
-      );
-
-      print('🔵 [REGISTER] Status Code: ${response.statusCode}');
-      print('🔵 [REGISTER] Response: ${response.body}');
-
-      // XỬ LÝ RESPONSE
       if (response.statusCode == 201 || response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
-        print('✅ [REGISTER] Đăng ký thành công!');
-
-        // Laravel trả về: {success: true, message: "...", data: {token, user}}
         if (responseData['success'] == true) {
-          final userData = responseData['data']['user'];
-          final token = responseData['data']['token'];
-
-          // Thêm token vào user data
+          final userData = Map<String, dynamic>.from(responseData['data']['user']);
+          final token = responseData['data']['token'].toString();
           userData['token'] = token;
-
+          await SessionManager().saveSession(token: token, userInfo: userData);
           return KetQuaDangKy(thanhCong: true, thongTinTaiKhoan: userData);
         } else {
           return KetQuaDangKy(

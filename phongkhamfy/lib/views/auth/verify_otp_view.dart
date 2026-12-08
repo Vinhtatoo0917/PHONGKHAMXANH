@@ -46,24 +46,24 @@ class _TrangThaiManHinhXacNhanOTP extends State<ManHinhXacNhanOTP> {
 
     try {
       final ketQua = await _dichVuXacNhanOTP.xacNhanOTPVaCapNhatMatKhau(thongTinXacNhan);
+      if (!mounted) return;
       setState(() => _dangTaiDuLieu = false);
 
-      if (mounted) {
-        if (ketQua.thanhCong) {
-          _hienThiThongBao(ketQua.thongBao);
-          _xoaForm();
-          Future.delayed(const Duration(seconds: 3), () {
-            if (mounted) {
-              Navigator.of(context).popUntil((route) => route.isFirst);
-            }
-          });
-        } else {
-          _hienThiThongBao(ketQua.thongBao, laThatBai: true);
-        }
+      if (ketQua.thanhCong) {
+        _hienThiThongBao(ketQua.thongBao);
+        _xoaForm();
+        Future.delayed(const Duration(seconds: 3), () {
+          if (mounted) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
+        });
+      } else {
+        _hienThiThongBao(ketQua.thongBao, laThatBai: true);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _dangTaiDuLieu = false);
-      if (mounted) _hienThiThongBao('Có lỗi xảy ra: $e', laThatBai: true);
+      _hienThiThongBao('Có lỗi xảy ra: $e', laThatBai: true);
     }
   }
 

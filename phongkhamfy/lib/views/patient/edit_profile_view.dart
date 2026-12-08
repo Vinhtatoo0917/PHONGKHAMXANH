@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -25,14 +26,25 @@ class _EditProfileViewState extends State<EditProfileView> {
   
   String? _gioiTinh;
   DateTime? _ngaySinh;
+  StreamSubscription? _profileSub;
+
+  bool get _isIdentityLocked {
+    final p = controller.profile.value?['BenhNhan'];
+    if (p is Map) {
+      final cccd = p['cccd']?.toString().trim() ?? '';
+      return cccd.isNotEmpty;
+    }
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
     _initControllers();
+    controller.getProfile();
     
-    // Fix bug: Lang nghe su thay doi cua profile de cap nhat controller
-    controller.profile.listen((p) {
+    // Lắng nghe sự thay đổi của profile để cập nhật controller
+    _profileSub = controller.profile.listen((p) {
       if (mounted) {
         setState(() {
           _updateControllerValues();
@@ -63,13 +75,14 @@ class _EditProfileViewState extends State<EditProfileView> {
     _bhytController.text = p['BHYT']?.toString() ?? '';
     
     _gioiTinh = p['gioitinh']?.toString();
-    if (p['ngaysinh'] != null) {
-      _ngaySinh = DateTime.tryParse(p['ngaysinh'].toString());
-    }
+    _ngaySinh = p['ngaysinh'] != null
+        ? DateTime.tryParse(p['ngaysinh'].toString())
+        : null;
   }
 
   @override
   void dispose() {
+    _profileSub?.cancel();
     _hoController.dispose();
     _tenController.dispose();
     _emailController.dispose();
@@ -225,7 +238,33 @@ class _EditProfileViewState extends State<EditProfileView> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 32),
+                          const SizedBox(height: 24),
+                          if (_isIdentityLocked) ...[
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppColors.infoBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: AppColors.primary.withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: const Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.verified_user_rounded, color: AppColors.primary, size: 20),
+                                  SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Hồ sơ đã định danh theo CCCD. Bạn chỉ có thể tự cập nhật Email, Địa chỉ và Số thẻ BHYT. Nếu cần sửa Họ tên, Ngày sinh, Giới tính hoặc CCCD, vui lòng mang CCCD gốc đến quầy Lễ tân.',
+                                      style: TextStyle(fontSize: 12.5, color: AppColors.primary, height: 1.35),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
                           _buildSectionHeader('Thông tin cơ bản'),
                           const SizedBox(height: 16),
                           _panel(
@@ -233,9 +272,9 @@ class _EditProfileViewState extends State<EditProfileView> {
                               children: [
                                 Row(
                                   children: [
-                                    Expanded(child: _textField(_hoController, 'Họ', Icons.person_outline)),
+                                    Expanded(child: _textField(_hoController, 'Họ', Icons.person_outline, locked: _isIdentityLocked)),
                                     const SizedBox(width: 12),
-                                    Expanded(child: _textField(_tenController, 'Tên', Icons.person_outline)),
+                                    Expanded(child: _textField(_tenController, 'Tên', Icons.person_outline, locked: _isIdentityLocked)),
                                   ],
                                 ),
                                 const SizedBox(height: 16),
@@ -243,9 +282,9 @@ class _EditProfileViewState extends State<EditProfileView> {
                                 const SizedBox(height: 16),
                                 Row(
                                   children: [
-                                    Expanded(child: _datePickerField('Ngày sinh', _ngaySinh, _selectDate)),
+                                    Expanded(child: _datePickerField('Ngày sinh', _ngaySinh, _selectDate, locked: _isIdentityLocked)),
                                     const SizedBox(width: 12),
-                                    Expanded(child: _dropdownField('Giới tính', Icons.wc_outlined, ['Nam', 'Nữ', 'Khác'])),
+                                    Expanded(child: _dropdownField('Giới tính', Icons.wc_outlined, ['Nam', 'Nữ', 'Khác'], locked: _isIdentityLocked)),
                                   ],
                                 ),
                               ],
@@ -257,9 +296,9 @@ class _EditProfileViewState extends State<EditProfileView> {
                           _panel(
                             child: Column(
                               children: [
-                                _textField(_cccdController, 'Số CCCD/Passport', Icons.badge_outlined),
+                                _textField(_cccdController, 'Số CCCD/Passport', Icons.badge_outlined, locked: _isIdentityLocked),
                                 const SizedBox(height: 16),
-                                _textField(_bhytController, 'Số thẻ BHYT', Icons.health_and_safety_outlined),
+                                _textField(_bhytController, 'Số thẻ BHYT (nếu có)', Icons.health_and_safety_outlined, required: false),
                               ],
                             ),
                           ),
@@ -319,48 +358,73 @@ class _EditProfileViewState extends State<EditProfileView> {
     );
   }
 
-  Widget _textField(TextEditingController controller, String label, IconData icon, {TextInputType? keyboardType, int? maxLines = 1}) {
+  Widget _textField(
+    TextEditingController controller,
+    String label,
+    IconData icon, {
+    TextInputType? keyboardType,
+    int? maxLines = 1,
+    bool locked = false,
+    bool required = true,
+  }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
-      style: const TextStyle(color: AppColors.label, fontWeight: FontWeight.w700),
-      decoration: _inputDecoration(label, icon),
-      validator: (v) => v == null || v.trim().isEmpty ? 'Vui lòng nhập $label' : null,
+      readOnly: locked,
+      enabled: !locked,
+      style: TextStyle(
+        color: locked ? AppColors.subLabel : AppColors.label,
+        fontWeight: FontWeight.w700,
+      ),
+      decoration: _inputDecoration(label, icon, locked: locked),
+      validator: (v) {
+        if (!required || locked) return null;
+        return v == null || v.trim().isEmpty ? 'Vui lòng nhập $label' : null;
+      },
     );
   }
 
-  Widget _datePickerField(String label, DateTime? value, VoidCallback onTap) {
+  Widget _datePickerField(String label, DateTime? value, VoidCallback onTap, {bool locked = false}) {
     return InkWell(
-      onTap: onTap,
+      onTap: locked ? null : onTap,
       borderRadius: BorderRadius.circular(14),
       child: InputDecorator(
-        decoration: _inputDecoration(label, Icons.calendar_today_outlined),
+        decoration: _inputDecoration(label, Icons.calendar_today_outlined, locked: locked),
         child: Text(
           value != null ? DateFormat('dd/MM/yyyy').format(value) : 'Chọn ngày',
-          style: const TextStyle(color: AppColors.label, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            color: locked ? AppColors.subLabel : AppColors.label,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );
   }
 
-  Widget _dropdownField(String label, IconData icon, List<String> options) {
+  Widget _dropdownField(String label, IconData icon, List<String> options, {bool locked = false}) {
+    final safeValue = options.contains(_gioiTinh) ? _gioiTinh : null;
     return DropdownButtonFormField<String>(
-      initialValue: _gioiTinh,
+      key: ValueKey('gender_${safeValue ?? "none"}'),
+      initialValue: safeValue,
       items: options.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-      decoration: _inputDecoration(label, icon),
-      style: const TextStyle(color: AppColors.label, fontWeight: FontWeight.w700),
-      onChanged: (v) => setState(() => _gioiTinh = v),
+      decoration: _inputDecoration(label, icon, locked: locked),
+      style: TextStyle(
+        color: locked ? AppColors.subLabel : AppColors.label,
+        fontWeight: FontWeight.w700,
+      ),
+      onChanged: locked ? null : (v) => setState(() => _gioiTinh = v),
     );
   }
 
-  InputDecoration _inputDecoration(String label, IconData icon) {
+  InputDecoration _inputDecoration(String label, IconData icon, {bool locked = false}) {
     return InputDecoration(
       labelText: label,
       labelStyle: const TextStyle(color: AppColors.subLabel, fontWeight: FontWeight.w500, fontSize: 14),
-      prefixIcon: Icon(icon, color: AppColors.primary, size: 20),
+      prefixIcon: Icon(icon, color: locked ? AppColors.subLabel : AppColors.primary, size: 20),
+      suffixIcon: locked ? const Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.subLabel) : null,
       filled: true,
-      fillColor: AppColors.fill,
+      fillColor: locked ? AppColors.fillSecond : AppColors.fill,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.primary, width: 1.5)),

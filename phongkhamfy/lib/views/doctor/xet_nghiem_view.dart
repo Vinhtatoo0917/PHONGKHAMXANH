@@ -14,7 +14,9 @@ class XetNghiemView extends StatefulWidget {
 
 class _XetNghiemViewState extends State<XetNghiemView> with SingleTickerProviderStateMixin {
   late TabController _sourceTabController;
-  final controller = Get.find<LichKhamController>();
+  final controller = Get.isRegistered<LichKhamController>()
+      ? Get.find<LichKhamController>()
+      : Get.put(LichKhamController());
 
   final RxString _statusFilter = 'all'.obs;
 
@@ -667,6 +669,7 @@ class _XetNghiemViewState extends State<XetNghiemView> with SingleTickerProvider
   Future<void> _hoanTatLichTrucTiep(int maLichKham) async {
     Navigator.pop(context);
     await controller.updateAppointmentStatusByDoctor(maLichKham, 'completed');
+    if (!mounted) return;
     _loadData();
   }
 

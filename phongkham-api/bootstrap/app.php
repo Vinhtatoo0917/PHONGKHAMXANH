@@ -14,20 +14,40 @@ return Application::configure(basePath: dirname(__DIR__))
         // Thêm CORS middleware ở đầu tiên
         $middleware->prepend(\App\Http\Middleware\Cors::class);
 
+        $middleware->alias([
+            'auth.token' => \App\Http\Middleware\AuthTokenMiddleware::class,
+        ]);
+
         // Tắt CSRF cho các route API
         $middleware->validateCsrfTokens(except: [
             '/login',
             '/register',
+            '/register/*',
+            '/refresh-token',
             '/logout',
             '/me',
+            '/portal/me/*',
+            '/benhnhan/*',
             '/forgot-password',
             '/reset-password',
+            '/change-password',
             '/lich-kham/*',
             '/admin/*',
+            '/nhan-vien/*',
             '/profile/*',
             '/bacsi/*',
             '/cashier/*',
+            '/yta/*',
+            '/duoc/*',
+            '/can-lam-sang/*',
+            '/noi-tru/*',
+            '/bhyt/*',
+            '/thong-bao/*',
+            '/cap-cuu/*',
+            '/so-kham-benh/*',
             '/vnpay/*',
+            '/tu-van/*',
+            '/le-tan/*',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

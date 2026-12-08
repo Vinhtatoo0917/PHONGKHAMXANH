@@ -63,7 +63,10 @@ dependencies:
 
   # Charts
   fl_chart: ^0.69.0
-
+  qr: ^4.0.1
+  image_picker: ^1.2.4
+  web: ^1.1.1
+  mobile_scanner: ^7.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -85,6 +88,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/banners/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

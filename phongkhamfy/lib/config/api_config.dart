@@ -7,10 +7,19 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 class ApiConfig {
+  /// Có thể truyền khi build vận hành thực tế:
+  /// flutter build apk --dart-define=API_BASE_URL=https://api.medicore.vn
+  static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+
   // ─────────────────────────────────────────────────────────────
-  // TỰ ĐỘNG CHỌN URL DựA TRÊN PLATFORM
+  // TỰ ĐỘNG CHỌN URL DỰA TRÊN PLATFORM (ƯU TIÊN API_BASE_URL)
   // ─────────────────────────────────────────────────────────────
   static String get baseUrl {
+    if (_envBaseUrl.isNotEmpty) {
+      return _envBaseUrl.endsWith('/')
+          ? _envBaseUrl.substring(0, _envBaseUrl.length - 1)
+          : _envBaseUrl;
+    }
     if (kIsWeb) {
       // Web (Chrome, Firefox, Safari...)
       return 'http://127.0.0.1:8000';

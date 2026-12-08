@@ -53,7 +53,7 @@ class LogoPhongKham extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'PHÒNG KHÁM FY',
+          'BỆNH VIỆN MEDICORE',
           style: AppText.title3.copyWith(
             color: AppColors.primary,
             letterSpacing: 2.0,

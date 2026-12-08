@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'otp_sms' => [
+        'driver' => env('SMS_DRIVER', ''),
+        'api_key' => env('SMS_API_KEY', ''),
+        'endpoint' => env('SMS_ENDPOINT', ''),
+        'sender' => env('SMS_SENDER', 'MEDICORE'),
+    ],
+
 ];

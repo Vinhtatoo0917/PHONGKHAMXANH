@@ -31,25 +31,25 @@ class _TrangThaiManHinhQuenMatKhau extends State<ManHinhQuenMatKhau> {
     setState(() => _dangTaiDuLieu = true);
     try {
       final ketQua = await _dichVuQuenMatKhau.guiMaXacNhan(email);
+      if (!mounted) return;
       setState(() => _dangTaiDuLieu = false);
-      if (mounted) {
-        if (ketQua.thanhCong) {
-          setState(() => _daGuiMa = true);
-          _hienThiThongBao(ketQua.thongBao);
-          Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) {
-              Navigator.push(context, MaterialPageRoute(
-                builder: (_) => ManHinhXacNhanOTP(email: email),
-              ));
-            }
-          });
-        } else {
-          _hienThiThongBao(ketQua.thongBao, laThatBai: true);
-        }
+      if (ketQua.thanhCong) {
+        setState(() => _daGuiMa = true);
+        _hienThiThongBao(ketQua.thongBao);
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) {
+            Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ManHinhXacNhanOTP(email: email),
+            ));
+          }
+        });
+      } else {
+        _hienThiThongBao(ketQua.thongBao, laThatBai: true);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _dangTaiDuLieu = false);
-      if (mounted) _hienThiThongBao('Có lỗi xảy ra: $e', laThatBai: true);
+      _hienThiThongBao('Có lỗi xảy ra: $e', laThatBai: true);
     }
   }
 

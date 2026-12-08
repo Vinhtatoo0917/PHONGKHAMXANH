@@ -13,6 +13,8 @@ class ThuocController extends Controller
         try {
             $list = Thuoc::all();
             return response()->json(['success' => true, 'data' => $list]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
@@ -32,6 +34,8 @@ class ThuocController extends Controller
 
             $thuoc = Thuoc::create($validated);
             return response()->json(['success' => true, 'data' => $thuoc]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
@@ -62,6 +66,8 @@ class ThuocController extends Controller
             $thuoc = Thuoc::findOrFail($id);
             $thuoc->update($validated);
             return response()->json(['success' => true, 'data' => $thuoc]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
@@ -73,6 +79,8 @@ class ThuocController extends Controller
             $thuoc = Thuoc::findOrFail($id);
             $thuoc->delete();
             return response()->json(['success' => true, 'message' => 'Xoa thuoc thanh cong']);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }

@@ -221,14 +221,18 @@ class _DichVuViewState extends State<DichVuView> {
     _maDichVuYteController.text = dichVu['madichvuyte'] ?? '';
     // Xóa .00 nếu giá là số nguyên
     final gia = dichVu['Gia'];
-    if (gia is num) {
+    if (gia == null) {
+      _giaController.text = '';
+    } else if (gia is num) {
       _giaController.text = gia.toInt() == gia
           ? gia.toInt().toString()
           : gia.toString();
     } else {
       _giaController.text = gia.toString();
     }
-    _selectedKhoa = dichVu['MaKhoa']?.toString();
+    final rawKhoa = dichVu['MaKhoa']?.toString();
+    final hasKhoa = _danhSachKhoa.any((k) => k['MaKhoa']?.toString() == rawKhoa);
+    _selectedKhoa = hasKhoa ? rawKhoa : null;
     _showFormDialog();
   }
 
@@ -242,6 +246,7 @@ class _DichVuViewState extends State<DichVuView> {
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),

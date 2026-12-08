@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+class NotificationService
+{
+    public const MANDATORY_TYPES = [
+        'xac_nhan_dat_lich',
+        'den_luot',
+        'ket_qua_nguy_hiem',
+        'lich_bi_huy',
+        'cap_cuu',
+        'admin_cap_nhat',
+    ];
+
+    /**
+     * Gửi thông báo cho toàn bộ nhân viên Lễ tân / Check-in khi Admin cập nhật dữ liệu hệ thống.
+     */
+    public static function notifyReception(string $tieuDe, string $noiDung, bool $laKhanCap = false): int
+    {
+        $ids = DB::table('taikhoan')
+            ->whereIn('VaiTro', ['checkin', 'receptionist', 'nhanvien'])
+            ->where('trangthaihoatdong', 'active')
+            ->pluck('MaTaiKhoan');
+
+        $count = 0;
+        foreach ($ids as $id) {
+            if (self::send((int) $id, 'admin_cap_nhat', $tieuDe, $noiDung, $laKhanCap)) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Gửi thông báo khẩn cho kíp Cấp cứu (Y tá & Bác sĩ trực) khi có ca cấp cứu mới.
+     */
+    public static function notifyEmergencyTeam(string $tieuDe, string $noiDung, bool $laKhanCap = true, ?int $maBacSi = null): int
+    {
+        $ids = DB::table('taikhoan')
+            ->whereIn('VaiTro', ['yta', 'bacsi'])
+            ->where('trangthaihoatdong', 'active')
+            ->pluck('MaTaiKhoan')
+            ->map(fn($v) => (int) $v)
+            ->all();
+
+        if ($maBacSi) {
+            $docAcc = DB::table('bacsi')->where('MaBacSi', $maBacSi)->value('MaTaiKhoan');
+            if ($docAcc && !in_array((int) $docAcc, $ids, true)) {
+                $ids[] = (int) $docAcc;
+            }
+        }
+
+        $count = 0;
+        foreach (array_unique($ids) as $id) {
+            if (self::send((int) $id, 'cap_cuu', $tieuDe, $noiDung, $laKhanCap)) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Gửi thông báo có kiểm soát chống spam (<= 3 thông báo thường/ngày) và cài đặt người dùng (MediCore 12.3).
+     */
+    public static function send(
+        int $maTaiKhoan,
+        string $loai,
+        string $tieuDe,
+        string $noiDung,
+        bool $laKhanCap = false,
+        string $kenh = 'app'
+    ): ?int {
+        $isMandatory = $laKhanCap || in_array($loai, self::MANDATORY_TYPES, true);
+
+        if (!$isMandatory) {
+            // Thông báo nhắc lịch chỉ gửi trong khung 07:00 - 21:00 (MediCore 12.3)
+            if (in_array($loai, ['nhac_lich_24h', 'nhac_lich_2h', 'nhac_tai_kham'], true)) {
+                $hour = (int) now()->format('H');
+                if ($hour < 7 || $hour >= 21) {
+                    return null;
+                }
+            }
+
+            $setting = DB::table('cai_dat_thong_bao')
+                ->where('ma_tai_khoan', $maTaiKhoan)
+                ->where('loai', $loai)
+                ->first();
+
+            if ($setting && !$setting->bat) {
+                return null;
+            }
+
+            $sentToday = DB::table('thong_bao')
+                ->where('ma_tai_khoan', $maTaiKhoan)
+                ->where('la_khan_cap', false)
+                ->whereDate('created_at', now()->toDateString())
+                ->count();
+
+            if ($sentToday >= 3) {
+                return null;
+            }
+        }
+
+        return DB::table('thong_bao')->insertGetId([
+            'ma_tai_khoan' => $maTaiKhoan,
+            'loai' => $loai,
+            'tieu_de' => $tieuDe,
+            'noi_dung' => $noiDung,
+            'kenh' => $kenh,
+            'la_khan_cap' => $isMandatory,
+            'trang_thai' => 'da_gui',
+            'created_at' => now(),
+        ]);
+    }
+}

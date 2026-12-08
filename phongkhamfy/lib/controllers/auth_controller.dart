@@ -77,14 +77,14 @@ class DichVuXacThuc {
         final responseData = jsonDecode(response.body);
         final userData = responseData['data']['user'];
         final token = responseData['data']['token'];
+        final refreshToken = responseData['data']['refresh_token']?.toString();
 
-        // DEBUG: In ra response từ API
-        print('🔵 [API] Response body: ${response.body}');
-        print('🔵 [API] User data: $userData');
-        print('🔵 [API] VaiTro: ${userData['VaiTro']}');
-
-        // LƯU TOKEN VÀ USER INFO
-        await _sessionManager.saveSession(token: token, userInfo: userData);
+        // LƯU TOKEN, REFRESH TOKEN VÀ USER INFO
+        await _sessionManager.saveSession(
+          token: token,
+          userInfo: userData,
+          refreshToken: refreshToken,
+        );
 
         userData['token'] = token;
         return KetQuaDangNhap(thanhCong: true, thongTinNguoiDung: userData);

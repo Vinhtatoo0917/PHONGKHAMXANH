@@ -14,6 +14,7 @@ class SessionManager {
 
   // Keys
   static const String _keyToken = 'access_token';
+  static const String _keyRefreshToken = 'refresh_token';
   static const String _keyUserInfo = 'user_info';
 
   // ═══════════════════════════════════════════════════════════════
@@ -22,25 +23,43 @@ class SessionManager {
   Future<void> saveSession({
     required String token,
     required Map<String, dynamic> userInfo,
+    String? refreshToken,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyToken, token);
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await prefs.setString(_keyRefreshToken, refreshToken);
+    }
     await prefs.setString(_keyUserInfo, jsonEncode(userInfo));
-    print('✅ [SESSION] Đã lưu token và user info');
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // LẤY TOKEN
+  // LẤY / CẬP NHẬT TOKEN
   // ═══════════════════════════════════════════════════════════════
   Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_keyToken);
   }
 
-  // Static method để dễ sử dụng
   static Future<String?> getTokenStatic() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_keyToken);
+  }
+
+  static Future<String?> getRefreshTokenStatic() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyRefreshToken);
+  }
+
+  static Future<void> updateAccessTokenStatic(
+    String token, {
+    String? refreshToken,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyToken, token);
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await prefs.setString(_keyRefreshToken, refreshToken);
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -70,7 +89,7 @@ class SessionManager {
   Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyToken);
+    await prefs.remove(_keyRefreshToken);
     await prefs.remove(_keyUserInfo);
-    print('🚪 [SESSION] Đã xóa token');
   }
 }

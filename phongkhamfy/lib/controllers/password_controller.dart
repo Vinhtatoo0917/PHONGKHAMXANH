@@ -50,7 +50,14 @@ class DichVuQuenMatKhau {
         ),
       );
 
-      final data = response.data as Map<String, dynamic>;
+      if (response.data is! Map) {
+        return KetQuaQuenMatKhau(
+          thanhCong: false,
+          thongBao: 'Máy chủ trả về dữ liệu không hợp lệ (HTTP ${response.statusCode})',
+          maLoi: 'INVALID_RESPONSE',
+        );
+      }
+      final data = Map<String, dynamic>.from(response.data as Map);
       final success = data['success'] == true;
       final message = (data['message'] ?? '').toString();
 

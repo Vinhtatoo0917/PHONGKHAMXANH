@@ -310,7 +310,9 @@ class _ManageThuocViewState extends State<ManageThuocView> {
               Text('Trạng thái kinh doanh', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.grey[600])),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue: trangThai,
+                initialValue: const ['Kinh doanh', 'Ngừng kinh doanh', 'Hết hàng'].contains(trangThai)
+                    ? trangThai
+                    : 'Kinh doanh',
                 items: ['Kinh doanh', 'Ngừng kinh doanh', 'Hết hàng']
                     .map((s) => DropdownMenuItem(value: s, child: Text(s, style: const TextStyle(fontSize: 14)))).toList(),
                 onChanged: (v) => trangThai = v ?? 'Kinh doanh',
@@ -328,16 +330,20 @@ class _ManageThuocViewState extends State<ManageThuocView> {
                 height: 60,
                 child: FilledButton(
                   onPressed: () async {
-                    if (tenController.text.isEmpty) {
+                    if (tenController.text.trim().isEmpty) {
                       Get.snackbar('Cảnh báo', 'Vui lòng nhập tên thuốc');
                       return;
                     }
+                    if (dvtController.text.trim().isEmpty) {
+                      Get.snackbar('Cảnh báo', 'Vui lòng nhập đơn vị tính');
+                      return;
+                    }
                     final data = {
-                      'TenThuoc': tenController.text,
-                      'DonViTinh': dvtController.text,
-                      'HamLuong': hamLuongController.text,
-                      'Gia': double.tryParse(giaController.text) ?? 0,
-                      'MoTa': motaController.text,
+                      'TenThuoc': tenController.text.trim(),
+                      'DonViTinh': dvtController.text.trim(),
+                      'HamLuong': hamLuongController.text.trim(),
+                      'Gia': double.tryParse(giaController.text.trim()) ?? 0,
+                      'MoTa': motaController.text.trim(),
                       'TrangThai': trangThai,
                     };
 

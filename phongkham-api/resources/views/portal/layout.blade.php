@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>@yield('title', 'Bệnh viện MediCore')</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen flex text-slate-800 overflow-x-hidden">
+  <!-- Mobile/Tablet Sidebar Backdrop -->
+  <div id="sidebarBackdrop" onclick="togglePortalSidebar(false)" class="hidden fixed inset-0 bg-slate-900/50 z-40 lg:hidden"></div>
+  <!-- Global Loading Overlay -->
+  <div id="globalLoadingOverlay" class="hidden fixed inset-0 bg-slate-900/30 backdrop-blur-[1px] z-[9998] flex items-center justify-center">
+    <div class="bg-white rounded-2xl px-5 py-4 shadow-xl border border-slate-200 flex items-center gap-3">
+      <div class="w-5 h-5 border-2 border-[#0F4C81] border-t-transparent rounded-full animate-spin"></div>
+      <span class="text-xs font-bold text-slate-700" id="globalLoadingText">Đang xử lý...</span>
+    </div>
+  </div>
+  <!-- Floating Toast Notification (High Contrast Top-Center) -->
+  <div id="toastMsg" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-[10000] min-w-[260px] max-w-[92vw] sm:max-w-lg px-5 py-3 rounded-2xl text-sm font-bold shadow-2xl border flex items-center gap-2.5"></div>
+  <!-- Sidebar (Responsive Drawer on < lg, Sticky on lg+) -->
+  <aside id="portalSidebar" class="fixed inset-y-0 left-0 z-50 w-64 -translate-x-full lg:translate-x-0 lg:sticky lg:top-0 h-screen bg-white border-r border-slate-200 flex flex-col shrink-0 transition-transform duration-200 ease-out shadow-xl lg:shadow-none">
+    <div class="bg-gradient-to-br from-[#0F4C81] to-[#0D9488] text-white p-4 sm:p-5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="font-extrabold text-base sm:text-lg tracking-wide truncate">Bệnh viện MediCore</div>
+        <button type="button" onclick="togglePortalSidebar(false)" class="lg:hidden px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold">✕</button>
+      </div>
+      <div class="mt-3 flex items-center gap-3">
+        <img id="sidebarAvatar" src="/uploads/avatars/avatar_1.svg" alt="Avatar" class="w-11 h-11 rounded-full object-cover border-2 border-white/60 bg-white shrink-0">
+        <div class="min-w-0">
+          <div class="inline-block px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold" id="roleBadge">@yield('role_label')</div>
+          <div class="text-xs font-semibold text-white mt-0.5 truncate" id="sidebarName">...</div>
+          <div class="text-[11px] text-white/80 truncate" id="userEmail">...</div>
+        </div>
+      </div>
+    </div>
+    <nav id="portalNav" class="flex-1 p-3 space-y-1 overflow-y-auto text-sm">
+      <a href="/portal/admin" data-role="admin" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Quản trị (Admin)</a>
+      <a href="/portal/le-tan" data-role="checkin,nhanvien,receptionist" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Lễ tân & Check-in</a>
+      <a href="/portal/bac-si" data-role="bacsi" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Bác sĩ Khám bệnh</a>
+      <a href="/portal/y-ta" data-role="yta" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Y tá & Điều dưỡng</a>
+      <a href="/portal/duoc-si" data-role="duocsi" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Dược sĩ (Kho FEFO)</a>
+      <a href="/portal/ktv-xn" data-role="ktv_xn" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">KTV Xét nghiệm</a>
+      <a href="/portal/ktv-cdha" data-role="ktv_cdha" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">KTV CĐHA</a>
+      <a href="/portal/thu-ngan" data-role="thungan" class="nav-link block px-3 py-2 rounded-xl hover:bg-slate-100 font-medium">Thu ngân & BHYT</a>
+      <div id="roleSidebarMenu" class="hidden pt-2 mt-2 border-t border-slate-100 space-y-1">
+        <div class="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Chức năng chính</div>
+        <div id="roleSidebarItems" class="space-y-1"></div>
+      </div>
+    </nav>
+    <div class="p-3 border-t border-slate-200">
+      <button onclick="logout()" class="w-full py-2 px-3 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-sm font-semibold">
+        Đăng xuất
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 w-full">
+    <header class="sticky top-0 z-30 min-h-[56px] bg-white border-b border-slate-200 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+      <div class="flex items-center gap-2 min-w-0">
+        <button type="button" id="btnToggleSidebar" onclick="togglePortalSidebar()" aria-label="Mở menu" class="lg:hidden p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <h1 class="font-bold text-slate-800 text-sm md:text-base truncate">@yield('page_title', 'Trang làm việc')</h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="btnNotifBell" onclick="openNotifDrawer()" title="Thông báo của tôi" class="relative px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+          <span class="hidden sm:inline">Thông báo</span>
+          <span id="notifBadge" class="hidden -top-1.5 -right-1.5 absolute min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold flex items-center justify-center shadow">0</span>
+        </button>
+        <button id="btnMyHrModal" onclick="openMyHrModal()" title="Lịch sử Công & Bảng lương" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold whitespace-nowrap"><span class="hidden xl:inline">Lịch sử Công &amp; Bảng lương</span><span class="xl:hidden">Công &amp; Lương</span></button>
+        <button onclick="openProfileModal()" title="Hồ sơ cá nhân" class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-sky-50 text-[#0F4C81] hover:bg-sky-100 border border-sky-200 text-xs font-semibold whitespace-nowrap">
+          <img id="headerAvatar" src="/uploads/avatars/avatar_1.svg" alt="Avatar" class="w-5 h-5 rounded-full object-cover bg-white shrink-0">
+          <span class="hidden sm:inline">Hồ sơ</span>
+        </button>
+        <button onclick="document.getElementById('flowGuide').classList.toggle('hidden')" class="hidden md:inline-flex px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200 text-xs font-semibold whitespace-nowrap">Quy trình (7 bước)</button>
+        <button onclick="window.location.reload()" title="Làm mới trang" class="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold whitespace-nowrap">Làm mới</button>
+        <button onclick="logout()" title="Đăng xuất tài khoản" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          <span class="hidden sm:inline">Đăng xuất</span>
+        </button>
+      </div>
+    </header>
+    <div id="flowGuide" class="hidden bg-gradient-to-r from-sky-50 to-teal-50 border-b border-slate-200 px-4 sm:px-6 py-3 text-xs text-slate-700">
+      <div class="font-bold text-[#0F4C81] mb-1.5">Quy trình khám chữa bệnh chuẩn tại Bệnh viện MediCore:</div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">1. Lễ tân: Check-in / Cấp STT</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">2. Y tá: Đo sinh hiệu</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">3. Bác sĩ: Khám & Chỉ định CLS</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">4. KTV XN/CĐHA: Trả kết quả</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">5. Bác sĩ: Kết luận & Ký (ICD-10)</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">6. Thu ngân: BHYT & Thu tiền</span>
+        <span class="text-slate-400">→</span>
+        <span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-medium">7. Dược sĩ: Phát thuốc FEFO</span>
+      </div>
+    </div>
+    <main class="flex-1 p-3 sm:p-4 lg:p-5 overflow-y-auto min-w-0">
+      @yield('content')
+    </main>
+  </div>
+
+  <!-- Thông báo TO nổi bật khi có thông báo mới (Realtime cho mọi actor) -->
+  <div id="bigNotifAlert" class="hidden fixed top-5 right-5 z-[9999] max-w-md w-[92vw] bg-white rounded-2xl shadow-2xl border-2 border-[#0F4C81] p-4 transition-all">
+    <div class="flex items-start gap-3">
+      <div id="bigNotifIconBox" class="w-12 h-12 rounded-2xl bg-[#0F4C81] text-white flex items-center justify-center shrink-0 animate-bounce">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-[11px] uppercase tracking-wider font-extrabold text-[#0F4C81]" id="bigNotifTag">THÔNG BÁO MỚI</div>
+        <div id="bigNotifTitle" class="text-base font-extrabold text-slate-900 mt-0.5 leading-snug"></div>
+        <div id="bigNotifBody" class="text-sm text-slate-700 mt-1 leading-relaxed"></div>
+        <div class="flex items-center gap-2 mt-3">
+          <button onclick="dismissBigNotif(); openNotifDrawer();" class="px-3.5 py-1.5 rounded-xl bg-[#0F4C81] text-white text-xs font-bold hover:opacity-95">Xem tất cả thông báo</button>
+          <button onclick="dismissBigNotif()" class="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-50">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Danh sách Thông báo của tôi -->
+  <div id="notifDrawerModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b flex items-center justify-between gap-2 bg-slate-50">
+        <div>
+          <h3 class="font-extrabold text-base text-[#0F4C81]">Danh sách Thông báo của tôi</h3>
+          <p class="text-xs text-slate-500">Cập nhật tự động mỗi 5 giây cho mọi vai trò.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="markAllNotifsRead()" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">Đọc tất cả</button>
+          <button onclick="closeNotifDrawer()" class="px-3 py-1.5 rounded-lg border bg-white text-xs font-semibold">Đóng</button>
+        </div>
+      </div>
+      <div id="notifListBox" class="p-4 space-y-2.5 overflow-y-auto flex-1 text-sm">
+        <p class="text-slate-500 text-xs">Đang tải thông báo...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Hồ sơ cá nhân & Ảnh đại diện (chỉ chỉnh sửa khi Admin mở) -->
+  <div id="profileModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-sm shadow-xl">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 class="font-bold text-base text-slate-800">Hồ sơ cá nhân &amp; Ảnh đại diện</h3>
+        <button onclick="document.getElementById('profileModal').classList.add('hidden')" class="px-3 py-1 rounded-lg border text-xs">Đóng</button>
+      </div>
+      <div id="prof_perm_banner" class="text-xs px-3 py-2 rounded-xl border"></div>
+      <div class="flex items-center gap-4">
+        <img id="prof_avatar_preview" src="/uploads/avatars/avatar_1.svg" alt="Avatar" class="w-20 h-20 rounded-full object-cover border-2 border-slate-200 bg-slate-50 shrink-0">
+        <div class="flex-1 space-y-2 text-xs">
+          <label class="block font-semibold text-slate-600">Tải ảnh đại diện mới (JPG/PNG/WEBP)</label>
+          <input id="prof_avatar_file" type="file" accept="image/*" class="w-full text-xs">
+          <input id="prof_avatar_url" placeholder="Hoặc dán URL ảnh..." class="w-full px-3 py-1.5 rounded-lg border">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Họ</label>
+          <input id="prof_ho" class="prof-input w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Tên</label>
+          <input id="prof_ten" class="prof-input w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Email</label>
+          <input id="prof_email" class="prof-input w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Số điện thoại</label>
+          <input id="prof_sdt" disabled class="w-full px-3 py-2 rounded-xl border bg-slate-100 text-slate-500">
+        </div>
+      </div>
+      <div id="prof_doctor_fields" class="hidden grid grid-cols-2 gap-3 text-xs border-t pt-3">
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Chuyên khoa</label>
+          <input id="prof_chuyenkhoa" disabled class="w-full px-3 py-2 rounded-xl border bg-slate-100 text-slate-500">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Bằng cấp</label>
+          <input id="prof_bangcap" class="prof-input w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div class="col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">Kinh nghiệm</label>
+          <input id="prof_kinhnghiem" class="prof-input w-full px-3 py-2 rounded-xl border">
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button onclick="document.getElementById('profileModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border text-xs font-semibold">Đóng</button>
+        <button id="prof_save_btn" onclick="saveMyProfile()" class="px-4 py-2 rounded-xl bg-[#0F4C81] text-white text-xs font-semibold">Lưu thông tin</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const token = localStorage.getItem('medicore_token');
+const user = JSON.parse(localStorage.getItem('medicore_user') || 'null');
+if (!token || !user) {
+  window.location.href = '/portal/login';
+}
+
+const currentRole = (user?.VaiTro || '').toLowerCase();
+document.getElementById('userEmail').textContent = user?.email || user?.sdt || '';
+
+function portalUrlByRole(r) {
+  if (r === 'admin') return '/portal/admin';
+  if (['checkin', 'nhanvien', 'receptionist'].includes(r)) return '/portal/le-tan';
+  if (r === 'bacsi') return '/portal/bac-si';
+  if (r === 'yta') return '/portal/y-ta';
+  if (r === 'duocsi') return '/portal/duoc-si';
+  if (r === 'ktv_xn') return '/portal/ktv-xn';
+  if (r === 'ktv_cdha') return '/portal/ktv-cdha';
+  if (r === 'thungan') return '/portal/thu-ngan';
+  return '/portal/login';
+}
+
+// Highlight current link, filter sidebar by role, and guard direct URL access
+const currentPath = window.location.pathname;
+let isCurrentPathAllowed = false;
+document.querySelectorAll('.nav-link').forEach(a => {
+  const allowed = (a.dataset.role || '').split(',');
+  const href = a.getAttribute('href');
+  if (!allowed.includes(currentRole)) {
+    a.classList.add('hidden');
+  } else if (href === currentPath) {
+    isCurrentPathAllowed = true;
+  }
+  if (href === currentPath) {
+    a.classList.add('bg-[#0F4C81]', 'text-white');
+    a.classList.remove('hover:bg-slate-100');
+  }
+});
+
+if (!isCurrentPathAllowed && currentPath !== '/portal/app') {
+  window.location.href = portalUrlByRole(currentRole);
+}
+const ROLE_SIDEBAR_MENUS = {
+  '/portal/admin': [
+    ['overview', 'Quản trị hệ thống'],
+    ['staff', 'Quản trị nhân viên'],
+    ['hr', 'Chấm công & Lương KPI'],
+  ],
+  '/portal/bac-si': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-queue', 'Lịch khám hôm nay'],
+    ['sec-exam', 'Khám, Kê đơn & Chỉ định CLS'],
+    ['sec-patients', 'Tìm kiếm Bệnh nhân'],
+    ['sec-book', 'Sổ khám bệnh'],
+    ['sec-inpatient', 'Nội trú & Cấp cứu'],
+    ['sec-tuvan', 'Tư vấn Bệnh nhân'],
+    ['sec-attendance', 'Lịch sử Chấm công'],
+    ['sec-kpi', 'KPI & Đánh giá'],
+    ['sec-leave', 'Nghỉ phép & Đổi ca'],
+    ['sec-dept-zone', 'Khu & Phòng bệnh Khoa'],
+    ['sec-chief', 'Quản lý Khoa (Trưởng khoa)'],
+  ],
+  '/portal/le-tan': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-lt-checkin', 'Check-in & Lịch khám'],
+    ['sec-lt-walkin', 'Đặt lịch tại quầy'],
+    ['sec-lt-admit', 'Nhập viện & Phân giường'],
+    ['sec-lt-emergency', 'Tiếp nhận Cấp cứu'],
+  ],
+  '/portal/y-ta': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-yt-emergency', 'Cấp cứu (Sinh hiệu & Chăm sóc)'],
+    ['sec-yt-wait', 'Danh sách chờ đo sinh hiệu'],
+    ['sec-yt-vitals', 'Nhập sinh hiệu (BMI & Cảnh báo)'],
+    ['sec-yt-orders', 'Y lệnh Nội trú'],
+    ['sec-yt-inpatients', 'Theo dõi Nội trú & Chăm sóc'],
+    ['sec-yt-bed', 'Vệ sinh giường bệnh'],
+    ['sec-yt-duty', 'Lịch trực 24/7 Điều dưỡng'],
+  ],
+  '/portal/duoc-si': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-ds-dispense', 'Đơn thuốc Ngoại trú (FEFO)'],
+    ['sec-ds-inpatient', 'Y lệnh thuốc Nội trú (FEFO)'],
+    ['sec-ds-import', 'Nhập lô thuốc mới'],
+    ['sec-ds-warn', 'Cảnh báo Tồn kho & Cận hạn'],
+    ['sec-ds-batches', 'Quản lý Lô thuốc kho'],
+    ['sec-ds-history', 'Quản lý Nhập - Xuất kho'],
+  ],
+  '/portal/ktv-xn': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-xn-pending', 'Phiếu XN chờ & Tiếp nhận mẫu'],
+    ['sec-xn-input', 'Nhập kết quả XN'],
+    ['sec-xn-history', 'Lịch sử XN & Critical Value'],
+  ],
+  '/portal/ktv-cdha': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-cd-pending', 'Phiếu CĐHA chờ chụp'],
+    ['sec-cd-upload', 'Thực hiện & Upload phim CĐHA'],
+    ['sec-cd-history', 'Lịch sử & Chờ BS đọc phim'],
+  ],
+  '/portal/thu-ngan': [
+    ['sec-dashboard', 'Dashboard (Tổng quan)'],
+    ['sec-tn-invoices', 'Hóa đơn chưa thu'],
+    ['sec-tn-inpatient', 'Tạm ứng & Quyết toán Nội trú'],
+    ['sec-tn-bhyt', 'Kiểm tra & Áp BHYT'],
+    ['sec-tn-xml', 'Xuất XML Quyết toán'],
+    ['sec-tn-payroll', 'Kế toán Lương & Chi trả'],
+  ],
+};
+
+if (currentRole === 'admin') {
+  document.getElementById('btnMyHrModal')?.classList.add('hidden');
+}
+const menuItems = ROLE_SIDEBAR_MENUS[currentPath];
+if (menuItems) {
+  const wrap = document.getElementById('roleSidebarMenu');
+  const box = document.getElementById('roleSidebarItems');
+  if (wrap && box) {
+    box.innerHTML = menuItems.map(([id, label], idx) =>
+      `<button type="button" data-sec="${id}" onclick="navRoleSection('${id}', this)" class="role-nav-btn w-full text-left block px-3 py-2 rounded-xl ${idx === 0 ? 'bg-sky-50 text-[#0F4C81] font-semibold' : 'hover:bg-slate-100 text-slate-700 font-medium'}">${label}</button>`
+    ).join('');
+    wrap.classList.remove('hidden');
+  }
+}
+
+function togglePortalSidebar(force) {
+  const sb = document.getElementById('portalSidebar');
+  const bd = document.getElementById('sidebarBackdrop');
+  if (!sb) return;
+  const isOpen = !sb.classList.contains('-translate-x-full');
+  const next = typeof force === 'boolean' ? force : !isOpen;
+  sb.classList.toggle('-translate-x-full', !next);
+  if (bd) bd.classList.toggle('hidden', !next);
+}
+
+function navRoleSection(id, btn) {
+  togglePortalSidebar(false);
+  if (!btn) {
+    btn = document.querySelector(`.role-nav-btn[data-sec="${id}"]`);
+  }
+  document.querySelectorAll('.role-nav-btn').forEach(b => {
+    b.classList.remove('bg-sky-50', 'text-[#0F4C81]', 'font-semibold');
+    b.classList.add('hover:bg-slate-100', 'text-slate-700', 'font-medium');
+  });
+  if (btn) {
+    btn.classList.add('bg-sky-50', 'text-[#0F4C81]', 'font-semibold');
+    btn.classList.remove('hover:bg-slate-100', 'text-slate-700', 'font-medium');
+  }
+  if (typeof switchAdminTab === 'function') {
+    switchAdminTab(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  const panels = document.querySelectorAll('.role-panel');
+  if (panels.length > 0) {
+    panels.forEach(p => p.classList.toggle('hidden', p.id !== id));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (typeof window.onRoleSectionActivated === 'function') {
+    window.onRoleSectionActivated(id);
+  }
+}
+
+let _toastTimer = null;
+function toast(msg, ok = true) {
+  if (!msg) return;
+  const el = document.getElementById('toastMsg');
+  const icon = ok ? '✓' : '⚠';
+  el.innerHTML = `<span class="text-base leading-none">${icon}</span><span class="flex-1">${msg}</span><button type="button" onclick="this.parentElement.classList.add('hidden')" class="opacity-80 hover:opacity-100 text-xs ml-2">✕</button>`;
+  el.className = `fixed top-5 left-1/2 -translate-x-1/2 z-[10000] min-w-[280px] max-w-lg px-5 py-3 rounded-2xl text-sm font-bold shadow-2xl border flex items-center gap-2.5 ${ok ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-rose-600 text-white border-rose-700'}`;
+  el.classList.remove('hidden');
+  if (_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
+}
+
+let _loadingCount = 0;
+function showGlobalLoading(text = 'Đang xử lý...') {
+  _loadingCount++;
+  const el = document.getElementById('globalLoadingOverlay');
+  const txt = document.getElementById('globalLoadingText');
+  if (txt) txt.textContent = text;
+  el?.classList.remove('hidden');
+}
+function hideGlobalLoading() {
+  _loadingCount = Math.max(0, _loadingCount - 1);
+  if (_loadingCount === 0) {
+    document.getElementById('globalLoadingOverlay')?.classList.add('hidden');
+  }
+}
+
+async function api(path, method = 'GET', body = null, raw = false) {
+  const isMutation = method.toUpperCase() !== 'GET';
+  if (isMutation) showGlobalLoading();
+  try {
+    const opts = {
+      method,
+      headers: {
+        'Accept': raw ? 'application/xml' : 'application/json',
+        'Authorization': 'Bearer ' + localStorage.getItem('medicore_token')
+      }
+    };
+    if (body) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    let res = await fetch(path, opts);
+    if (res.status === 401) {
+      if (localStorage.getItem('medicore_refresh_token')) {
+        try {
+          const r2 = await fetch('/refresh-token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ refresh_token: localStorage.getItem('medicore_refresh_token') })
+          });
+          const d2 = await r2.json();
+          if (r2.ok && d2.success) {
+            localStorage.setItem('medicore_token', d2.data.token);
+            opts.headers['Authorization'] = 'Bearer ' + d2.data.token;
+            res = await fetch(path, opts);
+          } else {
+            localStorage.clear();
+            window.location.href = '/portal/login';
+            return null;
+          }
+        } catch (_) {
+          localStorage.clear();
+          window.location.href = '/portal/login';
+          return null;
+        }
+      } else {
+        localStorage.clear();
+        window.location.href = '/portal/login';
+        return null;
+      }
+    }
+    const text = await res.text();
+    if (raw) return text;
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      return { success: false, message: 'HTTP ' + res.status };
+    }
+  } catch (_) {
+    if (isMutation) toast('Lỗi kết nối máy chủ', false);
+    return { success: false, message: 'Lỗi kết nối máy chủ' };
+  } finally {
+    if (isMutation) hideGlobalLoading();
+  }
+}
+
+async function apiUpload(path, formData) {
+  showGlobalLoading('Đang tải lên...');
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer ' + localStorage.getItem('medicore_token')
+      },
+      body: formData
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (_) { return { success: false, message: 'HTTP ' + res.status }; }
+  } catch (_) {
+    toast('Lỗi kết nối khi tải tệp', false);
+    return { success: false, message: 'Lỗi kết nối' };
+  } finally {
+    hideGlobalLoading();
+  }
+}
+
+window._myProfile = null;
+async function loadMyProfile() {
+  try {
+    const r = await api('/portal/me');
+    if (r?.success && r.data) {
+      window._myProfile = r.data;
+      const av = r.data.avatar || `/uploads/avatars/avatar_${r.data.MaTaiKhoan}.svg`;
+      document.getElementById('sidebarAvatar').src = av;
+      document.getElementById('headerAvatar').src = av;
+      const fullName = `${r.data.ho || ''} ${r.data.ten || ''}`.trim() || r.data.email || r.data.sdt || '';
+      document.getElementById('sidebarName').textContent = fullName;
+      document.getElementById('userEmail').textContent = r.data.email || r.data.sdt || '';
+    }
+  } catch (_) {}
+}
+
+function openProfileModal() {
+  const p = window._myProfile || {};
+  const canEdit = (p.VaiTro || '').toLowerCase() === 'admin' || !!p.cho_phep_chinh_sua;
+  const av = p.avatar || `/uploads/avatars/avatar_${p.MaTaiKhoan || 1}.svg`;
+  document.getElementById('prof_avatar_preview').src = av;
+  document.getElementById('prof_avatar_url').value = p.avatar || '';
+  document.getElementById('prof_avatar_file').value = '';
+  document.getElementById('prof_ho').value = p.ho || '';
+  document.getElementById('prof_ten').value = p.ten || '';
+  document.getElementById('prof_email').value = p.email || '';
+  document.getElementById('prof_sdt').value = p.sdt || '';
+
+  const isDoc = (p.VaiTro || '').toLowerCase() === 'bacsi';
+  document.getElementById('prof_doctor_fields').classList.toggle('hidden', !isDoc);
+  if (isDoc) {
+    document.getElementById('prof_chuyenkhoa').value = p.ChuyenKhoa || '';
+    document.getElementById('prof_bangcap').value = p.BangCap || '';
+    document.getElementById('prof_kinhnghiem').value = p.KinhNghiem || '';
+  }
+
+  const banner = document.getElementById('prof_perm_banner');
+  const saveBtn = document.getElementById('prof_save_btn');
+  if (canEdit) {
+    banner.className = 'text-xs px-3 py-2 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-800';
+    banner.textContent = 'Quyền chỉnh sửa đang MỞ — bạn có thể cập nhật thông tin và ảnh đại diện.';
+    saveBtn.classList.remove('hidden');
+  } else {
+    banner.className = 'text-xs px-3 py-2 rounded-xl border bg-amber-50 border-amber-200 text-amber-800';
+    banner.textContent = 'Quyền chỉnh sửa đang KHÓA — chỉ khi Admin mở quyền bạn mới có thể cập nhật thông tin.';
+    saveBtn.classList.add('hidden');
+  }
+
+  document.querySelectorAll('.prof-input, #prof_avatar_file, #prof_avatar_url').forEach(el => {
+    el.disabled = !canEdit;
+    el.classList.toggle('bg-slate-100', !canEdit);
+  });
+
+  document.getElementById('profileModal').classList.remove('hidden');
+}
+
+async function saveMyProfile() {
+  const fd = new FormData();
+  const fileEl = document.getElementById('prof_avatar_file');
+  if (fileEl.files && fileEl.files[0]) {
+    fd.append('avatar_file', fileEl.files[0]);
+  } else if (document.getElementById('prof_avatar_url').value.trim()) {
+    fd.append('avatar', document.getElementById('prof_avatar_url').value.trim());
+  }
+  fd.append('ho', document.getElementById('prof_ho').value.trim());
+  fd.append('ten', document.getElementById('prof_ten').value.trim());
+  fd.append('email', document.getElementById('prof_email').value.trim());
+  if ((window._myProfile?.VaiTro || '').toLowerCase() === 'bacsi') {
+    fd.append('BangCap', document.getElementById('prof_bangcap').value.trim());
+    fd.append('KinhNghiem', document.getElementById('prof_kinhnghiem').value.trim());
+  }
+  const r = await apiUpload('/portal/me/update', fd);
+  toast(r.success ? 'Đã cập nhật thông tin cá nhân' : (r.message || 'Cập nhật thất bại'), !!r.success);
+  if (r.success) {
+    await loadMyProfile();
+    document.getElementById('profileModal').classList.add('hidden');
+  }
+}
+
+loadMyProfile();
+</script>
+
+<!-- Modal Xem Lịch Sử Chấm Công & Phiếu Lương Cá Nhân (Dùng chung cho toàn bộ 7 vai trò nhân viên — Chỉ xem & đối chiếu) -->
+<div id="myHrModal" class="hidden fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-2.5 sm:p-4">
+  <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs">
+    <!-- Header Banner -->
+    <div class="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#0F4C81] via-[#0D9488] to-emerald-700 text-white flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider font-extrabold text-white/80">Hồ sơ Nhân sự Cá nhân • Đồng bộ Maker–Checker</div>
+        <h3 class="font-extrabold text-base mt-0.5">Lịch sử Chấm công GPS &amp; Bảng lương Cá nhân</h3>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="loadMyHrData()" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30 font-bold">Làm mới</button>
+        <button type="button" onclick="closeMyHrModal()" class="px-3 py-1.5 rounded-xl bg-white text-slate-800 hover:bg-slate-100 font-extrabold">Đóng ✕</button>
+      </div>
+    </div>
+
+    <!-- Thanh chuyển 2 Tab + Lưu ý quy trình -->
+    <div class="px-4 sm:px-5 pt-3 pb-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div class="inline-flex rounded-xl bg-slate-200/80 p-1 gap-1">
+        <button type="button" id="myHrTabBtn_pay" onclick="switchMyHrTab('pay')" class="px-3.5 py-1.5 rounded-lg bg-white text-[#0F4C81] font-extrabold shadow-xs">📋 Phiếu lương cá nhân (<span id="myHr_payCnt">0</span>)</button>
+        <button type="button" id="myHrTabBtn_att" onclick="switchMyHrTab('att')" class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 font-bold">🕒 Lịch sử Chấm công (<span id="myHr_attCnt">0</span>)</button>
+      </div>
+      <div class="text-[11px] text-slate-600">📱 Chấm công GPS thực hiện trên <strong>App Mobile</strong> • Web chỉ xem &amp; đối chiếu</div>
+    </div>
+
+    <!-- Nội dung cuộn -->
+    <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+      <!-- TAB 1: PHIẾU LƯƠNG CÁ NHÂN -->
+      <div id="myHrPanel_pay" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="p-3 rounded-xl border border-sky-200 bg-sky-50/50">
+            <div class="text-[11px] text-[#0F4C81] font-semibold">Tổng số kỳ lương</div>
+            <div id="myHr_kpiPayTotal" class="text-xl font-extrabold text-[#0F4C81] mt-0.5">0</div>
+            <div class="text-[10px] text-slate-500">Đã chi trả: <strong id="myHr_kpiPayPaid" class="text-emerald-700">0</strong> kỳ</div>
+          </div>
+          <div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50">
+            <div class="text-[11px] text-emerald-900 font-semibold">Thực nhận kỳ gần nhất</div>
+            <div id="myHr_kpiPayLatestAmt" class="text-xl font-extrabold text-emerald-700 mt-0.5">0 đ</div>
+            <div id="myHr_kpiPayLatestPeriod" class="text-[10px] text-slate-500">—</div>
+          </div>
+          <div class="p-3 rounded-xl border border-purple-200 bg-purple-50/50">
+            <div class="text-[11px] text-purple-900 font-semibold">Trạng thái kỳ gần nhất</div>
+            <div id="myHr_kpiPayLatestStatus" class="mt-1">—</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">HR tổng hợp → Kế toán duyệt &amp; chi trả</div>
+          </div>
+        </div>
+        <div id="myHrPayBox" class="space-y-3">Đang tải phiếu lương...</div>
+      </div>
+
+      <!-- TAB 2: LỊCH SỬ CHẤM CÔNG GPS -->
+      <div id="myHrPanel_att" class="hidden space-y-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50"><div class="text-[10px] text-slate-500 font-semibold">Tổng lượt chấm công</div><div id="myHr_attTot" class="text-lg font-extrabold text-[#0F4C81]">0</div></div>
+          <div class="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50"><div class="text-[10px] text-emerald-800 font-semibold">Đúng giờ</div><div id="myHr_attOnTime" class="text-lg font-extrabold text-emerald-700">0</div></div>
+          <div class="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50"><div class="text-[10px] text-amber-800 font-semibold">Đi trễ / Về sớm</div><div id="myHr_attLate" class="text-lg font-extrabold text-amber-700">0</div></div>
+          <div class="p-2.5 rounded-xl border border-teal-200 bg-teal-50/50"><div class="text-[10px] text-teal-800 font-semibold">Đã duyệt công</div><div id="myHr_attApproved" class="text-lg font-extrabold text-teal-700">0</div></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="sm:col-span-3">
+            <select id="myHr_attMonth" onchange="loadMyHrAttendance()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="">Tất cả các tháng gần đây</option>
+              <option value="1">Tháng 1</option><option value="2">Tháng 2</option><option value="3">Tháng 3</option>
+              <option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option>
+              <option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option>
+              <option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <select id="myHr_attYear" onchange="loadMyHrAttendance()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="2025">2025</option>
+              <option value="2026" selected>2026</option>
+              <option value="2027">2027</option>
+            </select>
+          </div>
+          <div class="sm:col-span-5">
+            <select id="myHr_attFilter" onchange="renderMyHrAttendanceTable()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-medium">
+              <option value="all">Tất cả trạng thái chấm công</option>
+              <option value="dung_gio">Chỉ đúng giờ</option>
+              <option value="di_tre">Đi trễ / Về sớm</option>
+              <option value="da_duyet">✓ Đã duyệt công</option>
+              <option value="cho_duyet">⏳ Chờ duyệt công</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <button type="button" onclick="document.getElementById('myHr_attMonth').value=''; document.getElementById('myHr_attFilter').value='all'; loadMyHrAttendance();" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-semibold">Xóa lọc</button>
+          </div>
+        </div>
+
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-xs min-w-[660px]">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <th class="p-2 text-left w-[125px]">Ngày &amp; Ca làm</th>
+                  <th class="p-2 text-left w-[150px]">Giờ vào / Giờ ra</th>
+                  <th class="p-2 text-left w-[135px]">GPS &amp; Xác thực</th>
+                  <th class="p-2 text-left w-[105px]">Trạng thái giờ</th>
+                  <th class="p-2 text-left w-[145px]">Duyệt công</th>
+                </tr>
+              </thead>
+              <tbody id="myHrAttBox">
+                <tr><td colspan="5" class="p-5 text-center text-slate-400">Đang tải lịch sử chấm công...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+window._myHrAttRows = [];
+window._myHrPayRows = [];
+
+function escMyHr(v) {
+  return String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function myHrPayStatusBadge(st) {
+  if (st === 'da_chi_tra') return '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">✅ Đã chi trả</span>';
+  if (st === 'da_duyet') return '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-[#0F4C81] font-extrabold text-[10px]">✓ Đã duyệt chi</span>';
+  if (st === 'cho_ketoan_duyet') return '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[10px]">⏳ Chờ Kế toán duyệt</span>';
+  return '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-extrabold text-[10px]">📝 Nháp HR</span>';
+}
+
+function switchMyHrTab(tab) {
+  const isPay = tab === 'pay';
+  document.getElementById('myHrPanel_pay')?.classList.toggle('hidden', !isPay);
+  document.getElementById('myHrPanel_att')?.classList.toggle('hidden', isPay);
+  const bPay = document.getElementById('myHrTabBtn_pay');
+  const bAtt = document.getElementById('myHrTabBtn_att');
+  if (bPay && bAtt) {
+    bPay.className = isPay ? 'px-3.5 py-1.5 rounded-lg bg-white text-[#0F4C81] font-extrabold shadow-xs' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 font-bold';
+    bAtt.className = !isPay ? 'px-3.5 py-1.5 rounded-lg bg-white text-[#0F4C81] font-extrabold shadow-xs' : 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 font-bold';
+  }
+}
+
+function closeMyHrModal() {
+  document.getElementById('myHrModal').classList.add('hidden');
+}
+
+async function openMyHrModal(defaultTab = 'pay') {
+  document.getElementById('myHrModal').classList.remove('hidden');
+  switchMyHrTab(defaultTab);
+  await loadMyHrData();
+}
+
+async function loadMyHrData() {
+  await Promise.all([loadMyHrPayslips(), loadMyHrAttendance()]);
+}
+
+async function loadMyHrPayslips() {
+  const payRes = await api('/nhan-vien/phieu-luong');
+  const pays = payRes?.data || [];
+  window._myHrPayRows = pays;
+
+  const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  setT('myHr_payCnt', pays.length);
+  setT('myHr_kpiPayTotal', pays.length);
+  setT('myHr_kpiPayPaid', pays.filter(p => p.trang_thai === 'da_chi_tra').length);
+
+  const latest = pays[0] || null;
+  setT('myHr_kpiPayLatestAmt', latest ? Number(latest.tong_thu_nhap || 0).toLocaleString('vi-VN') + ' đ' : '0 đ');
+  setT('myHr_kpiPayLatestPeriod', latest ? `Tháng ${latest.thang}/${latest.nam} • Công: ${latest.so_ngay_cong}` : 'Chưa có kỳ lương');
+  const stEl = document.getElementById('myHr_kpiPayLatestStatus');
+  if (stEl) stEl.innerHTML = latest ? myHrPayStatusBadge(latest.trang_thai) : '<span class="text-slate-400">—</span>';
+
+  const box = document.getElementById('myHrPayBox');
+  if (!box) return;
+  if (!pays.length) {
+    box.innerHTML = '<div class="p-6 text-center rounded-xl border border-dashed text-slate-400">Chưa có phiếu lương nào được HR tổng hợp cho tài khoản của bạn.</div>';
+    return;
+  }
+
+  box.innerHTML = pays.map((p, idx) => {
+    const trucTot = Number(p.so_ca_truc_thuong || 0) + Number(p.so_ca_truc_cuoi_tuan || 0) + Number(p.so_ca_truc_le || 0);
+    return `
+      <div class="rounded-2xl border ${p.trang_thai === 'da_chi_tra' ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200 bg-white'} p-4 space-y-3 shadow-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong class="text-sm text-[#0F4C81]">Phiếu lương Tháng ${p.thang}/${p.nam}</strong>
+            ${myHrPayStatusBadge(p.trang_thai)}
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-base font-extrabold text-emerald-700">${Number(p.tong_thu_nhap || 0).toLocaleString('vi-VN')} đ</span>
+            <button type="button" onclick="printMyOwnPayslip(${idx})" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-bold text-[11px]">🖨️ In Phiếu (A5)</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[10px] text-slate-500">Lương cơ bản</div>
+            <div class="font-bold text-slate-800">${Number(p.luong_co_ban || 0).toLocaleString('vi-VN')} đ</div>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[10px] text-slate-500">Tổng phụ cấp</div>
+            <div class="font-bold text-slate-800">+ ${Number(p.tong_phu_cap || 0).toLocaleString('vi-VN')} đ</div>
+          </div>
+          <div class="p-2 rounded-xl bg-teal-50/60 border border-teal-100">
+            <div class="text-[10px] text-teal-800">Thù lao KPI</div>
+            <div class="font-bold text-teal-700">+ ${Number(p.thu_lao_kpi || 0).toLocaleString('vi-VN')} đ</div>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-[10px] text-slate-500">Công &amp; Trực 24/7</div>
+            <div class="font-bold text-slate-800">${Number(p.so_ngay_cong || 0)} công • ${trucTot} trực</div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
+          <span>Chi tiết trực: <strong>${Number(p.so_ca_truc_thuong || 0)}</strong> thường / <strong>${Number(p.so_ca_truc_cuoi_tuan || 0)}</strong> cuối tuần / <strong>${Number(p.so_ca_truc_le || 0)}</strong> lễ • Khám: <strong>${Number(p.so_ca_kham_hoan_thanh || 0)}</strong> ca • CLS: <strong>${Number(p.so_phieu_cls || 0)}</strong> phiếu</span>
+          <span>${p.NguoiDuyet ? `Duyệt bởi: <strong>${escMyHr(p.NguoiDuyet)}</strong> (${escMyHr(String(p.ngay_duyet || '').slice(0, 16))})` : 'Chưa chốt duyệt chi'}</span>
+        </div>
+        ${p.ghi_chu ? `<div class="text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><strong>Ghi chú HR / Kế toán:</strong> ${escMyHr(p.ghi_chu)}</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+async function loadMyHrAttendance() {
+  const m = document.getElementById('myHr_attMonth')?.value || '';
+  const y = document.getElementById('myHr_attYear')?.value || '';
+  const qs = m ? `?thang=${encodeURIComponent(m)}&nam=${encodeURIComponent(y)}` : '';
+  const attRes = await api('/nhan-vien/cham-cong/hom-nay' + qs);
+  const hist = attRes?.data?.history || [];
+  const s = attRes?.data?.summary || {};
+  window._myHrAttRows = hist;
+
+  const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  setT('myHr_attCnt', hist.length);
+  setT('myHr_attTot', Number(s.total ?? hist.length));
+  setT('myHr_attOnTime', Number(s.dung_gio || 0));
+  setT('myHr_attLate', Number(s.di_tre || 0));
+  setT('myHr_attApproved', Number(s.da_duyet || 0));
+
+  renderMyHrAttendanceTable();
+}
+
+function renderMyHrAttendanceTable() {
+  const tbody = document.getElementById('myHrAttBox');
+  if (!tbody) return;
+  const f = document.getElementById('myHr_attFilter')?.value || 'all';
+  const rows = (window._myHrAttRows || []).filter(h => {
+    if (f === 'dung_gio' && !['dung_gio', 'hoan_thanh'].includes(h.trang_thai)) return false;
+    if (f === 'di_tre' && !['di_tre', 'di_muon', 've_som'].includes(h.trang_thai)) return false;
+    if (f === 'da_duyet' && h.trang_thai_duyet !== 'da_duyet') return false;
+    if (f === 'cho_duyet' && h.trang_thai_duyet !== 'cho_duyet') return false;
+    return true;
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400">Chưa có dữ liệu chấm công phù hợp bộ lọc.</td></tr>';
+    return;
+  }
+
+  const caMap = { hanh_chinh: 'Hành chính', truc_dem: 'Trực đêm 24/7', truc_cuoi_tuan: 'Trực cuối tuần', truc_le: 'Trực lễ' };
+  const stMap = {
+    dung_gio: '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✓ Đúng giờ</span>',
+    hoan_thanh: '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">✓ Hoàn thành ca</span>',
+    di_tre: '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">⚠️ Đi trễ</span>',
+    di_muon: '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">⚠️ Đi muộn</span>',
+    ve_som: '<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-bold text-[10px]">⚠️ Về sớm</span>',
+  };
+  const duyetMap = {
+    da_duyet: '<span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10px]">✓ Đã duyệt công</span>',
+    tu_choi: '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">✕ Từ chối</span>',
+    cho_duyet: '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">⏳ Chờ duyệt</span>',
+  };
+
+  tbody.innerHTML = rows.map(h => `
+    <tr class="border-b last:border-0 hover:bg-slate-50/70">
+      <td class="p-2">
+        <div class="font-bold text-slate-900">${escMyHr(h.ngay)}</div>
+        <div class="text-[10px] text-slate-500">${escMyHr(h.TenCa || caMap[h.loai_ca] || h.loai_ca || 'Hành chính')}</div>
+      </td>
+      <td class="p-2">
+        <div>Vào: <strong class="text-[#0F4C81]">${escMyHr(String(h.gio_checkin || '—').slice(11, 16) || h.gio_checkin || '—')}</strong></div>
+        <div>Ra: <strong class="text-slate-700">${escMyHr(String(h.gio_checkout || '').slice(11, 16) || (h.gio_checkout ? h.gio_checkout : 'Chưa ra ca'))}</strong></div>
+      </td>
+      <td class="p-2">
+        <div class="text-[10.5px]">${h.trong_pham_vi ? '<span class="text-emerald-700 font-semibold">📍 Trong BV</span>' : '<span class="text-amber-700 font-semibold">⚠️ Ngoài phạm vi</span>'}${h.khoang_cach_m != null ? ` (${Math.round(Number(h.khoang_cach_m))}m)` : ''}</div>
+        <div class="text-[10px] text-slate-500">${h.da_xac_thuc_khuon_mat ? '✓ Đã xác thực khuôn mặt' : 'Chấm công GPS'}${h.checkout_ngoai_vi_tri ? ' • <span class="text-amber-700 font-semibold">Ra ngoài VT</span>' : ''}</div>
+      </td>
+      <td class="p-2">${stMap[h.trang_thai] || `<span class="font-bold text-slate-700">${escMyHr(h.trang_thai)}</span>`}</td>
+      <td class="p-2">
+        <div>${duyetMap[h.trang_thai_duyet] || duyetMap.cho_duyet}</div>
+        ${h.NguoiDuyetCong ? `<div class="text-[10px] text-slate-500 mt-0.5">Bởi: ${escMyHr(h.NguoiDuyetCong)}</div>` : ''}
+      </td>
+    </tr>`).join('');
+}
+
+function printMyOwnPayslip(idx) {
+  const p = (window._myHrPayRows || [])[idx];
+  if (!p) return;
+  const w = window.open('', '_blank', 'width=760,height=720');
+  if (!w) return toast('Trình duyệt đã chặn popup. Hãy cho phép popup để in', false);
+  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Phieu_Luong_T${p.thang}_${p.nam}</title>
+  <style>@page{size:A5 landscape;margin:12mm}body{font-family:"Times New Roman",serif;font-size:13px;color:#0f172a;line-height:1.45}
+  h2{text-align:center;color:#0F4C81;margin:4px 0 10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #94a3b8;padding:6px 8px}.num{text-align:right;font-weight:700}</style></head><body>
+  <h2>PHIẾU LƯƠNG CÁ NHÂN — THÁNG ${p.thang}/${p.nam}</h2>
+  <div><strong>Họ tên:</strong> ${escMyHr(p.HoTen || '')} • <strong>Email:</strong> ${escMyHr(p.email || '')}${p.TenKhoa ? ' • <strong>Khoa:</strong> ' + escMyHr(p.TenKhoa) : ''}</div>
+  <table style="margin-top:10px"><thead><tr><th>Khoản mục</th><th class="num">Chi tiết / Số tiền</th></tr></thead><tbody>
+    <tr><td>Ngày công &amp; Trực 24/7</td><td class="num">${Number(p.so_ngay_cong || 0)} công • ${Number(p.so_ca_truc_thuong || 0)}T / ${Number(p.so_ca_truc_cuoi_tuan || 0)}CT / ${Number(p.so_ca_truc_le || 0)}L</td></tr>
+    <tr><td>Lương cơ bản</td><td class="num">${Number(p.luong_co_ban || 0).toLocaleString('vi-VN')} đ</td></tr>
+    <tr><td>Tổng phụ cấp</td><td class="num">+ ${Number(p.tong_phu_cap || 0).toLocaleString('vi-VN')} đ</td></tr>
+    <tr><td>Thù lao KPI (${Number(p.so_ca_kham_hoan_thanh || 0)} khám, ${Number(p.so_phieu_cls || 0)} CLS)</td><td class="num">+ ${Number(p.thu_lao_kpi || 0).toLocaleString('vi-VN')} đ</td></tr>
+    <tr style="background:#f8fafc"><td><strong>TỔNG THỰC NHẬN</strong></td><td class="num" style="color:#0F4C81;font-size:15px">${Number(p.tong_thu_nhap || 0).toLocaleString('vi-VN')} đ</td></tr>
+  </tbody></table>
+  <div style="margin-top:10px;font-size:12px"><strong>Trạng thái:</strong> ${escMyHr(p.trang_thai)} ${p.NguoiDuyet ? `• <strong>Duyệt bởi:</strong> ${escMyHr(p.NguoiDuyet)}` : ''}</div>
+  <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
+  w.document.close();
+}
+
+async function logout() {
+  try { await api('/logout', 'POST'); } catch (_) {}
+  localStorage.clear();
+  window.location.href = '/portal/login';
+}
+
+window._globalNotifs = [];
+window._lastSeenNotifId = 0;
+window._notifInitialized = false;
+window._bigNotifTimer = null;
+
+function playNotifBellSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.46);
+  } catch (_) {}
+}
+
+function showBigNotificationAlert(item) {
+  const box = document.getElementById('bigNotifAlert');
+  if (!box || !item) return;
+  const urgent = !!(item.la_khan_cap === 1 || item.la_khan_cap === true);
+  box.classList.toggle('border-red-600', urgent);
+  box.classList.toggle('border-[#0F4C81]', !urgent);
+  const iconBox = document.getElementById('bigNotifIconBox');
+  if (iconBox) {
+    iconBox.className = `w-12 h-12 rounded-2xl ${urgent ? 'bg-red-600' : 'bg-[#0F4C81]'} text-white flex items-center justify-center shrink-0 animate-bounce`;
+  }
+  const tag = document.getElementById('bigNotifTag');
+  if (tag) {
+    tag.textContent = urgent ? 'CẢNH BÁO KHẨN CẤP' : 'THÔNG BÁO MỚI';
+    tag.className = `text-[11px] uppercase tracking-wider font-extrabold ${urgent ? 'text-red-600' : 'text-[#0F4C81]'}`;
+  }
+  document.getElementById('bigNotifTitle').textContent = item.tieu_de || 'Bạn có thông báo mới';
+  document.getElementById('bigNotifBody').textContent = item.noi_dung || '';
+  box.classList.remove('hidden');
+  playNotifBellSound();
+  if (window._bigNotifTimer) clearTimeout(window._bigNotifTimer);
+  window._bigNotifTimer = setTimeout(dismissBigNotif, 9000);
+}
+
+function dismissBigNotif() {
+  document.getElementById('bigNotifAlert')?.classList.add('hidden');
+}
+
+function openNotifDrawer() {
+  document.getElementById('notifDrawerModal')?.classList.remove('hidden');
+  renderNotifList();
+  pollGlobalNotifications(true);
+}
+
+function closeNotifDrawer() {
+  document.getElementById('notifDrawerModal')?.classList.add('hidden');
+}
+
+function renderNotifList() {
+  const box = document.getElementById('notifListBox');
+  if (!box) return;
+  const list = window._globalNotifs || [];
+  if (list.length === 0) {
+    box.innerHTML = '<div class="text-center py-10 text-slate-400 text-sm">Bạn chưa có thông báo nào.</div>';
+    return;
+  }
+  box.innerHTML = list.map(n => {
+    const unread = n.trang_thai !== 'da_doc';
+    const urgent = !!(n.la_khan_cap === 1 || n.la_khan_cap === true);
+    return `
+      <div class="p-3.5 rounded-xl border ${urgent ? 'bg-red-50 border-red-200' : (unread ? 'bg-sky-50/80 border-sky-200' : 'bg-white border-slate-200')} flex items-start justify-between gap-3">
+        <div class="space-y-1 flex-1">
+          <div class="flex items-center gap-2">
+            ${unread ? '<span class="w-2.5 h-2.5 rounded-full bg-[#0F4C81] shrink-0"></span>' : ''}
+            <strong class="text-slate-900">${n.tieu_de || 'Thông báo'}</strong>
+          </div>
+          <div class="text-xs text-slate-700 leading-relaxed">${n.noi_dung || ''}</div>
+          <div class="text-[11px] text-slate-400">${n.created_at || ''}</div>
+        </div>
+        ${unread
+          ? `<button onclick="markOneNotifRead(${n.id})" class="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-[#0F4C81] text-xs font-semibold hover:bg-sky-100 shrink-0">Đã đọc</button>`
+          : '<span class="text-[11px] text-emerald-600 font-semibold shrink-0">Đã đọc</span>'}
+      </div>`;
+  }).join('');
+}
+
+async function markOneNotifRead(id) {
+  const r = await api(`/thong-bao/${id}/da-doc`, 'POST');
+  if (r?.success) pollGlobalNotifications(true);
+}
+
+async function markAllNotifsRead() {
+  const r = await api('/thong-bao/da-doc-tat-ca', 'POST');
+  toast(r?.message || 'Đã đánh dấu đọc tất cả', !!r?.success);
+  if (r?.success) pollGlobalNotifications(true);
+}
+
+async function pollGlobalNotifications(forceRender = false) {
+  if (!localStorage.getItem('medicore_token')) return;
+  try {
+    const r = await api('/thong-bao');
+    if (!r?.success) return;
+    const rows = r.data || [];
+    window._globalNotifs = rows;
+    const unread = rows.filter(x => x.trang_thai !== 'da_doc');
+    const badge = document.getElementById('notifBadge');
+    if (badge) {
+      if (unread.length > 0) {
+        badge.textContent = unread.length > 99 ? '99+' : String(unread.length);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    const maxId = rows.length > 0 ? Math.max(...rows.map(x => Number(x.id || 0))) : 0;
+    if (!window._notifInitialized) {
+      window._lastSeenNotifId = maxId;
+      window._notifInitialized = true;
+    } else if (maxId > window._lastSeenNotifId) {
+      const newest = rows.find(x => Number(x.id) > window._lastSeenNotifId && x.trang_thai !== 'da_doc');
+      window._lastSeenNotifId = maxId;
+      if (newest) showBigNotificationAlert(newest);
+    }
+
+    if (forceRender || !document.getElementById('notifDrawerModal')?.classList.contains('hidden')) {
+      renderNotifList();
+    }
+  } catch (_) {}
+}
+
+pollGlobalNotifications();
+setInterval(() => {
+  if (!document.hidden) pollGlobalNotifications();
+}, 5000);
+</script>
+@yield('scripts')
+</body>
+</html>

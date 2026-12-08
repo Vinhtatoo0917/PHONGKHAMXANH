@@ -2,9 +2,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class DonThuoc extends Model
 {
+    use SoftDeletes;
     protected $table = 'donthuoc';
     protected $primaryKey = 'MaDonThuoc';
     public $timestamps = false;

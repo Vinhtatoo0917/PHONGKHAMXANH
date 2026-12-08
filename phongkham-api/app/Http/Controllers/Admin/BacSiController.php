@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class BacSiController extends Controller
 {
@@ -50,29 +51,59 @@ class BacSiController extends Controller
      */
     public function index(Request $request)
     {
-        $checkAdmin = $this->checkAdmin($request);
-        if ($checkAdmin) return $checkAdmin;
+        $account = $request->attributes->get('auth_account');
+        if (!$account) {
+            $token = $request->bearerToken();
+            if (!$token) {
+                return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
+            }
+            $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
+            if (!$account) {
+                return response()->json(['success' => false, 'message' => 'Tài khoản không tồn tại'], 404);
+            }
+        }
+
+        $isAdmin = strtolower((string) ($account->VaiTro ?? '')) === 'admin';
+
+        $selects = [
+            'bs.MaBacSi',
+            DB::raw("CONCAT(bs.ho, ' ', bs.ten) as HoTen"),
+            'bs.ho',
+            'bs.ten',
+            'bs.ChuyenKhoa',
+            'k.MaKhoa',
+            'k.TenKhoa',
+            'bs.BangCap',
+            'bs.KinhNghiem',
+            'tk.avatar',
+            Schema::hasColumn('bacsi', 'hinh_anh')
+                ? 'bs.hinh_anh'
+                : DB::raw('NULL as hinh_anh'),
+            Schema::hasColumn('bacsi', 'la_truong_khoa')
+                ? 'bs.la_truong_khoa'
+                : DB::raw('0 as la_truong_khoa'),
+        ];
+
+        if ($isAdmin) {
+            $selects = array_merge($selects, [
+                'bs.ngaysinh',
+                'bs.gioitinh',
+                'tk.email',
+                'tk.sdt',
+                'tk.MaTaiKhoan',
+                'tk.trangthaihoatdong',
+                'tk.cho_phep_chinh_sua',
+            ]);
+        }
 
         $query = DB::table('bacsi as bs')
             ->join('taikhoan as tk', 'bs.MaTaiKhoan', '=', 'tk.MaTaiKhoan')
             ->leftJoin('khoa as k', 'bs.ChuyenKhoa', '=', 'k.TenKhoa')
-            ->select(
-                'bs.MaBacSi',
-                DB::raw("CONCAT(bs.ho, ' ', bs.ten) as HoTen"),
-                'bs.ho',
-                'bs.ten',
-                'bs.ngaysinh',
-                'bs.gioitinh',
-                'bs.ChuyenKhoa',
-                'k.MaKhoa',
-                'k.TenKhoa',
-                'bs.BangCap',
-                'bs.KinhNghiem',
-                'tk.email',
-                'tk.sdt',
-                'tk.MaTaiKhoan',
-                'tk.trangthaihoatdong'
-            );
+            ->select($selects);
+
+        if (!$isAdmin) {
+            $query->where('tk.trangthaihoatdong', 'active');
+        }
 
         // Tìm kiếm theo tên hoặc chuyên khoa
         if ($request->has('search')) {
@@ -164,16 +195,17 @@ class BacSiController extends Controller
             'BangCap' => 'required|string|max:100',
             'KinhNghiem' => 'nullable|string|max:255',
             'email' => 'required|email|unique:taikhoan,email',
-            'sdt' => 'required|numeric|unique:taikhoan,sdt',
+            'sdt' => 'required|string|max:15|unique:taikhoan,sdt',
             'MatKhau' => 'required|min:6'
         ]);
 
         try {
             DB::beginTransaction();
 
+            $maKhoa = DB::table('khoa')->where('TenKhoa', $request->ChuyenKhoa)->value('MaKhoa');
             $token = bin2hex(random_bytes(32));
             $MaTaiKhoan = DB::table('taikhoan')->insertGetId([
-                'sdt' => $request->sdt,
+                'sdt' => trim((string) $request->sdt),
                 'email' => $request->email,
                 'MatKhau' => Hash::make($request->MatKhau),
                 'VaiTro' => 'bacsi',
@@ -189,6 +221,7 @@ class BacSiController extends Controller
                 'ngaysinh' => $request->ngaysinh,
                 'gioitinh' => $request->gioitinh,
                 'ChuyenKhoa' => $request->ChuyenKhoa,
+                'MaKhoa' => $maKhoa,
                 'BangCap' => $request->BangCap,
                 'KinhNghiem' => $request->KinhNghiem ?? '0 năm',
             ]);
@@ -239,7 +272,7 @@ class BacSiController extends Controller
             'BangCap' => 'sometimes|required|string|max:100',
             'KinhNghiem' => 'nullable|string|max:255',
             'email' => 'sometimes|required|email|unique:taikhoan,email,' . $bacsi->MaTaiKhoan . ',MaTaiKhoan',
-            'sdt' => 'sometimes|required|numeric|unique:taikhoan,sdt,' . $bacsi->MaTaiKhoan . ',MaTaiKhoan',
+            'sdt' => 'sometimes|required|string|max:15|unique:taikhoan,sdt,' . $bacsi->MaTaiKhoan . ',MaTaiKhoan',
         ]);
 
         try {
@@ -250,7 +283,10 @@ class BacSiController extends Controller
             if ($request->has('ten')) $dataBacSi['ten'] = $request->ten;
             if ($request->has('ngaysinh')) $dataBacSi['ngaysinh'] = $request->ngaysinh;
             if ($request->has('gioitinh')) $dataBacSi['gioitinh'] = $request->gioitinh;
-            if ($request->has('ChuyenKhoa')) $dataBacSi['ChuyenKhoa'] = $request->ChuyenKhoa;
+            if ($request->has('ChuyenKhoa')) {
+                $dataBacSi['ChuyenKhoa'] = $request->ChuyenKhoa;
+                $dataBacSi['MaKhoa'] = DB::table('khoa')->where('TenKhoa', $request->ChuyenKhoa)->value('MaKhoa');
+            }
             if ($request->has('BangCap')) $dataBacSi['BangCap'] = $request->BangCap;
             if ($request->has('KinhNghiem')) $dataBacSi['KinhNghiem'] = $request->KinhNghiem;
 
@@ -260,7 +296,7 @@ class BacSiController extends Controller
 
             $dataTaiKhoan = [];
             if ($request->has('email')) $dataTaiKhoan['email'] = $request->email;
-            if ($request->has('sdt')) $dataTaiKhoan['sdt'] = $request->sdt;
+            if ($request->has('sdt')) $dataTaiKhoan['sdt'] = trim((string) $request->sdt);
             if ($request->has('MatKhau')) {
                 $dataTaiKhoan['MatKhau'] = Hash::make($request->MatKhau);
             }
@@ -363,5 +399,29 @@ class BacSiController extends Controller
                 ? 'Đã mở khóa tài khoản bác sĩ' 
                 : 'Đã khóa tài khoản bác sĩ'
         ], 200);
+    }
+
+    public function toggleHeadDoctor(Request $request, $id)
+    {
+        $checkAdmin = $this->checkAdmin($request);
+        if ($checkAdmin) return $checkAdmin;
+
+        if (!Schema::hasColumn('bacsi', 'la_truong_khoa')) {
+            return response()->json(['success' => false, 'message' => 'CSDL chưa có cột la_truong_khoa'], 422);
+        }
+
+        $bs = DB::table('bacsi')->where('MaBacSi', $id)->first();
+        if (!$bs) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy bác sĩ'], 404);
+        }
+
+        $next = !((bool) ($bs->la_truong_khoa ?? false));
+        DB::table('bacsi')->where('MaBacSi', $id)->update(['la_truong_khoa' => $next]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $next ? 'Đã bổ nhiệm Trưởng khoa' : 'Đã gỡ quyền Trưởng khoa',
+            'la_truong_khoa' => $next,
+        ]);
     }
 }

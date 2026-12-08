@@ -64,10 +64,7 @@ class _KhoaViewState extends State<KhoaView> {
   void _applyFilters() {
     _danhSachKhoaFiltered = _danhSachKhoa.where((khoa) {
       final tenKhoa = (khoa['TenKhoa'] ?? '').toLowerCase();
-      final matchSearch = tenKhoa.contains(_searchQuery.toLowerCase());
-      // Debug: In ra dữ liệu
-      print('🔍 [KHOA] Dữ liệu khoa: $khoa');
-      return matchSearch;
+      return tenKhoa.contains(_searchQuery.toLowerCase());
     }).toList();
   }
 
@@ -496,11 +493,7 @@ class _KhoaViewState extends State<KhoaView> {
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  khoa.keys.contains('machuyenkhoa')
-                                      ? khoa['machuyenkhoa']
-                                      : (khoa.keys.contains('MaChuyenKhoa')
-                                            ? khoa['MaChuyenKhoa']
-                                            : 'N/A'),
+                                  (khoa['machuyenkhoa'] ?? khoa['MaChuyenKhoa'] ?? 'N/A').toString(),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: AppColors.primary,

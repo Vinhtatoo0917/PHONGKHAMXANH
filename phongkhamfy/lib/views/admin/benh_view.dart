@@ -66,13 +66,7 @@ class _BenhViewState extends State<BenhView> {
   void _applyFilters() {
     _danhSachBenhFiltered = _danhSachBenh.where((benh) {
       final tenBenh = (benh['TenBenh'] ?? '').toLowerCase();
-      final matchSearch = tenBenh.contains(_searchQuery.toLowerCase());
-      // Debug: In ra tất cả keys
-      if (_danhSachBenhFiltered.isEmpty) {
-        print('🔍 [BENH] Keys trong dữ liệu: ${benh.keys.toList()}');
-        print('🔍 [BENH] Dữ liệu bệnh: $benh');
-      }
-      return matchSearch;
+      return tenBenh.contains(_searchQuery.toLowerCase());
     }).toList();
   }
 

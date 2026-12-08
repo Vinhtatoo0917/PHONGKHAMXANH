@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phongkhamfy/theme/app_theme.dart';
 import '../../controllers/admin_controller.dart';
+import '../../services/hospital_api_service.dart';
 import '../../utils/loading_utils.dart';
 import '../../widgets/loading_view.dart';
 
@@ -222,6 +223,246 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
     }
   }
 
+  Future<void> _saoChepTuanTruoc() async {
+    final monday = _filterNgay.subtract(Duration(days: _filterNgay.weekday - 1));
+    final prevMonday = monday.subtract(const Duration(days: 7));
+    LoadingUtils.showLoading(message: 'Đang sao chép lịch từ tuần trước...');
+    final res = await HospitalApiService.post('/admin/lich-lam-viec/sao-chep-tuan', {
+      'tu_ngay_nguon': DateFormat('yyyy-MM-dd').format(prevMonday),
+      'tu_ngay_dich': DateFormat('yyyy-MM-dd').format(monday),
+    });
+    LoadingUtils.hideLoading();
+    if (!mounted) return;
+    _showSnackBar(res['message']?.toString() ?? 'Đã sao chép tuần', isError: res['success'] != true);
+    if (res['success'] == true) await _loadData();
+  }
+
+  Future<void> _doiBacSiThayThe(int maLich, int? currentBacSi) async {
+    final others = _danhSachBacSi.where((b) => b['MaBacSi'] != currentBacSi).toList();
+    if (others.isEmpty) {
+      _showSnackBar('Không có bác sĩ khác để thay thế', isError: true);
+      return;
+    }
+    int? chosen = others.first['MaBacSi'] as int?;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Đổi bác sĩ khám thay thế'),
+          content: DropdownButtonFormField<int>(
+            initialValue: chosen,
+            decoration: const InputDecoration(labelText: 'Chọn bác sĩ thay thế (giữ nguyên lịch hẹn BN)'),
+            items: others.map((b) => DropdownMenuItem<int>(
+              value: b['MaBacSi'],
+              child: Text(b['HoTen'] ?? '${b['ho']} ${b['ten']}'),
+            )).toList(),
+            onChanged: (v) => setS(() => chosen = v),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            ElevatedButton(
+              onPressed: () async {
+                final res = await HospitalApiService.patch('/admin/lich-lam-viec/$maLich/doi-bac-si', {
+                  'MaBacSi': chosen,
+                  'ghi_chu': 'Đổi bác sĩ thay thế',
+                });
+                if (!ctx.mounted) return;
+                _showSnackBar(res['message']?.toString() ?? 'Đã đổi bác sĩ', isError: res['success'] != true);
+                if (res['success'] == true) Navigator.pop(ctx, true);
+              },
+              child: const Text('Xác nhận đổi'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadData();
+  }
+
+  Future<void> _moDialogXepLichNhanh() async {
+    if (_danhSachBacSi.isEmpty || _danhSachCaKham.isEmpty || _danhSachPhongKham.isEmpty) {
+      _showSnackBar('Chưa có đủ dữ liệu Bác sĩ / Ca / Phòng khám', isError: true);
+      return;
+    }
+
+    int? maBacSi = _danhSachBacSi.first['MaBacSi'] as int?;
+    int? maPhong = _danhSachPhongKham.first['MaPhong'] as int?;
+    DateTime tuNgay = _filterNgay;
+    DateTime denNgay = _filterNgay.add(const Duration(days: 6));
+    final selectedDays = <int>{1, 2, 3, 4, 5};
+    final selectedShifts = _danhSachCaKham.map((c) => c['MaCa'] as int).toSet();
+    const dayLabels = {1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 7: 'CN'};
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Xếp lịch nhanh (Tự tạo slot)'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<int>(
+                    initialValue: maBacSi,
+                    decoration: const InputDecoration(labelText: 'Bác sĩ'),
+                    items: _danhSachBacSi.map((b) => DropdownMenuItem<int>(
+                      value: b['MaBacSi'],
+                      child: Text(b['HoTen'] ?? '${b['ho']} ${b['ten']}'),
+                    )).toList(),
+                    onChanged: (v) => setS(() => maBacSi = v),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: maPhong,
+                    decoration: const InputDecoration(labelText: 'Phòng khám'),
+                    items: _danhSachPhongKham.map((p) => DropdownMenuItem<int>(
+                      value: p['MaPhong'],
+                      child: Text('${p['TenPhong']} (${p['Khu'] ?? ''})'),
+                    )).toList(),
+                    onChanged: (v) => setS(() => maPhong = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.date_range, size: 16),
+                          label: Text('Từ: ${DateFormat('dd/MM').format(tuNgay)}'),
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate: tuNgay,
+                              firstDate: DateTime(2025),
+                              lastDate: DateTime(2030),
+                            );
+                            if (d != null) setS(() => tuNgay = d);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.date_range, size: 16),
+                          label: Text('Đến: ${DateFormat('dd/MM').format(denNgay)}'),
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate: denNgay.isBefore(tuNgay) ? tuNgay : denNgay,
+                              firstDate: tuNgay,
+                              lastDate: DateTime(2030),
+                            );
+                            if (d != null) setS(() => denNgay = d);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Chọn thứ làm việc:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: dayLabels.entries.map((e) {
+                      final active = selectedDays.contains(e.key);
+                      return FilterChip(
+                        label: Text(e.value),
+                        selected: active,
+                        onSelected: (v) => setS(() {
+                          if (v) {
+                            selectedDays.add(e.key);
+                          } else if (selectedDays.length > 1) {
+                            selectedDays.remove(e.key);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Chọn ca khám:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: _danhSachCaKham.map((c) {
+                      final id = c['MaCa'] as int;
+                      final active = selectedShifts.contains(id);
+                      return FilterChip(
+                        label: Text(c['TenCa'] ?? 'Ca #$id'),
+                        selected: active,
+                        onSelected: (v) => setS(() {
+                          if (v) {
+                            selectedShifts.add(id);
+                          } else if (selectedShifts.length > 1) {
+                            selectedShifts.remove(id);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            ElevatedButton(
+              onPressed: () async {
+                LoadingUtils.showLoading(message: 'Đang xếp lịch & tạo slot...');
+                final res = await HospitalApiService.post('/admin/lich-lam-viec/tao-nhanh', {
+                  'MaBacSi': maBacSi,
+                  'MaPhong': maPhong,
+                  'tu_ngay': DateFormat('yyyy-MM-dd').format(tuNgay),
+                  'den_ngay': DateFormat('yyyy-MM-dd').format(denNgay),
+                  'thu_trong_tuan': selectedDays.toList(),
+                  'ca_ids': selectedShifts.toList(),
+                });
+                LoadingUtils.hideLoading();
+                if (!ctx.mounted) return;
+                _showSnackBar(res['message']?.toString() ?? 'Đã xếp lịch', isError: res['success'] != true);
+                if (res['success'] == true) Navigator.pop(ctx, true);
+              },
+              child: const Text('Xếp lịch ngay'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadData();
+  }
+
+  Future<void> _khoaCaDotXuat(int maLich) async {
+    final reasonCtrl = TextEditingController(text: 'Bác sĩ báo nghỉ đột xuất');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Khóa ca đột xuất'),
+        content: TextField(
+          controller: reasonCtrl,
+          decoration: const InputDecoration(labelText: 'Lý do khóa/hủy ca', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xác nhận khóa ca'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    LoadingUtils.showLoading(message: 'Đang khóa ca...');
+    final res = await HospitalApiService.post('/admin/lich-lam-viec/$maLich/block', {
+      'ghi_chu': reasonCtrl.text.trim().isEmpty ? 'Nghỉ đột xuất' : reasonCtrl.text.trim(),
+    });
+    LoadingUtils.hideLoading();
+    if (!mounted) return;
+    _showSnackBar(res['message']?.toString() ?? 'Đã khóa ca', isError: res['success'] != true);
+    await _loadData();
+  }
+
   void _dienFormChinhSua(Map<String, dynamic> lich) {
     _isEditing = true;
     _editingLichId = lich['MaLichLamViec'];
@@ -379,11 +620,14 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
         const SizedBox(height: 6),
         GestureDetector(
           onTap: () async {
+            final now = DateTime.now();
+            final today = DateTime(now.year, now.month, now.day);
+            final first = value.isBefore(today) ? value : today;
             final picked = await showDatePicker(
               context: context,
               initialDate: value,
-              firstDate: DateTime.now(),
-              lastDate: DateTime.now().add(const Duration(days: 365)),
+              firstDate: first,
+              lastDate: today.add(const Duration(days: 365)),
             );
             if (picked != null) onChanged(picked);
           },
@@ -468,9 +712,67 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: iosAppBar(title: 'Quản Lý Lịch Làm Việc'),
+      appBar: iosAppBar(
+        title: 'Lịch Làm Việc (Theo Tuần)',
+        actions: [
+          TextButton.icon(
+            onPressed: _saoChepTuanTruoc,
+            icon: const Icon(Icons.copy_all_rounded, size: 18),
+            label: const Text('Chép tuần trước'),
+          ),
+        ],
+      ),
       body: Column(
         children: [
+          // Dải chọn nhanh 7 ngày trong tuần
+          Builder(builder: (_) {
+            final monday = _filterNgay.subtract(Duration(days: _filterNgay.weekday - 1));
+            const labels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+            return Container(
+              color: AppColors.surface,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: () => setState(() {
+                      _filterNgay = _filterNgay.subtract(const Duration(days: 7));
+                      _applyFilters();
+                    }),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(7, (idx) {
+                          final d = monday.add(Duration(days: idx));
+                          final selected = DateFormat('yyyy-MM-dd').format(d) == DateFormat('yyyy-MM-dd').format(_filterNgay);
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: ChoiceChip(
+                              label: Text('${labels[idx]} ${d.day}/${d.month}'),
+                              selected: selected,
+                              onSelected: (_) => setState(() {
+                                _filterNgay = d;
+                                _applyFilters();
+                              }),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: () => setState(() {
+                      _filterNgay = _filterNgay.add(const Duration(days: 7));
+                      _applyFilters();
+                    }),
+                  ),
+                ],
+              ),
+            );
+          }),
           // Search & Filter
           Padding(
             padding: const EdgeInsets.all(16),
@@ -595,14 +897,29 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          _clearForm();
-          _showFormDialog();
-        },
-        backgroundColor: AppColors.info,
-        icon: const Icon(Icons.add),
-        label: const Text('Thêm lịch'),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FloatingActionButton.small(
+            heroTag: 'add_single_btn',
+            onPressed: () {
+              _clearForm();
+              _showFormDialog();
+            },
+            backgroundColor: Colors.teal,
+            tooltip: 'Xếp 1 buổi lẻ',
+            child: const Icon(Icons.add),
+          ),
+          const SizedBox(height: 10),
+          FloatingActionButton.extended(
+            heroTag: 'add_bulk_btn',
+            onPressed: _moDialogXepLichNhanh,
+            backgroundColor: AppColors.info,
+            icon: const Icon(Icons.auto_awesome),
+            label: const Text('Xếp lịch nhanh'),
+          ),
+        ],
       ),
     );
   }
@@ -665,6 +982,26 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
                       PopupMenuItem(
                         child: const Row(
                           children: [
+                            Icon(Icons.swap_horiz, size: 18, color: Colors.blue),
+                            SizedBox(width: 8),
+                            Text('Đổi bác sĩ thay thế'),
+                          ],
+                        ),
+                        onTap: () => _doiBacSiThayThe(lich['MaLichLamViec'], lich['MaBacSi']),
+                      ),
+                      PopupMenuItem(
+                        child: const Row(
+                          children: [
+                            Icon(Icons.block, size: 18, color: Colors.orange),
+                            SizedBox(width: 8),
+                            Text('Khóa ca đột xuất', style: TextStyle(color: Colors.orange)),
+                          ],
+                        ),
+                        onTap: () => _khoaCaDotXuat(lich['MaLichLamViec']),
+                      ),
+                      PopupMenuItem(
+                        child: const Row(
+                          children: [
                             Icon(Icons.edit, size: 18),
                             SizedBox(width: 8),
                             Text('Chỉnh sửa'),
@@ -712,6 +1049,16 @@ class _QuanLyLichLamViecViewState extends State<QuanLyLichLamViecView> {
                     Icons.schedule,
                     'Giờ',
                     '${lich['GioBatDau']} - ${lich['GioKetThuc']}',
+                  ),
+                  _buildInfoChip(
+                    Icons.people_outline,
+                    'Đã đặt',
+                    '${lich['da_dat'] ?? 0}/${lich['tong_slot'] ?? lich['SoLuongToiDa'] ?? 0} slot',
+                  ),
+                  _buildInfoChip(
+                    lich['trang_thai'] == 'da_huy' ? Icons.block : Icons.check_circle_outline,
+                    'Trạng thái',
+                    lich['trang_thai'] == 'da_huy' ? 'Đã khóa' : 'Hoạt động',
                   ),
                 ],
               ),

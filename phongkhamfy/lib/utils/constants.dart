@@ -72,7 +72,7 @@ class AppStrings {
   AppStrings._();
 
   // App
-  static const String appName = 'Phòng Khám FY';
+  static const String appName = 'Bệnh viện MediCore';
 
   // Common
   static const String cancel = 'Hủy';

@@ -26,9 +26,6 @@ class CaKhamController extends Controller
 
     public function index(Request $request)
     {
-        $checkAdmin = $this->checkAdmin($request);
-        if ($checkAdmin) return $checkAdmin;
-
         $query = DB::table('cakham');
         if ($request->has('TrangThai')) $query->where('TrangThai', $request->TrangThai);
         if ($request->has('search')) $query->where('TenCa', 'like', "%{$request->search}%");
@@ -39,9 +36,6 @@ class CaKhamController extends Controller
 
     public function show(Request $request, $id)
     {
-        $checkAdmin = $this->checkAdmin($request);
-        if ($checkAdmin) return $checkAdmin;
-
         $cakham = DB::table('cakham')->where('MaCa', $id)->first();
         if (!$cakham) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy ca khám'], 404);
@@ -151,9 +145,6 @@ class CaKhamController extends Controller
 
     public function getActive(Request $request)
     {
-        $checkAdmin = $this->checkAdmin($request);
-        if ($checkAdmin) return $checkAdmin;
-
         $cakham = DB::table('cakham')->where('TrangThai', 'active')->orderBy('GioBatDau', 'asc')->get();
         return response()->json(['success' => true, 'data' => $cakham, 'total' => count($cakham)], 200);
     }

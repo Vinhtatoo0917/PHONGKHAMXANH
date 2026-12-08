@@ -7,6 +7,9 @@ use App\Models\ChiTietLichKham;
 use App\Models\DichVu;
 use App\Models\LichKham;
 use App\Models\LichLamViec;
+use App\Http\Controllers\ChinhSachVaTaiKhamController;
+use App\Services\AuditLogger;
+use App\Services\SlotService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +40,10 @@ class LichKhamController extends Controller
 
         $patient = DB::table('benhnhan')
             ->where('MaTaiKhoan', $account->MaTaiKhoan)
+            ->whereNull('deleted_at')
+            ->whereNull('ngay_go_lien_ket')
+            ->orderByDesc('la_mac_dinh')
+            ->orderBy('MaBenhNhan')
             ->first();
 
         if ($patient) {
@@ -119,15 +126,31 @@ class LichKhamController extends Controller
         $khoa = $this->khoaTheoChuyenKhoa($bacSi?->ChuyenKhoa);
         $caKham = $lichLamViec?->caKham;
         $phongKham = $lichLamViec?->phongKham;
+        $bookedSlot = DB::table('slot_kham')
+            ->where('MaLichKham', $lich->MaLichKham)
+            ->first();
 
         return [
             'MaLichKham' => $lich->MaLichKham,
+            'MaQR' => 'MEDICORE:LK:' . $lich->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $lich->MaLichKham . '-' . $lich->MaBenhNhan), 0, 8)),
             'MaBenhNhan' => $lich->MaBenhNhan,
             'MaLichLamViec' => $lich->MaLichLamViec,
             'SoThuTu' => $lich->SoThuTu,
             'TrangThai' => $lich->TrangThai,
             'TrangThaiThanhToan' => $lich->TrangThaiThanhToan,
             'TongTien' => (float) ($lich->TongTien ?? 0),
+            'LoaiKham' => $lich->loai_kham ?? 'moi',
+            'LaUuTien' => (bool) ($lich->la_uu_tien ?? false),
+            'DoiTuongUuTien' => $lich->doi_tuong_uu_tien,
+            'LyDoKham' => $lich->ly_do_kham ?? null,
+            'LyDoHuy' => $lich->ly_do_huy ?? null,
+            'KhungGioSlot' => $bookedSlot ? [
+                'id' => $bookedSlot->id,
+                'gio_bat_dau' => $this->timeValue($bookedSlot->gio_bat_dau),
+                'gio_ket_thuc' => $this->timeValue($bookedSlot->gio_ket_thuc),
+            ] : null,
+            'tien_coc' => (float) ($lich->tien_coc ?? 0),
+            'trang_thai_coc' => $lich->trang_thai_coc,
             'BenhNhan' => $benhNhan ? [
                 'MaBenhNhan' => $benhNhan->MaBenhNhan,
                 'HoTen' => trim($benhNhan->ho . ' ' . $benhNhan->ten),
@@ -162,7 +185,7 @@ class LichKhamController extends Controller
             'ThoiDiemCheckIn' => $lich->ThoiDiemCheckIn,
             'ThoiDiemCheckOut' => $lich->ThoiDiemCheckOut,
             'KetLuan' => $lich->ketLuanKham ? [
-                'MaKetLuan' => $lich->ketLuanKham->MaKetLuan,
+                'MaKetLuan' => $lich->ketLuanKham->MaKetLuanKham ?? $lich->ketLuanKham->MaKetLuan,
                 'MaBenh' => $lich->ketLuanKham->MaBenh,
                 'TenBenh' => $lich->ketLuanKham->benh?->TenBenh,
                 'ChanDoan' => $lich->ketLuanKham->ChanDoan,
@@ -217,7 +240,12 @@ class LichKhamController extends Controller
                 'ngay_bat_dau' => 'required|date',
                 'ngay_ket_thuc' => 'required|date|after_or_equal:ngay_bat_dau',
                 'ma_khoa' => 'nullable|integer',
+                'ma_bac_si' => 'nullable|integer',
             ]);
+
+            SlotService::cleanupExpiredSlots();
+            $todayStr = now()->toDateString();
+            $currentTimeStr = now()->format('H:i:s');
 
             $query = LichLamViec::with([
                 'bacSi',
@@ -225,6 +253,10 @@ class LichKhamController extends Controller
                 'phongKham',
                 'lichKham',
             ])
+                ->where(function ($q) {
+                    $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+                })
+                ->whereDate('Ngay', '>=', now()->toDateString())
                 ->whereBetween('Ngay', [$validated['ngay_bat_dau'], $validated['ngay_ket_thuc']])
                 ->whereHas('caKham', function ($q) {
                     $q->where(function ($subQuery) {
@@ -239,39 +271,85 @@ class LichKhamController extends Controller
                         ->where('MaKhoa', $validated['ma_khoa'])
                         ->value('TenKhoa');
 
-                    $q->where('ChuyenKhoa', $tenKhoa);
+                    $q->where(function ($sub) use ($validated, $tenKhoa) {
+                        $sub->where('MaKhoa', $validated['ma_khoa']);
+                        if ($tenKhoa) {
+                            $sub->orWhere('ChuyenKhoa', $tenKhoa);
+                        }
+                    });
                 });
             }
+
+            if (!empty($validated['ma_bac_si'])) {
+                $query->where('MaBacSi', (int) $validated['ma_bac_si']);
+            }
+
+            $kenhFilter = $request->query('kenh', 'online');
 
             $schedules = $query
                 ->orderBy('Ngay')
                 ->orderBy('MaCa')
                 ->get()
-                ->map(function ($schedule) {
+                ->map(function ($schedule) use ($todayStr, $currentTimeStr, $kenhFilter) {
+                    $scheduleDate = $this->dateValue($schedule->Ngay);
+                    $gioKetThuc = $this->timeValue($schedule->caKham?->GioKetThuc);
+
+                    // Ẩn ca đã kết thúc trong ngày hôm nay
+                    if ($scheduleDate === $todayStr && $gioKetThuc !== null && $gioKetThuc <= $currentTimeStr) {
+                        return null;
+                    }
+
                     $khoa = $this->khoaTheoChuyenKhoa($schedule->bacSi?->ChuyenKhoa);
                     $soLuongDaDat = $schedule->lichKham
                         ->where('TrangThai', '!=', 'cancelled')
                         ->count();
                     $soLuongToiDa = (int) ($schedule->caKham?->SoLuongToiDa ?? 0);
-                    $soChoTrong = max($soLuongToiDa - $soLuongDaDat, 0);
+
+                    $totalSlots = DB::table('slot_kham')
+                        ->where('MaLichLamViec', $schedule->MaLichLamViec)
+                        ->count();
+
+                    // Với ca hôm nay chưa sinh slot, tự sinh và dọn slot quá giờ ngay để số chỗ trống chính xác
+                    if ($totalSlots === 0 && $scheduleDate === $todayStr) {
+                        SlotService::generateForSchedule((int) $schedule->MaLichLamViec);
+                        SlotService::cleanupExpiredSlots();
+                        $totalSlots = DB::table('slot_kham')
+                            ->where('MaLichLamViec', $schedule->MaLichLamViec)
+                            ->count();
+                    }
+
+                    $slotQuery = DB::table('slot_kham')
+                        ->where('MaLichLamViec', $schedule->MaLichLamViec)
+                        ->where('trang_thai', 'trong');
+                    // Kênh online chỉ lấy slot online; kênh quầy lễ tân có thể đặt cả slot quầy lẫn slot online còn trống
+                    if ($kenhFilter === 'online') {
+                        $slotQuery->where('kenh', 'online');
+                    }
+                    $channelSlotsFree = $slotQuery->count();
+                    $soChoTrong = $totalSlots > 0
+                        ? $channelSlotsFree
+                        : max($soLuongToiDa - $soLuongDaDat, 0);
 
                     return [
                         'MaLichLamViec' => $schedule->MaLichLamViec,
                         'MaBacSi' => $schedule->MaBacSi,
                         'TenBacSi' => $schedule->bacSi ? trim($schedule->bacSi->ho . ' ' . $schedule->bacSi->ten) : null,
+                        'BangCap' => $schedule->bacSi?->BangCap,
+                        'KinhNghiem' => $schedule->bacSi?->KinhNghiem,
+                        'LaTruongKhoa' => (bool) ($schedule->bacSi?->la_truong_khoa ?? false),
                         'MaKhoa' => $khoa?->MaKhoa,
                         'TenKhoa' => $khoa?->TenKhoa,
                         'ChuyenKhoa' => $schedule->bacSi?->ChuyenKhoa,
-                        'Ngay' => $this->dateValue($schedule->Ngay),
+                        'Ngay' => $scheduleDate,
                         'TenCa' => $schedule->caKham?->TenCa,
                         'GioBatDau' => $this->timeValue($schedule->caKham?->GioBatDau),
-                        'GioKetThuc' => $this->timeValue($schedule->caKham?->GioKetThuc),
+                        'GioKetThuc' => $gioKetThuc,
                         'TenPhong' => $schedule->phongKham?->TenPhong,
                         'SoChoTrong' => $soChoTrong,
                         'SoLuongToiDa' => $soLuongToiDa,
                     ];
                 })
-                ->filter(fn ($schedule) => $schedule['SoChoTrong'] > 0)
+                ->filter(fn ($schedule) => $schedule !== null && $schedule['SoChoTrong'] > 0)
                 ->values();
 
             return response()->json([
@@ -301,26 +379,48 @@ class LichKhamController extends Controller
             $validated = $request->validate([
                 'ma_benh_nhan' => 'nullable|integer|exists:benhnhan,MaBenhNhan',
                 'ma_lich_lam_viec' => 'required|integer|exists:lichlamviec,MaLichLamViec',
+                'slot_id' => 'nullable|integer|exists:slot_kham,id',
+                'ly_do_kham' => 'nullable|string|max:255',
+                'loai_kham' => 'nullable|string|in:moi,tai_kham',
+                'la_uu_tien' => 'nullable|boolean',
+                'doi_tuong_uu_tien' => 'nullable|string|max:50',
+                'su_dung_bhyt' => 'nullable|boolean',
+                'ghi_chu_di_ung' => 'nullable|string|max:120',
                 'dich_vu_ids' => 'nullable|array',
                 'dich_vu_ids.*' => 'integer|distinct|exists:dichvu,MaDichVu',
             ]);
 
             $account = $this->currentAccount($request);
             $tokenPatientId = $this->currentPatientId($request);
-            $maBenhNhan = $tokenPatientId ?? ($validated['ma_benh_nhan'] ?? null);
+            $reqBnId = !empty($validated['ma_benh_nhan']) ? (int) $validated['ma_benh_nhan'] : null;
+            $accountPatientIds = [];
+            if ($account) {
+                $accountPatientIds = DB::table('benhnhan')
+                    ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                    ->whereNull('deleted_at')
+                    ->whereNull('ngay_go_lien_ket')
+                    ->pluck('MaBenhNhan')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            }
+
+            if ($reqBnId && $account && $account->VaiTro !== 'admin') {
+                if (!in_array($reqBnId, $accountPatientIds, true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Ban khong co quyen dat lich cho benh nhan nay',
+                    ], 403);
+                }
+                $maBenhNhan = $reqBnId;
+            } else {
+                $maBenhNhan = $reqBnId ?? $tokenPatientId;
+            }
 
             if (!$maBenhNhan) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Khong tim thay thong tin benh nhan',
                 ], 401);
-            }
-
-            if ($tokenPatientId && !empty($validated['ma_benh_nhan']) && (int) $validated['ma_benh_nhan'] !== (int) $tokenPatientId) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ban khong co quyen dat lich cho benh nhan nay',
-                ], 403);
             }
 
             if ($account && !in_array($account->VaiTro, ['BenhNhan', 'user', 'admin'], true)) {
@@ -331,13 +431,36 @@ class LichKhamController extends Controller
             }
 
             $dichVuIds = $validated['dich_vu_ids'] ?? [];
+            $allowedLockHolders = array_values(array_unique(array_merge([$maBenhNhan], $accountPatientIds)));
+            $isAdminBooking = $account && strtolower((string) $account->VaiTro) === 'admin';
 
-            $lichKham = DB::transaction(function () use ($validated, $maBenhNhan, $dichVuIds) {
+            SlotService::cleanupExpiredSlots();
+
+            $lichKham = DB::transaction(function () use ($validated, $maBenhNhan, $dichVuIds, $allowedLockHolders, $isAdminBooking) {
                 $lichLamViec = LichLamViec::with(['bacSi', 'caKham'])
                     ->where('MaLichLamViec', $validated['ma_lich_lam_viec'])
                     ->lockForUpdate()
                     ->firstOrFail();
                 $khoa = $this->khoaTheoChuyenKhoa($lichLamViec->bacSi?->ChuyenKhoa);
+
+                if ($lichLamViec->trang_thai === 'da_huy') {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Ca khám này đã bị khóa/tạm ngưng',
+                    ], 422));
+                }
+
+                $scheduleDate = $this->dateValue($lichLamViec->Ngay);
+                $gioKetThuc = $this->timeValue($lichLamViec->caKham?->GioKetThuc);
+                if (
+                    $scheduleDate < now()->toDateString() ||
+                    ($scheduleDate === now()->toDateString() && $gioKetThuc !== null && $gioKetThuc <= now()->format('H:i:s'))
+                ) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Không thể đặt lịch cho ca khám đã qua giờ',
+                    ], 422));
+                }
 
                 if ($lichLamViec->caKham?->TrangThai === 'inactive') {
                     throw new HttpResponseException(response()->json([
@@ -346,17 +469,21 @@ class LichKhamController extends Controller
                     ], 422));
                 }
 
-                $lichTrongNgay = LichKham::where('MaBenhNhan', $maBenhNhan)
+                $trungLich = LichKham::where('MaBenhNhan', $maBenhNhan)
                     ->whereNotIn('TrangThai', ['cancelled', 'rejected'])
                     ->whereHas('lichLamViec', function ($q) use ($lichLamViec) {
-                        $q->where('Ngay', $this->dateValue($lichLamViec->Ngay));
+                        $q->where('Ngay', $this->dateValue($lichLamViec->Ngay))
+                          ->where(function ($sub) use ($lichLamViec) {
+                              $sub->where('MaCa', $lichLamViec->MaCa)
+                                  ->orWhere('MaBacSi', $lichLamViec->MaBacSi);
+                          });
                     })
                     ->exists();
 
-                if ($lichTrongNgay) {
+                if ($trungLich) {
                     throw new HttpResponseException(response()->json([
                         'success' => false,
-                        'message' => 'Ban da co lich kham vao ngay nay',
+                        'message' => 'Hồ sơ này đã có lịch khám trùng ca hoặc trùng bác sĩ trong ngày đã chọn. Vui lòng chọn ca hoặc ngày khác.',
                     ], 422));
                 }
 
@@ -375,14 +502,98 @@ class LichKhamController extends Controller
                     ], 422));
                 }
 
+                // BN-06: Kiểm tra kênh slot online và bắt buộc chọn slot nếu ca có slot online khả dụng
+                $claimedSlot = null;
+                if (!empty($validated['slot_id'])) {
+                    $claimedSlot = DB::table('slot_kham')
+                        ->where('id', $validated['slot_id'])
+                        ->where('MaLichLamViec', $validated['ma_lich_lam_viec'])
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$claimedSlot) {
+                        throw new HttpResponseException(response()->json([
+                            'success' => false,
+                            'message' => 'Không tìm thấy khung giờ khám thuộc ca đã chọn',
+                        ], 422));
+                    }
+
+                    if (!$isAdminBooking && ($claimedSlot->kenh ?? 'online') !== 'online') {
+                        throw new HttpResponseException(response()->json([
+                            'success' => false,
+                            'message' => 'Khung giờ này chỉ dành cho đăng ký trực tiếp tại quầy',
+                        ], 422));
+                    }
+
+                    $canClaim = (
+                        $claimedSlot->trang_thai === 'trong' ||
+                        ($claimedSlot->trang_thai === 'dang_giu' && in_array((int) $claimedSlot->khoa_boi, $allowedLockHolders, true))
+                    );
+
+                    if (!$canClaim) {
+                        throw new HttpResponseException(response()->json([
+                            'success' => false,
+                            'message' => 'Slot khám không khả dụng hoặc đã hết thời gian giữ',
+                        ], 409));
+                    }
+                } elseif (!$isAdminBooking) {
+                    $hasOnlineSlots = DB::table('slot_kham')
+                        ->where('MaLichLamViec', $validated['ma_lich_lam_viec'])
+                        ->where('kenh', 'online')
+                        ->exists();
+                    if ($hasOnlineSlots) {
+                        throw new HttpResponseException(response()->json([
+                            'success' => false,
+                            'message' => 'Vui lòng chọn khung giờ khám online cụ thể',
+                        ], 422));
+                    }
+                }
+
+                $policy = ChinhSachVaTaiKhamController::resolvePolicy($khoa?->MaKhoa, $lichLamViec->MaBacSi);
+                $requireDeposit = (bool) ($policy->yeu_cau_coc ?? false) && (float) ($policy->so_tien_coc ?? 0) > 0;
+
+                $doiTuongUuTien = isset($validated['doi_tuong_uu_tien']) && trim((string) $validated['doi_tuong_uu_tien']) !== ''
+                    ? trim((string) $validated['doi_tuong_uu_tien'])
+                    : null;
+                $laUuTien = (bool) ($validated['la_uu_tien'] ?? false) || $doiTuongUuTien !== null;
+                $loaiKham = $validated['loai_kham'] ?? 'moi';
+
+                $lyDoParts = [];
+                $baseLyDo = isset($validated['ly_do_kham']) ? trim((string) $validated['ly_do_kham']) : '';
+                if ($baseLyDo !== '') {
+                    $lyDoParts[] = $baseLyDo;
+                }
+                if (!empty($validated['su_dung_bhyt'])) {
+                    $lyDoParts[] = '[Có BHYT]';
+                }
+                $diUng = isset($validated['ghi_chu_di_ung']) ? trim((string) $validated['ghi_chu_di_ung']) : '';
+                if ($diUng !== '') {
+                    $lyDoParts[] = '[Dị ứng/Thuốc: ' . $diUng . ']';
+                }
+                $lyDoFinal = !empty($lyDoParts) ? mb_substr(implode(' • ', $lyDoParts), 0, 255) : null;
+
                 $lichKham = LichKham::create([
                     'MaBenhNhan' => $maBenhNhan,
                     'MaLichLamViec' => $validated['ma_lich_lam_viec'],
-                    'SoThuTu' => $appointmentsCount + 1,
-                    'TrangThai' => 'pending',
+                    'SoThuTu' => null,
+                    'TrangThai' => $requireDeposit ? 'pending' : 'confirmed',
                     'TrangThaiThanhToan' => 'unpaid',
                     'TongTien' => 0,
+                    'loai_kham' => $loaiKham,
+                    'la_uu_tien' => $laUuTien ? 1 : 0,
+                    'doi_tuong_uu_tien' => $doiTuongUuTien,
+                    'ly_do_kham' => $lyDoFinal,
                 ]);
+
+                if ($claimedSlot) {
+                    DB::table('slot_kham')->where('id', $claimedSlot->id)->update([
+                        'trang_thai' => 'da_dat',
+                        'khoa_boi' => null,
+                        'het_han_khoa' => null,
+                        'MaLichKham' => $lichKham->MaLichKham,
+                        'updated_at' => now(),
+                    ]);
+                }
 
                 $tongTien = 0;
                 if (!empty($dichVuIds)) {
@@ -422,9 +633,32 @@ class LichKhamController extends Controller
                 return $lichKham->fresh();
             });
 
+            AuditLogger::log('create', 'lichkham', $lichKham->MaLichKham, null, $lichKham->toArray(), $request);
+
+            // Tạo thông báo xác nhận cho tài khoản bệnh nhân
+            try {
+                if ($account) {
+                    $formatted = $this->formatAppointment($lichKham);
+                    $slotText = !empty($formatted['KhungGioSlot']['gio_bat_dau'])
+                        ? substr($formatted['KhungGioSlot']['gio_bat_dau'], 0, 5)
+                        : ($formatted['TenCa'] ?? '');
+                    DB::table('thong_bao')->insert([
+                        'ma_tai_khoan' => $account->MaTaiKhoan,
+                        'loai' => 'lich_kham',
+                        'tieu_de' => 'Đặt lịch khám #' . $lichKham->MaLichKham . ' thành công',
+                        'noi_dung' => 'BS. ' . ($formatted['TenBacSi'] ?? '') . ' • ' . ($formatted['Ngay'] ?? '') . ' (' . $slotText . ') tại ' . ($formatted['TenPhong'] ?? 'Phòng khám') . '.',
+                        'kenh' => 'app',
+                        'la_khan_cap' => 0,
+                        'trang_thai' => 'da_gui',
+                        'created_at' => now(),
+                    ]);
+                }
+            } catch (\Throwable $ignore) {
+            }
+
             return response()->json([
                 'success' => true,
-                'message' => 'Dat lich kham thanh cong',
+                'message' => 'Đặt lịch khám thành công',
                 'data' => $this->formatAppointment($lichKham),
             ], 200);
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -449,16 +683,38 @@ class LichKhamController extends Controller
     public function getMyAppointments(Request $request)
     {
         try {
-            $maBenhNhan = $this->currentPatientId($request) ?? $request->query('ma_benh_nhan');
+            $account = $this->currentAccount($request);
+            $bnIds = [];
+            if ($account) {
+                $bnIds = DB::table('benhnhan')
+                    ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                    ->whereNull('deleted_at')
+                    ->whereNull('ngay_go_lien_ket')
+                    ->pluck('MaBenhNhan')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            }
 
-            if (!$maBenhNhan) {
+            if (empty($bnIds)) {
+                $fallbackId = $this->currentPatientId($request) ?? $request->query('ma_benh_nhan');
+                if ($fallbackId) {
+                    $bnIds = [(int) $fallbackId];
+                }
+            }
+
+            if (empty($bnIds)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Khong tim thay thong tin benh nhan',
                 ], 401);
             }
 
-            $lichKhams = LichKham::where('MaBenhNhan', $maBenhNhan)
+            $filterBn = $request->query('ma_benh_nhan');
+            if ($filterBn && in_array((int) $filterBn, $bnIds, true)) {
+                $bnIds = [(int) $filterBn];
+            }
+
+            $lichKhams = LichKham::whereIn('MaBenhNhan', $bnIds)
                 ->with([
                     'lichLamViec.bacSi',
                     'lichLamViec.caKham',
@@ -499,21 +755,43 @@ class LichKhamController extends Controller
 
             $lichKham = LichKham::findOrFail($maLichKham);
 
-            if ((int) $lichKham->MaBenhNhan !== (int) $maBenhNhan && $account->VaiTro !== 'admin') {
+            $accountPatientIds = DB::table('benhnhan')
+                ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                ->whereNull('deleted_at')
+                ->whereNull('ngay_go_lien_ket')
+                ->pluck('MaBenhNhan')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            if ($maBenhNhan) {
+                $accountPatientIds[] = (int) $maBenhNhan;
+            }
+
+            if (!in_array((int) $lichKham->MaBenhNhan, $accountPatientIds, true) && $account->VaiTro !== 'admin') {
                 return response()->json([
                     'success' => false,
                     'message' => 'Ban khong co quyen huy lich nay',
                 ], 403);
             }
 
-            if (in_array($lichKham->TrangThai, ['completed', 'cancelled'], true)) {
+            if (in_array($lichKham->TrangThai, ['completed', 'cancelled', 'examining', 'cho_ket_qua_xn'], true) || !empty($lichKham->ThoiDiemCheckIn)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Khong the huy lich o trang thai hien tai',
                 ], 422);
             }
 
-            $lichKham->update(['TrangThai' => 'cancelled']);
+            DB::transaction(function () use ($lichKham) {
+                $lichKham->update(['TrangThai' => 'cancelled']);
+
+                DB::table('slot_kham')
+                    ->where('MaLichKham', $lichKham->MaLichKham)
+                    ->where('trang_thai', 'da_dat')
+                    ->update([
+                        'trang_thai' => 'trong',
+                        'MaLichKham' => null,
+                        'updated_at' => now(),
+                    ]);
+            });
 
             return response()->json([
                 'success' => true,
@@ -612,28 +890,47 @@ class LichKhamController extends Controller
     public function getHoaDon(Request $request, $maLichKham)
     {
         try {
-            $maBenhNhan = $this->currentPatientId($request);
-            if (!$maBenhNhan) {
+            $account = $this->currentAccount($request);
+            $bnIds = [];
+            if ($account) {
+                $bnIds = DB::table('benhnhan')
+                    ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                    ->whereNull('deleted_at')
+                    ->whereNull('ngay_go_lien_ket')
+                    ->pluck('MaBenhNhan')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            }
+            if (empty($bnIds)) {
+                $fallbackId = $this->currentPatientId($request);
+                if ($fallbackId) {
+                    $bnIds = [(int) $fallbackId];
+                }
+            }
+            if (empty($bnIds)) {
                 return response()->json(['success' => false, 'message' => 'Bệnh nhân không được xác định'], 401);
             }
 
-            // Kiểm tra lịch khám thuộc về bệnh nhân
+            // Kiểm tra lịch khám thuộc về tài khoản (bao gồm hồ sơ người thân)
             $lichKham = DB::table('lichkham')
                 ->where('MaLichKham', $maLichKham)
-                ->where('MaBenhNhan', $maBenhNhan)
+                ->whereIn('MaBenhNhan', $bnIds)
+                ->whereNull('deleted_at')
                 ->first();
 
             if (!$lichKham) {
                 return response()->json(['success' => false, 'message' => 'Lịch khám không tồn tại'], 404);
             }
 
-            // Lấy hoá đơn
+            // Lấy hoá đơn mới nhất chưa bị xóa
             $hoaDon = DB::table('hoadon as hd')
                 ->leftJoin('benhnhan as bn', 'hd.MaBenhNhan', '=', 'bn.MaBenhNhan')
                 ->leftJoin('lichkham as lk', 'hd.MaLichKham', '=', 'lk.MaLichKham')
                 ->leftJoin('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
                 ->leftJoin('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
                 ->where('hd.MaLichKham', $maLichKham)
+                ->whereNull('hd.deleted_at')
+                ->orderByDesc('hd.MaHoaDon')
                 ->select(
                     'hd.MaHoaDon',
                     'hd.MaBenhNhan',
@@ -687,68 +984,146 @@ class LichKhamController extends Controller
             }
 
             $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
-            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin'], true)) {
+            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
 
-            $today = now()->toDateString();
-            $search = $request->query('search', '');
-            $filter = $request->query('filter', 'all'); // all, not_checked_in, checked_in
+            $ngay = $request->query('ngay', now()->toDateString());
+            $search = trim((string) $request->query('search', ''));
+            $filter = $request->query('filter', 'all'); // all, not_checked_in, checked_in, examining, completed, priority
+            $maBacSi = $request->query('ma_bac_si');
 
             $query = DB::table('lichkham as lk')
                 ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
                 ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
                 ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
                 ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
                 ->leftJoin('taikhoan as tk', 'bn.MaTaiKhoan', '=', 'tk.MaTaiKhoan')
-                ->where('llv.Ngay', $today)
-                ->where('lk.TrangThai', 'confirmed')
+                ->leftJoin('so_kham_benh as skb', 'bn.MaBenhNhan', '=', 'skb.MaBenhNhan')
+                ->whereDate('llv.Ngay', $ngay)
+                ->whereNull('lk.deleted_at')
+                ->whereNotIn('lk.TrangThai', ['cancelled', 'rejected'])
                 ->select(
                     'lk.MaLichKham',
+                    'lk.MaBenhNhan',
+                    'lk.MaLichLamViec',
                     'lk.SoThuTu',
-                    DB::raw("CONCAT(bn.ho, ' ', bn.ten) as TenBenhNhan"),
+                    DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"),
+                    'bn.ngaysinh',
+                    'bn.gioitinh',
                     'bn.cccd',
                     'bn.diachi',
                     'tk.sdt',
-                    DB::raw("CONCAT(bs.ho, ' ', bs.ten) as TenBacSi"),
+                    'llv.MaBacSi',
+                    'llv.Ngay',
+                    DB::raw("TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))) as TenBacSi"),
                     'bs.ChuyenKhoa',
+                    'llv.MaPhong',
+                    'pk.TenPhong',
                     'ck.TenCa',
                     'ck.GioBatDau',
                     'ck.GioKetThuc',
                     'lk.ThoiDiemCheckIn',
                     'lk.ThoiDiemCheckOut',
-                    'lk.TrangThai'
+                    'lk.bat_dau_kham_luc',
+                    'lk.hoan_thanh_luc',
+                    'lk.TrangThai',
+                    'lk.TrangThaiThanhToan',
+                    'lk.TongTien',
+                    'lk.tien_coc',
+                    'lk.trang_thai_coc',
+                    'lk.ly_do_kham',
+                    'lk.la_uu_tien',
+                    'lk.doi_tuong_uu_tien',
+                    'lk.den_tre',
+                    'lk.loai_kham',
+                    'bn.quan_he',
+                    'bn.la_mac_dinh',
+                    'bn.BHYT',
+                    'skb.ma_so_kham'
                 );
+
+            if (!empty($maBacSi)) {
+                $query->where('llv.MaBacSi', (int) $maBacSi);
+            }
 
             // Áp dụng filter
             if ($filter === 'not_checked_in') {
-                $query->whereNull('lk.ThoiDiemCheckIn');
+                $query->whereNull('lk.ThoiDiemCheckIn')
+                    ->whereNotIn('lk.TrangThai', ['completed', 'no-show']);
             } elseif ($filter === 'checked_in') {
-                $query->whereNotNull('lk.ThoiDiemCheckIn');
+                $query->whereNotNull('lk.ThoiDiemCheckIn')
+                    ->whereIn('lk.TrangThai', ['confirmed', 'vang_mat']);
+            } elseif ($filter === 'examining') {
+                $query->whereIn('lk.TrangThai', ['examining', 'cho_ket_qua_xn']);
+            } elseif ($filter === 'completed') {
+                $query->where(function ($q) {
+                    $q->where('lk.TrangThai', 'completed')
+                        ->orWhereNotNull('lk.ThoiDiemCheckOut');
+                });
+            } elseif ($filter === 'priority') {
+                $query->where('lk.la_uu_tien', 1);
             }
 
-            // Áp dụng tìm kiếm
-            if (!empty($search)) {
-                $query->where(function ($q) use ($search) {
+            // Áp dụng tìm kiếm (bao gồm SĐT, CCCD, Mã lịch khám, STT, Tên BN, Tên BS)
+            if ($search !== '') {
+                $cleanCode = ltrim($search, '#');
+                $query->where(function ($q) use ($search, $cleanCode) {
                     $q->where('bn.ho', 'like', "%{$search}%")
                       ->orWhere('bn.ten', 'like', "%{$search}%")
+                      ->orWhere(DB::raw("CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))"), 'like', "%{$search}%")
                       ->orWhere('bn.cccd', 'like', "%{$search}%")
+                      ->orWhere('tk.sdt', 'like', "%{$search}%")
                       ->orWhere('bs.ho', 'like', "%{$search}%")
                       ->orWhere('bs.ten', 'like', "%{$search}%")
-                      ->orWhere('lk.SoThuTu', $search);
+                      ->orWhere('lk.SoThuTu', $search)
+                      ->orWhere('lk.MaLichKham', $cleanCode);
                 });
             }
 
-            $lichKham = $query
-                ->orderBy('lk.ThoiDiemCheckIn', 'desc')
+            $rows = $query
+                ->orderByRaw('CASE WHEN lk.ThoiDiemCheckIn IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderByDesc('lk.la_uu_tien')
                 ->orderBy('lk.SoThuTu', 'asc')
+                ->orderBy('ck.GioBatDau', 'asc')
                 ->get();
+
+            $bnIds = $rows->pluck('MaBenhNhan')->unique()->filter()->values()->all();
+            $bhytMap = !empty($bnIds)
+                ? DB::table('bhyt')
+                    ->whereIn('MaBenhNhan', $bnIds)
+                    ->orderByDesc('MaBHYT')
+                    ->get()
+                    ->groupBy('MaBenhNhan')
+                    ->map(fn ($g) => $g->first())
+                : collect();
+
+            $referralSet = !empty($bnIds)
+                ? DB::table('ho_so_giay_to_bhyt')
+                    ->whereIn('MaBenhNhan', $bnIds)
+                    ->where('loai_giay_to', 'giay_chuyen_tuyen')
+                    ->where('trang_thai', 'da_duyet')
+                    ->pluck('MaBenhNhan')
+                    ->flip()
+                : collect();
+
+            $lichKham = $rows->map(function ($row) use ($bhytMap, $referralSet) {
+                $arr = (array) $row;
+                $arr['MaQR'] = 'MEDICORE:LK:' . $row->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $row->MaLichKham . '-' . $row->MaBenhNhan), 0, 8));
+                $bhyt = $bhytMap->get($row->MaBenhNhan);
+                $arr['MucHuongBHYT'] = $bhyt?->MucHuong;
+                $arr['NoiDangKyKCB'] = $bhyt?->NoiDangKyKCB;
+                $arr['NgayHetHanBHYT'] = $bhyt?->NgayHetHan;
+                $arr['co_giay_chuyen_tuyen'] = $referralSet->has($row->MaBenhNhan);
+                return $arr;
+            })->values();
 
             return response()->json([
                 'success' => true,
                 'data' => $lichKham,
-                'total' => count($lichKham),
-                'today' => $today
+                'total' => $lichKham->count(),
+                'today' => $ngay
             ]);
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
@@ -768,42 +1143,146 @@ class LichKhamController extends Controller
             }
 
             $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
-            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin'], true)) {
+            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
 
-            $lichKham = DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
-            if (!$lichKham) {
-                return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch khám'], 404);
-            }
+            $updated = DB::transaction(function () use ($maLichKham, $account, $request) {
+                $lichKham = DB::table('lichkham')
+                    ->where('MaLichKham', $maLichKham)
+                    ->lockForUpdate()
+                    ->first();
 
-            if ($lichKham->ThoiDiemCheckIn) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Bệnh nhân đã check-in rồi',
-                    'ThoiDiemCheckIn' => $lichKham->ThoiDiemCheckIn
-                ], 422);
-            }
+                if (!$lichKham) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Không tìm thấy lịch khám'
+                    ], 404));
+                }
 
-            // Update check-in time
-            DB::table('lichkham')
-                ->where('MaLichKham', $maLichKham)
-                ->update([
+                if (in_array($lichKham->TrangThai, ['cancelled', 'rejected', 'completed', 'no-show'], true)) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Không thể check-in lịch khám ở trạng thái hiện tại'
+                    ], 422));
+                }
+
+                if ($lichKham->ThoiDiemCheckIn) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Bệnh nhân đã check-in rồi',
+                        'ThoiDiemCheckIn' => $lichKham->ThoiDiemCheckIn
+                    ], 422));
+                }
+
+                $lichLamViec = DB::table('lichlamviec')
+                    ->where('MaLichLamViec', $lichKham->MaLichLamViec)
+                    ->first();
+
+                if (!$lichLamViec) {
+                    throw new HttpResponseException(response()->json([
+                        'success' => false,
+                        'message' => 'Không tìm thấy lịch làm việc tương ứng'
+                    ], 422));
+                }
+
+                // RULE-06 & RULE-09: STT chỉ sinh khi check-in, tính theo bác sĩ trong ngày (không reset theo ca)
+                $maxStt = DB::table('lichkham as lk')
+                    ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
+                    ->where('llv.MaBacSi', $lichLamViec->MaBacSi)
+                    ->whereDate('llv.Ngay', $lichLamViec->Ngay)
+                    ->whereNotNull('lk.SoThuTu')
+                    ->lockForUpdate()
+                    ->max('lk.SoThuTu');
+
+                $nextStt = ((int) $maxStt) + 1;
+                $maNhanVienCheckIn = DB::table('nhanviencheckin')
+                    ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                    ->value('MaNhanVien');
+
+                // MediCore 6.6: ưu tiên từ request -> giữ nguyên ưu tiên đã gắn trước đó -> tự nhận diện (>= 80 tuổi, < 6 tuổi)
+                $doiTuongUuTien = $request->input('doi_tuong_uu_tien') ?: ($lichKham->doi_tuong_uu_tien ?? null);
+                if (!$doiTuongUuTien && empty($lichKham->la_uu_tien) && $lichKham->MaBenhNhan) {
+                    $ngaySinh = DB::table('benhnhan')
+                        ->where('MaBenhNhan', $lichKham->MaBenhNhan)
+                        ->value('ngaysinh');
+                    if ($ngaySinh) {
+                        $age = Carbon::parse($ngaySinh)->age;
+                        if ($age >= 80) {
+                            $doiTuongUuTien = 'nguoi_cao_tuoi';
+                        } elseif ($age < 6) {
+                            $doiTuongUuTien = 'tre_em';
+                        }
+                    }
+                }
+
+                $updateData = [
+                    'SoThuTu' => $nextStt,
                     'ThoiDiemCheckIn' => now(),
-                    'MaNhanVienCheckIn' => 1,
-                ]);
+                    'MaNhanVienCheckIn' => $maNhanVienCheckIn,
+                    'la_uu_tien' => !empty($doiTuongUuTien) || !empty($lichKham->la_uu_tien),
+                    'doi_tuong_uu_tien' => $doiTuongUuTien,
+                ];
+                if ($lichKham->TrangThai === 'pending') {
+                    $updateData['TrangThai'] = 'confirmed';
+                }
 
-            $updated = DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
+                DB::table('lichkham')
+                    ->where('MaLichKham', $maLichKham)
+                    ->update($updateData);
+
+                return DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
+            });
+
+            AuditLogger::log('check_in', 'lichkham', $updated->MaLichKham, null, $updated, $request);
+
+            $detail = DB::table('lichkham as lk')
+                ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
+                ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
+                ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+                ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
+                ->where('lk.MaLichKham', $updated->MaLichKham)
+                ->select(
+                    'bn.MaTaiKhoan',
+                    DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"),
+                    DB::raw("TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))) as TenBacSi"),
+                    'pk.TenPhong',
+                    'ck.TenCa'
+                )
+                ->first();
+
+            if ($detail && $detail->MaTaiKhoan) {
+                \App\Services\NotificationService::send(
+                    (int) $detail->MaTaiKhoan,
+                    'thong_bao_chung',
+                    'Check-in thành công - STT #' . $updated->SoThuTu,
+                    'Bạn đã check-in lịch khám #' . $updated->MaLichKham
+                        . ($detail->TenPhong ? " tại {$detail->TenPhong}" : '')
+                        . ($detail->TenBacSi ? " (BS. {$detail->TenBacSi})" : '')
+                        . ". Số thứ tự của bạn là #{$updated->SoThuTu}."
+                );
+            }
 
             return response()->json([
                 'success' => true,
-                'message' => 'Check-in thành công',
+                'message' => 'Check-in thành công • STT #' . $updated->SoThuTu,
                 'data' => [
                     'MaLichKham' => $updated->MaLichKham,
+                    'SoThuTu' => $updated->SoThuTu,
                     'ThoiDiemCheckIn' => $updated->ThoiDiemCheckIn,
-                    'TrangThai' => $updated->TrangThai
+                    'TrangThai' => $updated->TrangThai,
+                    'la_uu_tien' => (bool) ($updated->la_uu_tien ?? false),
+                    'doi_tuong_uu_tien' => $updated->doi_tuong_uu_tien ?? null,
+                    'TenBenhNhan' => $detail?->TenBenhNhan,
+                    'TenBacSi' => $detail?->TenBacSi,
+                    'TenPhong' => $detail?->TenPhong,
+                    'TenCa' => $detail?->TenCa,
+                    'MaQR' => 'MEDICORE:LK:' . $updated->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $updated->MaLichKham . '-' . $updated->MaBenhNhan), 0, 8)),
                 ]
             ]);
+        } catch (HttpResponseException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
@@ -822,7 +1301,7 @@ class LichKhamController extends Controller
             }
 
             $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
-            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin'], true)) {
+            if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
 
@@ -867,52 +1346,121 @@ class LichKhamController extends Controller
     public function getMyInvoices(Request $request)
     {
         try {
-            $maBenhNhan = $this->currentPatientId($request);
+            $account = $this->currentAccount($request);
+            $bnIds = [];
+            if ($account) {
+                $bnIds = DB::table('benhnhan')
+                    ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                    ->whereNull('deleted_at')
+                    ->whereNull('ngay_go_lien_ket')
+                    ->pluck('MaBenhNhan')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+            }
+            if (empty($bnIds)) {
+                $fallbackId = $this->currentPatientId($request);
+                if ($fallbackId) {
+                    $bnIds = [(int) $fallbackId];
+                }
+            }
 
-            if (!$maBenhNhan) {
+            if (empty($bnIds)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Không tìm thấy thông tin bệnh nhân',
                 ], 401);
             }
 
-            // Lấy danh sách hóa đơn
+            // Lấy danh sách hóa đơn của tất cả hồ sơ thuộc tài khoản
             $invoices = DB::table('hoadon as hd')
                 ->leftJoin('benhnhan as bn', 'hd.MaBenhNhan', '=', 'bn.MaBenhNhan')
                 ->leftJoin('lichkham as lk', 'hd.MaLichKham', '=', 'lk.MaLichKham')
                 ->leftJoin('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
                 ->leftJoin('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
-                ->where('hd.MaBenhNhan', $maBenhNhan)
+                ->whereIn('hd.MaBenhNhan', $bnIds)
+                ->whereNull('hd.deleted_at')
                 ->select(
                     'hd.MaHoaDon',
                     'hd.MaBenhNhan',
-                    DB::raw("CONCAT(bn.ho, ' ', bn.ten) as TenBenhNhan"),
-                    DB::raw("CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, '')) as TenBacSi"),
+                    'hd.MaLichKham',
+                    'hd.MaNhapVien',
+                    DB::raw("TRIM(CONCAT(COALESCE(bn.ho, ''), ' ', COALESCE(bn.ten, ''))) as TenBenhNhan"),
+                    DB::raw("TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))) as TenBacSi"),
                     'bs.ChuyenKhoa',
+                    'lk.TrangThai as TrangThaiLichKham',
                     'hd.LoaiHoaDon',
                     'hd.TongTien',
                     'hd.GiamBHYT',
+                    'hd.da_coc',
                     'hd.SoTienPhaiTra',
+                    'hd.tuyen_kcb',
+                    'hd.he_so_tuyen',
+                    'hd.da_quyet_toan_bhyt',
                     'hd.TrangThai',
                     'hd.NgayTao'
                 )
                 ->orderBy('hd.NgayTao', 'desc')
                 ->get();
 
-            // Lấy chi tiết cho mỗi hóa đơn
-            $invoicesWithDetails = $invoices->map(function ($invoice) {
-                $details = DB::table('ct_hoadon')
-                    ->where('MaHoaDon', $invoice->MaHoaDon)
+            $invoiceIds = $invoices->pluck('MaHoaDon')->all();
+
+            $detailsByInvoice = collect();
+            $paymentsByInvoice = collect();
+            if (!empty($invoiceIds)) {
+                $detailsByInvoice = DB::table('ct_hoadon')
+                    ->whereIn('MaHoaDon', $invoiceIds)
                     ->select(
+                        'MaHoaDon',
                         'TenHienThi',
                         'SoLuong',
                         'DonGia',
                         'ThanhTien'
                     )
-                    ->get();
+                    ->get()
+                    ->groupBy('MaHoaDon');
+
+                $paymentsByInvoice = DB::table('thanhtoan as tt')
+                    ->leftJoin('nhanvienthungan as nv', 'tt.MaThuNgan', '=', 'nv.MaThuNgan')
+                    ->whereIn('tt.MaHoaDon', $invoiceIds)
+                    ->select(
+                        'tt.MaThanhToan',
+                        'tt.MaHoaDon',
+                        'tt.SoTien',
+                        'tt.PhuongThuc',
+                        'tt.TrangThai',
+                        'tt.loai_giao_dich',
+                        'tt.ThoiDiem',
+                        DB::raw("TRIM(CONCAT(COALESCE(nv.Ho, ''), ' ', COALESCE(nv.Ten, ''))) as TenThuNgan")
+                    )
+                    ->orderBy('tt.ThoiDiem', 'desc')
+                    ->get()
+                    ->groupBy('MaHoaDon');
+            }
+
+            // Lấy chi tiết và lịch sử giao dịch cho mỗi hóa đơn (tối ưu không N+1)
+            $invoicesWithDetails = $invoices->map(function ($invoice) use ($detailsByInvoice, $paymentsByInvoice) {
+                $details = $detailsByInvoice->get($invoice->MaHoaDon, collect())->values();
+                $payments = $paymentsByInvoice->get($invoice->MaHoaDon, collect())->values();
+
+                $completedPaid = (float) $payments
+                    ->filter(fn ($p) => in_array(strtolower((string) ($p->TrangThai ?? '')), ['completed', 'paid', 'success'], true))
+                    ->sum('SoTien');
+
+                $soTienPhaiTra = (float) ($invoice->SoTienPhaiTra ?? $invoice->TongTien ?? 0);
+                $status = strtolower((string) ($invoice->TrangThai ?? ''));
+                $conLai = in_array($status, ['paid', 'cancelled', 'da_huy', 'da_hoan_tien', 'refunded'], true)
+                    ? 0.0
+                    : max(0.0, $soTienPhaiTra - $completedPaid);
+
+                $latestPayment = $payments->first();
 
                 return (object) array_merge((array) $invoice, [
-                    'ChiTiet' => $details
+                    'DaThanhToan' => $status === 'paid' ? max($completedPaid, $soTienPhaiTra) : $completedPaid,
+                    'ConLai' => $conLai,
+                    'PhuongThucGanNhat' => $latestPayment->PhuongThuc ?? null,
+                    'ThoiDiemThanhToan' => $latestPayment->ThoiDiem ?? null,
+                    'ChiTiet' => $details,
+                    'GiaoDich' => $payments,
                 ]);
             });
 
@@ -926,6 +1474,38 @@ class LichKhamController extends Controller
                 'message' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    public function generateOtp(Request $request, $maLichKham)
+    {
+        $lichKham = DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
+        if (!$lichKham) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch khám'], 404);
+        }
+        $otp = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+        \Illuminate\Support\Facades\Cache::put("checkin_otp_{$maLichKham}", $otp, now()->addMinutes(5));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã tạo mã OTP check-in (hiệu lực 5 phút)',
+            'data' => ['MaLichKham' => (int) $maLichKham, 'otp' => $otp],
+        ]);
+    }
+
+    public function verifyOtp(Request $request, $maLichKham)
+    {
+        $validated = $request->validate(['otp' => 'required|string|size:6']);
+        $cached = \Illuminate\Support\Facades\Cache::get("checkin_otp_{$maLichKham}");
+        if (!$cached || $cached !== $validated['otp']) {
+            return response()->json(['success' => false, 'message' => 'Mã OTP không đúng hoặc đã hết hạn'], 422);
+        }
+        \Illuminate\Support\Facades\Cache::forget("checkin_otp_{$maLichKham}");
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Xác thực OTP thành công',
+            'data' => ['MaLichKham' => (int) $maLichKham, 'verified' => true],
+        ]);
     }
 }
 

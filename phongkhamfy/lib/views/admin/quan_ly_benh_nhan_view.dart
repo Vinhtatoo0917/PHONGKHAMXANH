@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phongkhamfy/theme/app_theme.dart';
 import '../../controllers/admin_controller.dart';
+import '../../services/hospital_api_service.dart';
 import '../../utils/loading_utils.dart';
 import '../../widgets/loading_view.dart';
 
@@ -172,6 +173,113 @@ class _QuanLyBenhNhanViewState extends State<QuanLyBenhNhanView> {
       backgroundColor: isError ? AppColors.danger : AppColors.success,
       duration: const Duration(seconds: 2),
     ));
+  }
+
+  Future<void> _suaDinhDanh(Map<String, dynamic> bn) async {
+    final hoCtrl = TextEditingController(text: bn['ho']?.toString() ?? '');
+    final tenCtrl = TextEditingController(text: bn['ten']?.toString() ?? '');
+    final cccdCtrl = TextEditingController(text: bn['cccd']?.toString() ?? '');
+    final ngaySinhCtrl = TextEditingController(text: bn['ngaysinh']?.toString() ?? '');
+    final lyDoCtrl = TextEditingController();
+    String gioiTinh = bn['gioitinh']?.toString() ?? 'Nam';
+    if (!['Nam', 'Nữ', 'Khác'].contains(gioiTinh)) gioiTinh = 'Nam';
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Điều chỉnh định danh (CCCD)'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: hoCtrl, decoration: const InputDecoration(labelText: 'Họ *')),
+                  const SizedBox(height: 8),
+                  TextField(controller: tenCtrl, decoration: const InputDecoration(labelText: 'Tên *')),
+                  const SizedBox(height: 8),
+                  TextField(controller: cccdCtrl, decoration: const InputDecoration(labelText: 'Số CCCD *')),
+                  const SizedBox(height: 8),
+                  TextField(controller: ngaySinhCtrl, decoration: const InputDecoration(labelText: 'Ngày sinh (YYYY-MM-DD)')),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: gioiTinh,
+                    decoration: const InputDecoration(labelText: 'Giới tính'),
+                    items: const [
+                      DropdownMenuItem(value: 'Nam', child: Text('Nam')),
+                      DropdownMenuItem(value: 'Nữ', child: Text('Nữ')),
+                      DropdownMenuItem(value: 'Khác', child: Text('Khác')),
+                    ],
+                    onChanged: (v) => setDlg(() => gioiTinh = v ?? 'Nam'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: lyDoCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Lý do điều chỉnh (bắt buộc để ghi Audit Log) *',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Hủy')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (hoCtrl.text.trim().isEmpty ||
+                          tenCtrl.text.trim().isEmpty ||
+                          cccdCtrl.text.trim().isEmpty ||
+                          lyDoCtrl.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Vui lòng nhập đầy đủ Họ, Tên, CCCD và Lý do.')),
+                        );
+                        return;
+                      }
+                      setDlg(() => saving = true);
+                      try {
+                        final res = await HospitalApiService.patch(
+                          '/admin/benh-nhan/${bn['MaBenhNhan']}/dinh-danh',
+                          {
+                            'ho': hoCtrl.text.trim(),
+                            'ten': tenCtrl.text.trim(),
+                            'cccd': cccdCtrl.text.trim(),
+                            'ngaysinh': ngaySinhCtrl.text.trim().isEmpty ? null : ngaySinhCtrl.text.trim(),
+                            'gioitinh': gioiTinh,
+                            'ly_do_dieu_chinh': lyDoCtrl.text.trim(),
+                          },
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res['message']?.toString() ?? 'Đã cập nhật')),
+                        );
+                        if (res['success'] == true) _loadData();
+                      } catch (e) {
+                        if (ctx.mounted) setDlg(() => saving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Lỗi cập nhật định danh: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Đang lưu...' : 'Lưu & Ghi Audit Log'),
+            ),
+          ],
+        ),
+      ),
+    );
+    hoCtrl.dispose();
+    tenCtrl.dispose();
+    cccdCtrl.dispose();
+    ngaySinhCtrl.dispose();
+    lyDoCtrl.dispose();
   }
 
   @override
@@ -433,6 +541,7 @@ class _QuanLyBenhNhanViewState extends State<QuanLyBenhNhanView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 onSelected: (value) {
                   if (value == 'detail') _xemChiTiet(bn);
+                  if (value == 'identity') _suaDinhDanh(bn);
                   if (value == 'toggle') _toggleTrangThai(bn);
                   if (value == 'delete') _xoaBenhNhan(bn);
                 },
@@ -443,6 +552,14 @@ class _QuanLyBenhNhanViewState extends State<QuanLyBenhNhanView> {
                       Icon(Icons.info_outline_rounded, size: 18),
                       SizedBox(width: 10),
                       Text('Xem chi tiết'),
+                    ]),
+                  ),
+                  const PopupMenuItem(
+                    value: 'identity',
+                    child: Row(children: [
+                      Icon(Icons.badge_outlined, size: 18, color: Colors.blue),
+                      SizedBox(width: 10),
+                      Text('Sửa định danh (CCCD)'),
                     ]),
                   ),
                   PopupMenuItem(

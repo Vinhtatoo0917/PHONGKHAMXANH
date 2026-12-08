@@ -119,6 +119,11 @@ class DichVuController extends Controller
                 ->where('dichvu.MaDichVu', $nextMaDichVu)
                 ->select('dichvu.*', 'khoa.TenKhoa')
                 ->first();
+
+            \App\Services\NotificationService::notifyReception(
+                'Admin thêm dịch vụ khám mới',
+                'Dịch vụ "' . ($dichVu->TenDichVu ?? $request->TenDichVu) . '" đã được cập nhật vào bảng giá.'
+            );
             
             return response()->json([
                 'success' => true,
@@ -176,6 +181,11 @@ class DichVuController extends Controller
                 ->where('dichvu.MaDichVu', $maDichVu)
                 ->select('dichvu.*', 'khoa.TenKhoa')
                 ->first();
+
+            \App\Services\NotificationService::notifyReception(
+                'Admin cập nhật bảng giá dịch vụ',
+                'Dịch vụ "' . ($updatedDichVu->TenDichVu ?? "#$maDichVu") . '" vừa được Admin cập nhật.'
+            );
             
             return response()->json([
                 'success' => true,

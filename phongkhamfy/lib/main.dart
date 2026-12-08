@@ -10,6 +10,12 @@ import 'views/auth/login_view.dart';
 import 'views/home/home_view.dart';
 import 'views/admin/admin_home_view.dart';
 import 'views/doctor/doctor_home_view.dart';
+import 'views/nurse/nurse_home_view.dart';
+import 'views/cashier/cashier_home_view.dart';
+import 'views/reception/reception_home_view.dart';
+import 'views/pharmacy/pharmacist_home_view.dart';
+import 'views/lab/lab_tech_home_view.dart';
+import 'theme/app_theme.dart';
 import 'controllers/auth_controller.dart';
 
 void main() {
@@ -22,7 +28,7 @@ class UngDungPhongKham extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp(
-      title: 'Phòng Khám Xanh',
+      title: 'Bệnh viện MediCore',
       debugShowCheckedModeBanner: false,
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -32,11 +38,55 @@ class UngDungPhongKham extends StatelessWidget {
       supportedLocales: const [Locale('vi', 'VN'), Locale('en', 'US')],
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0D47A1),
+          seedColor: AppColors.primary,
+          primary: AppColors.primary,
+          secondary: AppColors.accent,
+          surface: AppColors.surface,
           brightness: Brightness.light,
         ),
+        scaffoldBackgroundColor: AppColors.bg,
         useMaterial3: true,
         fontFamily: 'Roboto',
+        cardTheme: CardThemeData(
+          color: AppColors.surface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AppColors.separator),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppColors.fill,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.separator),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          ),
+        ),
       ),
       home: const ManHinhKhoiDong(),
     );
@@ -105,6 +155,31 @@ class _TrangThaiManHinhKhoiDong extends State<ManHinhKhoiDong> {
             ),
           ),
         );
+      } else if (vaiTro.toString().toLowerCase() == 'yta') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const NurseHomeView()),
+        );
+      } else if (vaiTro.toString().toLowerCase() == 'thungan') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const CashierHomeView()),
+        );
+      } else if (['checkin', 'nhanvien', 'receptionist'].contains(vaiTro.toString().toLowerCase())) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const ReceptionHomeView()),
+        );
+      } else if (vaiTro.toString().toLowerCase() == 'duocsi') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const PharmacistHomeView()),
+        );
+      } else if (['ktv_xn', 'ktv_cdha'].contains(vaiTro.toString().toLowerCase())) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const LabTechHomeView()),
+        );
       } else {
         print(
           '❌ [DEBUG MAIN] Vai trò mặc định, chuyển đến màn hình bệnh nhân',
@@ -145,7 +220,7 @@ class _TrangThaiManHinhKhoiDong extends State<ManHinhKhoiDong> {
             ),
             const SizedBox(height: 24),
             const Text(
-              'Phòng Khám FY',
+              'Bệnh viện MediCore',
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.bold,
