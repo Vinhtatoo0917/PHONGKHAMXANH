@@ -562,6 +562,8 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
       (item['chuan_bi_vao'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
     );
 
+    final hasQueueNum = checkedIn || item['so_cua_toi'] != null || item['SoThuTu'] != null;
+
     Color accentColor;
     String statusTitle;
     if (isExamining) {
@@ -570,7 +572,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
     } else if (isWaitingCls) {
       accentColor = const Color(0xFF7C3AED);
       statusTitle = 'Đang chờ kết quả CLS';
-    } else if (checkedIn || item['SoThuTu'] != null) {
+    } else if (hasQueueNum) {
       accentColor = _brandBlue;
       statusTitle = 'Đã cấp STT • Đang chờ gọi';
     } else {
@@ -585,7 +587,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
       guidanceText = clsPending > 0
           ? 'Còn $clsPending chỉ định CLS đang thực hiện. Khi có kết quả, vui lòng quay lại ${item['TenPhong'] ?? 'phòng khám'}.'
           : 'Kết quả CLS đã sẵn sàng, vui lòng quay lại ${item['TenPhong'] ?? 'phòng khám'} để bác sĩ kết luận.';
-    } else if (item['SoThuTu'] == null && !checkedIn) {
+    } else if (!hasQueueNum) {
       guidanceText = 'Vui lòng chờ hệ thống xác nhận và cấp số thứ tự tự động.';
     } else {
       guidanceText = 'Đã cấp STT trực tiếp (không cần check-in). Dự kiến chờ khoảng $eta phút (TB $avgMin phút/ca • $totalWaiting người đang chờ tại phòng).';
@@ -618,7 +620,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    '$statusTitle • #${item['MaLichKham']}',
+                    statusTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: accentColor),
@@ -712,8 +714,8 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                 // Mini 3-step hospital sync tracker
                 Row(
                   children: [
-                    _miniStepBadge('Đã cấp STT', checkedIn || item['SoThuTu'] != null),
-                    Expanded(child: Container(height: 1.5, color: checkedIn ? _emerald : const Color(0xFFE2E8F0))),
+                    _miniStepBadge('Đã cấp STT', hasQueueNum),
+                    Expanded(child: Container(height: 1.5, color: hasQueueNum ? _emerald : const Color(0xFFE2E8F0))),
                     _miniStepBadge('Sinh hiệu', hasVitals),
                     Expanded(child: Container(height: 1.5, color: isExamining || isWaitingCls ? _emerald : const Color(0xFFE2E8F0))),
                     _miniStepBadge('Khám BS', isExamining || isWaitingCls),
