@@ -16,7 +16,7 @@ class VNPayController extends Controller
         if (!empty($val)) {
             return (string) $val;
         }
-        if (app()->environment('local', 'testing')) {
+        if (app()->environment('local', 'testing') || str_contains($this->vnpUrl(), 'sandbox.vnpayment.vn')) {
             return 'NCXQSKDA';
         }
         throw new \RuntimeException('VNPAY_TMN_CODE chưa được cấu hình');
@@ -28,7 +28,7 @@ class VNPayController extends Controller
         if (!empty($val)) {
             return (string) $val;
         }
-        if (app()->environment('local', 'testing')) {
+        if (app()->environment('local', 'testing') || str_contains($this->vnpUrl(), 'sandbox.vnpayment.vn')) {
             return '3JZUEQJSDQTNQE1I0S2XUKH4WHWNE8L8';
         }
         throw new \RuntimeException('VNPAY_HASH_SECRET chưa được cấu hình');

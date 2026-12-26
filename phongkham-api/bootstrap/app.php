@@ -11,6 +11,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Tin cậy Reverse Proxy HTTPS (Render / Cloudflare) để tạo đúng https:// returnUrl cho PayOS & VNPay
+        $middleware->trustProxies(at: '*');
+
         // Thêm CORS, Security Headers & Gzip nén phản hồi
         $middleware->prepend(\App\Http\Middleware\Cors::class);
         $middleware->append(\App\Http\Middleware\SecurityHeadersMiddleware::class);
