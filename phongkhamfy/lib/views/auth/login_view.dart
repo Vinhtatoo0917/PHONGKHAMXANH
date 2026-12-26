@@ -90,8 +90,15 @@ class _TrangThaiManHinhDangNhap extends State<ManHinhDangNhap>
       setState(() => _dangXuLy = false);
       if (ketQua.thanhCong) {
         final thongTinUser = ketQua.thongTinNguoiDung!;
-        final tenHienThi =
-            thongTinUser['ten'] ?? thongTinUser['name'] ?? thongTinUser['sdt'] ?? 'Người dùng';
+        final rawPhone = (thongTinUser['sdt']?.toString() ?? '').trim();
+        final fmtPhone = RegExp(r'^[35789]\d{8}$').hasMatch(rawPhone) ? '0$rawPhone' : rawPhone;
+        final tenHienThi = [
+          thongTinUser['ho_ten'],
+          thongTinUser['HoTen'],
+          thongTinUser['ten'],
+          thongTinUser['name'],
+          fmtPhone,
+        ].map((v) => v?.toString().trim() ?? '').firstWhere((v) => v.isNotEmpty, orElse: () => 'Người dùng');
         _hienThongBao('Đăng nhập thành công! Chào $tenHienThi', isError: false);
         await Future.delayed(const Duration(milliseconds: 500));
         if (mounted) _chuyenSangManHinhChinh(thongTinUser);

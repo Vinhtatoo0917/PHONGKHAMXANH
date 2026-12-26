@@ -100,15 +100,21 @@ class _EditProfileViewState extends State<EditProfileView> {
         final gender = (bn['gioitinh']?.toString() ?? '').trim();
         final blood = (bn['nhom_mau']?.toString() ?? '').trim();
 
+        String fmtVnPhone(String s) {
+          final t = s.trim();
+          return RegExp(r'^[35789]\d{8}$').hasMatch(t) ? '0$t' : t;
+        }
+
         setState(() {
-          _accountPhone = (data['sdt']?.toString() ?? '').trim();
+          _accountPhone = fmtVnPhone(data['sdt']?.toString() ?? '');
           _maSoKham = (bn['ma_so_kham']?.toString() ?? '').trim();
           _isIdentityLocked = cccd.isNotEmpty;
 
           _hoCtrl.text = (bn['ho']?.toString() ?? '').trim();
           _tenCtrl.text = (bn['ten']?.toString() ?? '').trim();
           _emailCtrl.text = (data['email']?.toString() ?? '').trim();
-          _sdtLienHeCtrl.text = (bn['sdt_lien_he']?.toString() ?? _accountPhone).trim();
+          final contactPhone = (bn['sdt_lien_he']?.toString() ?? '').trim();
+          _sdtLienHeCtrl.text = contactPhone.isEmpty ? _accountPhone : fmtVnPhone(contactPhone);
           _cccdCtrl.text = cccd;
           _bhytCtrl.text = (bn['BHYT']?.toString() ?? '').trim();
           _diachiCtrl.text = (bn['diachi']?.toString() ?? '').trim();

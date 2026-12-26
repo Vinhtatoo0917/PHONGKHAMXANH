@@ -1580,7 +1580,7 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Lịch #LK${r['MaLichKham'] ?? '--'} • ${_formatDate(r['created_at'])}',
+                      '${r['MaLichKham'] != null ? 'Lịch #LK${r['MaLichKham']} • ' : ''}${_formatDate(r['created_at'])}',
                       style: const TextStyle(fontSize: 11.5, color: _muted),
                     ),
                     if ((r['ly_do']?.toString() ?? '').isNotEmpty) ...[
@@ -1820,7 +1820,7 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Nhập viện #${a['ma_nhap_vien']} • Hóa đơn #HD${a['MaHoaDon'] ?? '--'}',
+                      'Nhập viện #${a['ma_nhap_vien']}${a['MaHoaDon'] != null ? ' • Hóa đơn #HD${a['MaHoaDon']}' : ' • Thu tại quầy'}',
                       style: const TextStyle(fontSize: 12.5, color: _muted),
                     ),
                     if ((a['ghi_chu']?.toString() ?? '').isNotEmpty) ...[

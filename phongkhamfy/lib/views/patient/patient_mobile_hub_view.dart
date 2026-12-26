@@ -382,9 +382,16 @@ class _PatientMobileHubViewState extends State<PatientMobileHubView>
                             children: _slots.map((s) {
                               final isFree = s['trang_thai'] == 'trong';
                               final slotId = int.tryParse('${s['id'] ?? ''}');
+                              final slotStatusLabel = switch (s['trang_thai']?.toString()) {
+                                'trong' => 'Còn trống',
+                                'da_dat' => 'Đã đặt',
+                                'dang_giu' => 'Đang giữ chỗ',
+                                'da_khoa' => 'Đã khóa',
+                                _ => 'Hết chỗ',
+                              };
                               return ActionChip(
                                 backgroundColor: isFree ? Colors.green.shade50 : Colors.grey.shade200,
-                                label: Text('${s['gio_bat_dau']} (${isFree ? 'Còn trống' : s['trang_thai']})'),
+                                label: Text('${s['gio_bat_dau']} ($slotStatusLabel)'),
                                 onPressed: (isFree && slotId != null) ? () => _lockSlot(slotId) : null,
                               );
                             }).toList(),
