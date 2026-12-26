@@ -11,4 +11,5 @@ phongkhamfy/build/
 .env
 phongkham-api/.env
 phongkham_deploy_dump.sql
+backups/
 *.log
