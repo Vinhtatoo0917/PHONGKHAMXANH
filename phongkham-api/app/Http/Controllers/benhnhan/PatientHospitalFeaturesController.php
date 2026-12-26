@@ -435,11 +435,14 @@ class PatientHospitalFeaturesController extends Controller
             ->orderByDesc('gt.id')
             ->get();
 
+        $latestBhytByBn = DB::table('bhyt')
+            ->whereIn('MaBenhNhan', $bnIds)
+            ->orderByDesc('MaBHYT')
+            ->get()
+            ->unique('MaBenhNhan')
+            ->keyBy('MaBenhNhan');
+
         $profiles = DB::table('benhnhan as bn')
-            ->leftJoin('bhyt as b', function ($join) {
-                $join->on('bn.MaBenhNhan', '=', 'b.MaBenhNhan')
-                    ->whereRaw('b.MaBHYT = (SELECT MAX(b2.MaBHYT) FROM bhyt b2 WHERE b2.MaBenhNhan = bn.MaBenhNhan)');
-            })
             ->whereIn('bn.MaBenhNhan', $bnIds)
             ->whereNull('bn.deleted_at')
             ->select(
@@ -448,17 +451,21 @@ class PatientHospitalFeaturesController extends Controller
                 'bn.quan_he',
                 'bn.la_mac_dinh',
                 'bn.cccd',
-                'bn.BHYT as SoTheProfile',
-                'b.SoTheBHYT',
-                'b.NoiDangKyKCB',
-                'b.NgayBatDau',
-                'b.NgayHetHan',
-                'b.MucHuong',
-                'b.TrangThai as TrangThaiThe'
+                'bn.BHYT as SoTheProfile'
             )
             ->orderByDesc('bn.la_mac_dinh')
             ->orderBy('bn.MaBenhNhan')
-            ->get();
+            ->get()
+            ->map(function ($p) use ($latestBhytByBn) {
+                $b = $latestBhytByBn->get($p->MaBenhNhan);
+                $p->SoTheBHYT = $b->SoTheBHYT ?? null;
+                $p->NoiDangKyKCB = $b->NoiDangKyKCB ?? null;
+                $p->NgayBatDau = $b->NgayBatDau ?? null;
+                $p->NgayHetHan = $b->NgayHetHan ?? null;
+                $p->MucHuong = $b->MucHuong ?? null;
+                $p->TrangThaiThe = $b->TrangThai ?? null;
+                return $p;
+            });
 
         return response()->json([
             'success' => true,
