@@ -10,4 +10,5 @@ phongkhamfy/build/
 # Environment & secrets
 .env
 phongkham-api/.env
+phongkham_deploy_dump.sql
 *.log
