@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: phongkhamxanh-medicore
+    name: medicore-hospital
     runtime: docker
     rootDir: phongkham-api
     dockerfilePath: ./Dockerfile

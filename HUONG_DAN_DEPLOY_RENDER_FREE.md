@@ -35,7 +35,7 @@ Khuyên dùng **TiDB Cloud Serverless** (5 GB miễn phí trọn đời, tương
 2. Chọn **New +** → **Blueprint** → chọn repo **`Vinhtatoo0917/PHONGKHAMXANH`** (nhánh `master`).
    - Render sẽ tự nhận diện file `render.yaml` ở thư mục gốc và cấu hình sẵn Docker + Region **Singapore** + Health Check `/app/version`.
 3. Điền 4 biến môi trường còn thiếu từ Bước 1:
-   - `APP_URL`: dán link Render cấp cho bạn (VD: `https://phongkhamxanh-medicore.onrender.com`)
+   - `APP_URL`: dán link Render cấp cho bạn (VD: `https://medicore-hospital.onrender.com`)
    - `DB_HOST`: Host từ TiDB Cloud
    - `DB_USERNAME`: User từ TiDB Cloud
    - `DB_PASSWORD`: Password từ TiDB Cloud
