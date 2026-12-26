@@ -47,7 +47,13 @@ bool printHtmlDocument(String title, String htmlBody) {
       web.BlobPropertyBag(type: 'text/html;charset=utf-8'),
     );
     final url = web.URL.createObjectURL(blob);
-    web.window.open(url, '_blank');
+    final opened = web.window.open(url, '_blank');
+    if (opened == null) {
+      final anchor = web.document.createElement('a') as web.HTMLAnchorElement;
+      anchor.href = url;
+      anchor.download = 'tai_lieu_in.html';
+      anchor.click();
+    }
     return true;
   } catch (_) {
     return false;

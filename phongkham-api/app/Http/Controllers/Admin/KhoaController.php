@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class KhoaController extends Controller
@@ -16,15 +17,40 @@ class KhoaController extends Controller
     {
         try {
             $search = $request->query('search');
-            
-            $query = DB::table('khoa');
-            
-            if ($search) {
-                $query->where('TenKhoa', 'like', "%$search%");
+
+            $attachPrices = function ($rows) {
+                $prices = DB::table('dichvu')
+                    ->where('loai_dich_vu', 'kham')
+                    ->select(
+                        'MaKhoa',
+                        DB::raw('MIN(Gia) as gia_kham_min'),
+                        DB::raw('MAX(Gia) as gia_kham_max')
+                    )
+                    ->groupBy('MaKhoa')
+                    ->get()
+                    ->keyBy('MaKhoa');
+
+                return collect($rows)->map(function ($r) use ($prices) {
+                    $arr = (array) $r;
+                    $p = $prices[$arr['MaKhoa']] ?? null;
+                    $arr['gia_kham_min'] = $p ? (float) $p->gia_kham_min : null;
+                    $arr['gia_kham_max'] = $p ? (float) $p->gia_kham_max : null;
+                    return $arr;
+                })->values()->all();
+            };
+
+            if (!$search) {
+                $khoaList = Cache::remember('catalog_departments_v3', 120, function () use ($attachPrices) {
+                    return $attachPrices(DB::table('khoa')->get());
+                });
+            } else {
+                $khoaList = $attachPrices(
+                    DB::table('khoa')
+                        ->where('TenKhoa', 'like', "%$search%")
+                        ->get()
+                );
             }
-            
-            $khoaList = $query->get();
-            
+
             return response()->json([
                 'success' => true,
                 'message' => 'Lấy danh sách khoa thành công',
@@ -94,7 +120,12 @@ class KhoaController extends Controller
             $khoa = DB::table('khoa')
                 ->where('MaKhoa', $nextMaKhoa)
                 ->first();
-            
+
+            Cache::forget('catalog_departments_v3');
+            Cache::forget('catalog_khoa_arr_v2');
+            Cache::forget('public_dichvu_banggia_v1');
+            Cache::forget('catalog_dichvu_all_v1');
+
             return response()->json([
                 'success' => true,
                 'message' => 'Thêm khoa thành công',
@@ -145,7 +176,12 @@ class KhoaController extends Controller
             $updatedKhoa = DB::table('khoa')
                 ->where('MaKhoa', $maKhoa)
                 ->first();
-            
+
+            Cache::forget('catalog_departments_v3');
+            Cache::forget('catalog_khoa_arr_v2');
+            Cache::forget('public_dichvu_banggia_v1');
+            Cache::forget('catalog_dichvu_all_v1');
+
             return response()->json([
                 'success' => true,
                 'message' => 'Cập nhật khoa thành công',
@@ -198,7 +234,12 @@ class KhoaController extends Controller
             DB::table('khoa')
                 ->where('MaKhoa', $maKhoa)
                 ->delete();
-            
+
+            Cache::forget('catalog_departments_v3');
+            Cache::forget('catalog_khoa_arr_v2');
+            Cache::forget('public_dichvu_banggia_v1');
+            Cache::forget('catalog_dichvu_all_v1');
+
             return response()->json([
                 'success' => true,
                 'message' => 'Xóa khoa thành công',

@@ -3,23 +3,64 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phongkhamfy/services/hospital_api_service.dart';
+import 'package:phongkhamfy/widgets/qr_code_box.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+
+Future<bool?> showPayosQrModal(
+  BuildContext context, {
+  required String paymentUrl,
+  required String maHoaDon,
+  String? orderCode,
+  String? qrCode,
+  double? soTien,
+  String? loaiHoaDon,
+  String? tenBenhNhan,
+}) {
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 760),
+        child: VNPayPaymentView(
+          paymentUrl: paymentUrl,
+          maHoaDon: maHoaDon,
+          orderCode: orderCode,
+          qrCode: qrCode,
+          soTien: soTien,
+          loaiHoaDon: loaiHoaDon,
+          tenBenhNhan: tenBenhNhan,
+          asModal: true,
+        ),
+      ),
+    ),
+  );
+}
 
 class VNPayPaymentView extends StatefulWidget {
   final String paymentUrl;
   final String maHoaDon;
+  final String? orderCode;
+  final String? qrCode;
   final double? soTien;
   final String? loaiHoaDon;
   final String? tenBenhNhan;
+  final bool asModal;
 
   const VNPayPaymentView({
     super.key,
     required this.paymentUrl,
     required this.maHoaDon,
+    this.orderCode,
+    this.qrCode,
     this.soTien,
     this.loaiHoaDon,
     this.tenBenhNhan,
+    this.asModal = false,
   });
 
   @override
@@ -42,6 +83,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
   bool _hasPopped = false;
   bool _isChecking = false;
   bool _manualChecking = false;
+  bool _confirmingSandbox = false;
   DateTime? _lastCheckedAt;
   String _statusNote = 'Đang tự động đối soát trạng thái mỗi 3 giây...';
   Timer? _checkPaymentTimer;
@@ -50,11 +92,26 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
   void initState() {
     super.initState();
     if (kIsWeb) {
-      _launchWebPayment();
-    } else {
+      if ((widget.qrCode ?? '').isEmpty && !widget.asModal) {
+        _launchWebPayment();
+      }
+    } else if (!widget.asModal || (widget.qrCode ?? '').isEmpty) {
       _initializeWebView();
     }
     _startPaymentCheck();
+  }
+
+  Future<void> _confirmSandboxInline() async {
+    final code = widget.orderCode ?? '';
+    if (code.isEmpty || _confirmingSandbox) return;
+    setState(() => _confirmingSandbox = true);
+    try {
+      await HospitalApiService.post('/payos/sandbox/$code/confirm', {});
+      if (!mounted || _hasPopped) return;
+      await _checkPaymentStatus(manual: true);
+    } finally {
+      if (mounted) setState(() => _confirmingSandbox = false);
+    }
   }
 
   Future<void> _launchWebPayment() async {
@@ -67,7 +124,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Trình duyệt có thể đang chặn cửa sổ bật lên. Vui lòng bấm "Mở cổng thanh toán VNPay".',
+              'Trình duyệt có thể đang chặn cửa sổ bật lên. Vui lòng bấm "Mở cổng thanh toán PayOS".',
             ),
           ),
         );
@@ -75,7 +132,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không thể mở liên kết thanh toán VNPay')),
+        const SnackBar(content: Text('Không thể mở liên kết thanh toán PayOS')),
       );
     }
   }
@@ -96,8 +153,20 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
             // Bỏ qua lỗi redirect trung gian của cổng thanh toán
           },
         ),
-      )
-      ..loadRequest(Uri.parse(widget.paymentUrl));
+      );
+    final initialUri = Uri.tryParse(widget.paymentUrl);
+    if (initialUri != null && initialUri.hasScheme) {
+      _webViewController?.loadRequest(initialUri);
+    } else {
+      _isLoading = false;
+    }
+  }
+
+  void _cancelAndBack() {
+    if (_hasPopped || !mounted) return;
+    _hasPopped = true;
+    _checkPaymentTimer?.cancel();
+    Navigator.pop(context, false);
   }
 
   void _finishWithResult(
@@ -119,18 +188,25 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
   }
 
   Future<void> _handleReturnUrl(String url) async {
-    if (!url.contains('/vnpay/return') || _hasPopped) return;
+    if ((!url.contains('/payos/return') && !url.contains('/payos/cancel') && !url.contains('/vnpay/return')) || _hasPopped) return;
 
     _checkPaymentTimer?.cancel();
     final uri = Uri.tryParse(url);
-    final responseCode = uri?.queryParameters['vnp_ResponseCode'];
+    final isPayosCancel = url.contains('/payos/cancel') || uri?.queryParameters['cancel'] == 'true';
+    final payosStatus = uri?.queryParameters['status']?.toUpperCase();
+    final payosCode = uri?.queryParameters['code'];
+    final vnpCode = uri?.queryParameters['vnp_ResponseCode'];
 
     if (!mounted) return;
 
-    if (responseCode != '00') {
+    final isOk = url.contains('/payos/')
+        ? (!isPayosCancel && (payosStatus == 'PAID' || payosCode == '00'))
+        : (vnpCode == '00');
+
+    if (!isOk) {
       _finishWithResult(
         false,
-        message: 'Thanh toán VNPay chưa hoàn tất (mã: ${responseCode ?? 'Hủy'}).',
+        message: 'Thanh toán PayOS chưa hoàn tất hoặc đã hủy.',
         color: const Color(0xFFDC2626),
       );
       return;
@@ -164,14 +240,16 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
       setState(() => _manualChecking = true);
     }
     try {
-      final res = await HospitalApiService.post('/vnpay/verify-payment', {
+      final res = await HospitalApiService.post('/payos/verify-payment', {
         'maHoaDon': widget.maHoaDon,
+        if (widget.orderCode != null && widget.orderCode!.isNotEmpty)
+          'orderCode': widget.orderCode,
       });
       if (!mounted || _hasPopped) return false;
 
       if (res['success'] == true && res['data'] is Map) {
         final data = Map<String, dynamic>.from(res['data'] as Map);
-        final status = (data['TrangThai']?.toString() ?? '').toLowerCase();
+        final status = (data['trangThai']?.toString() ?? data['TrangThai']?.toString() ?? '').toLowerCase();
         final isPaid = data['paid'] == true || status == 'paid';
 
         setState(() {
@@ -209,7 +287,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                  'Chưa nhận được xác nhận từ VNPay. Vui lòng hoàn tất thanh toán ở tab VNPay.'),
+                  'Chưa nhận được xác nhận từ PayOS. Vui lòng hoàn tất thanh toán ở tab PayOS.'),
               duration: Duration(seconds: 2),
             ),
           );
@@ -234,7 +312,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
 
   @override
   Widget build(BuildContext context) {
-    return kIsWeb ? _buildWebVersion() : _buildMobileVersion();
+    return (kIsWeb || widget.asModal) ? _buildWebVersion() : _buildMobileVersion();
   }
 
   Widget _buildWebVersion() {
@@ -267,7 +345,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                     child: Row(
                       children: [
                         IconButton(
-                          onPressed: () => Navigator.pop(context, false),
+                          onPressed: _cancelAndBack,
                           icon: const Icon(
                             Icons.arrow_back_ios_new_rounded,
                             color: Colors.white,
@@ -279,7 +357,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Thanh toán VNPay #HD${widget.maHoaDon}',
+                                'Thanh toán PayOS #HD${widget.maHoaDon}',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 17.5,
@@ -345,7 +423,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                             ),
                             const SizedBox(height: 14),
                             const Text(
-                              'Đang chờ xác nhận từ VNPay',
+                              'Đang chờ xác nhận từ PayOS',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 17,
@@ -385,6 +463,44 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                               ),
                             ),
                             const SizedBox(height: 16),
+                            if ((widget.qrCode ?? '').isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: const Color(0xFFCBD5E1)),
+                                ),
+                                child: Column(
+                                  children: [
+                                    const Text(
+                                      'Quét mã VietQR bằng App Ngân hàng',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: _brandDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    QrCodeBox(
+                                      data: widget.qrCode!,
+                                      size: 185,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'Quét bằng điện thoại (cùng Wi-Fi) hoặc bấm nút bên dưới để xác nhận',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: _muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
                             // 3-step guide
                             Container(
                               width: double.infinity,
@@ -408,9 +524,9 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                                   ),
                                   SizedBox(height: 6),
                                   Text(
-                                    '1. Hoàn tất thanh toán trên trang VNPay vừa mở.\n'
+                                    '1. Hoàn tất thanh toán trên trang PayOS vừa mở.\n'
                                     '2. Hệ thống tự động đối soát trạng thái hóa đơn với Thu ngân.\n'
-                                    '3. Nếu trang VNPay chưa tự mở, bấm nút bên dưới.',
+                                    '3. Nếu trang PayOS chưa tự mở, bấm nút bên dưới.',
                                     style: TextStyle(
                                       fontSize: 12,
                                       height: 1.45,
@@ -421,6 +537,46 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                               ),
                             ),
                             const SizedBox(height: 18),
+                            if (widget.paymentUrl.contains('/payos/sandbox/') &&
+                                (widget.orderCode ?? '').isNotEmpty) ...[
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  onPressed: _confirmingSandbox
+                                      ? null
+                                      : _confirmSandboxInline,
+                                  icon: _confirmingSandbox
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.qr_code_scanner_rounded,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    _confirmingSandbox
+                                        ? 'Đang xác nhận...'
+                                        : '✓ Giả lập Quét QR & Thanh toán ngay',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF059669),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 13),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton.icon(
@@ -428,7 +584,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                                 icon: const Icon(Icons.open_in_new_rounded,
                                     size: 18),
                                 label: const Text(
-                                  'Mở cổng thanh toán VNPay',
+                                  'Mở cổng thanh toán PayOS',
                                   style: TextStyle(fontWeight: FontWeight.w800),
                                 ),
                                 style: FilledButton.styleFrom(
@@ -480,7 +636,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
                             ),
                             const SizedBox(height: 8),
                             TextButton(
-                              onPressed: () => Navigator.pop(context, false),
+                              onPressed: _cancelAndBack,
                               style: TextButton.styleFrom(
                                   foregroundColor: _muted),
                               child: const Text('Quay lại danh sách hóa đơn'),
@@ -529,7 +685,7 @@ class _VNPayPaymentViewState extends State<VNPayPaymentView> {
         appBar: AppBar(
           backgroundColor: _brandDark,
           foregroundColor: Colors.white,
-          title: Text('Thanh toán VNPay #HD${widget.maHoaDon}'),
+          title: Text('Thanh toán PayOS #HD${widget.maHoaDon}'),
           elevation: 0,
         ),
         body: const Center(

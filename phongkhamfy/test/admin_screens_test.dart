@@ -146,4 +146,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Thêm ngày lễ'), findsOneWidget);
   });
+
+  testWidgets('AdminHomeView trên mobile chỉ hiển thị chức năng điều hành phù hợp', (tester) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    HospitalApiService.testMockHandler = (method, path, body) async {
+      if (path == '/admin/dashboard-stats') {
+        return {
+          'success': true,
+          'data': {'total_patients': 120, 'total_doctors': 18, 'today_appointments': 24, 'revenue': 15000000},
+        };
+      }
+      if (path == '/duoc/canh-bao-ton-kho') {
+        return {'success': true, 'data': {'thuoc_sap_het': [{'id': 1}]}};
+      }
+      return {'success': true, 'data': []};
+    };
+
+    await tester.pumpWidget(wrap(const AdminHomeView(tenNguoiDung: 'Admin MediCore', email: 'admin@gmail.com')));
+    await tester.pumpAndSettle();
+
+    // 4 tab mobile: Tổng quan, Thông báo, Audit Log, Chấm công
+    expect(find.byType(AdminHomeView), findsOneWidget);
+    expect(find.text('Tổng quan'), findsOneWidget);
+    expect(find.text('Thông báo'), findsOneWidget);
+    expect(find.text('Audit Log'), findsOneWidget);
+    expect(find.text('Chấm công'), findsOneWidget);
+    expect(find.text('Cọc & Thông báo'), findsNothing);
+
+    // Các danh mục cấu hình nặng không hiện trên mobile
+    expect(find.text('Banner QC'), findsNothing);
+    expect(find.text('Mẫu tuần & Lễ'), findsNothing);
+    expect(find.text('Thuốc'), findsNothing);
+  });
 }

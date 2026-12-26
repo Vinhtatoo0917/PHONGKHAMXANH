@@ -9,7 +9,7 @@ class AppColors {
   AppColors._();
 
   // Backgrounds
-  static const Color bg         = Color(0xFFF2F2F7); // iOS systemGray6
+  static const Color bg         = Color(0xFFF3F6FA); // clean medical slate
   static const Color surface    = Color(0xFFFFFFFF);
   static const Color fill       = Color(0xFFEFEFF0); // input fill
   static const Color fillSecond = Color(0xFFE8E8ED); // pressed fill
@@ -92,29 +92,31 @@ class AppDecor {
 
   static BoxDecoration get card => BoxDecoration(
     color: AppColors.surface,
-    borderRadius: BorderRadius.circular(16),
+    borderRadius: BorderRadius.circular(20),
+    border: Border.all(color: const Color(0xFFE6ECF4)),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: 0.06),
-        blurRadius: 12,
-        offset: const Offset(0, 2),
+        color: const Color(0xFF072E54).withValues(alpha: 0.06),
+        blurRadius: 20,
+        offset: const Offset(0, 8),
       ),
     ],
   );
 
   static BoxDecoration get input => BoxDecoration(
     color: AppColors.fill,
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(14),
   );
 
   static BoxDecoration get thinCard => BoxDecoration(
     color: AppColors.surface,
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(16),
+    border: Border.all(color: const Color(0xFFE6ECF4)),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: 0.04),
-        blurRadius: 8,
-        offset: const Offset(0, 1),
+        color: const Color(0xFF072E54).withValues(alpha: 0.04),
+        blurRadius: 12,
+        offset: const Offset(0, 4),
       ),
     ],
   );

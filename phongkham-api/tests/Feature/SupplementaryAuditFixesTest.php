@@ -256,7 +256,7 @@ class SupplementaryAuditFixesTest extends TestCase
         // 1) Gửi OTP lần 1 -> 200
         $res1 = $this->postJson('/register/send-otp', ['sdt' => $sdt]);
         $res1->assertStatus(200)->assertJson(['success' => true]);
-        $validOtp = (string) $res1->json('data.otp_preview');
+        $validOtp = (string) ($res1->json('data.otp_preview') ?? Cache::get('reg_otp_' . ltrim($sdt, '0')));
         $this->assertNotEmpty($validOtp);
 
         // 2) Gửi lại ngay lập tức trong vòng 60s -> 429 cooldown

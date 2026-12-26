@@ -292,6 +292,9 @@ class BHYTController extends Controller
         if ($invoice->TrangThai === 'paid') {
             return response()->json(['success' => false, 'message' => 'Hóa đơn đã thanh toán, không thể áp dụng lại BHYT'], 422);
         }
+        if (($invoice->LoaiHoaDon ?? '') === 'dat_coc') {
+            return response()->json(['success' => false, 'message' => 'Không áp dụng giảm trừ BHYT cho hóa đơn đặt cọc'], 422);
+        }
 
         // Nếu Thu ngân truyền số thẻ BHYT hợp lệ -> giải mã mức hưởng & đồng bộ sang bảng bhyt + benhnhan
         $parsedCard = null;
@@ -329,12 +332,22 @@ class BHYTController extends Controller
             ]);
         }
 
+        $latestBhyt = DB::table('bhyt')
+            ->where('MaBenhNhan', $invoice->MaBenhNhan)
+            ->orderByDesc('MaBHYT')
+            ->first();
+
+        $effectiveExpiry = $validated['ngay_het_han'] ?? ($latestBhyt->NgayHetHan ?? null);
+        if (!empty($effectiveExpiry) && substr((string) $effectiveExpiry, 0, 10) < now()->toDateString()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Thẻ BHYT đã hết hạn sử dụng (' . substr((string) $effectiveExpiry, 0, 10) . '), không thể áp dụng giảm trừ',
+            ], 422);
+        }
+
         $mucHuong = $validated['muc_huong']
             ?? ($parsedCard['muc_huong_phan_tram'] ?? null)
-            ?? DB::table('bhyt')
-                ->where('MaBenhNhan', $invoice->MaBenhNhan)
-                ->orderByDesc('MaBHYT')
-                ->value('MucHuong')
+            ?? ($latestBhyt->MucHuong ?? null)
             ?? 80;
 
         $heSoTuyen = self::TUYEN_FACTORS[$validated['tuyen_kcb']];
@@ -351,7 +364,8 @@ class BHYTController extends Controller
         }
 
         $giamBhyt = round($tienTrongBhyt * ($mucHuong / 100.0) * $heSoTuyen, 2);
-        $phaiTra = max(0, round($tongTien - $giamBhyt, 2));
+        $daCoc = (float) ($invoice->da_coc ?? 0);
+        $phaiTra = max(0, round($tongTien - $giamBhyt - $daCoc, 2));
 
         DB::table('hoadon')->where('MaHoaDon', $maHoaDon)->update([
             'GiamBHYT' => $giamBhyt,

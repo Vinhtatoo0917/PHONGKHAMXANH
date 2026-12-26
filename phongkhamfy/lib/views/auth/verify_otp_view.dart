@@ -1,14 +1,24 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../widgets/o_nhap_lieu.dart';
 import '../../widgets/nut_cap_nhat_mat_khau.dart';
 import '../../controllers/otp_controller.dart';
+import '../../controllers/password_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/loading_overlay.dart';
 
 class ManHinhXacNhanOTP extends StatefulWidget {
-  final String email;
-  const ManHinhXacNhanOTP({super.key, required this.email});
+  final String identifier;
+  final bool isPhone;
+  final String? otpPreview;
+
+  const ManHinhXacNhanOTP({
+    super.key,
+    required this.identifier,
+    this.isPhone = false,
+    this.otpPreview,
+  });
 
   @override
   State<ManHinhXacNhanOTP> createState() => _TrangThaiManHinhXacNhanOTP();
@@ -21,13 +31,61 @@ class _TrangThaiManHinhXacNhanOTP extends State<ManHinhXacNhanOTP> {
   final _boQuanLyXacNhanMatKhau = TextEditingController();
 
   bool _dangTaiDuLieu = false;
+  bool _dangGuiLai = false;
   bool _hienThiMatKhauMoi = false;
   bool _hienThiXacNhanMatKhau = false;
+  int _resendCooldown = 60;
+  Timer? _resendTimer;
+  String? _otpPreview;
 
   final _dichVuXacNhanOTP = DichVuXacNhanOTP();
+  final _dichVuQuenMatKhau = DichVuQuenMatKhau();
+
+  @override
+  void initState() {
+    super.initState();
+    _otpPreview = widget.otpPreview;
+    _startResendCooldown(60);
+  }
+
+  void _startResendCooldown(int sec) {
+    _resendTimer?.cancel();
+    setState(() => _resendCooldown = sec);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_resendCooldown <= 1) {
+        t.cancel();
+        setState(() => _resendCooldown = 0);
+      } else {
+        setState(() => _resendCooldown--);
+      }
+    });
+  }
+
+  Future<void> _guiLaiOtp() async {
+    if (_dangGuiLai || _resendCooldown > 0) return;
+    setState(() => _dangGuiLai = true);
+    final res = await _dichVuQuenMatKhau.guiMaXacNhan(
+      widget.identifier,
+      isPhone: widget.isPhone,
+    );
+    if (!mounted) return;
+    setState(() => _dangGuiLai = false);
+    if (res.thanhCong) {
+      setState(() => _otpPreview = res.otpPreview);
+      _startResendCooldown(60);
+      _hienThiThongBao(res.thongBao);
+    } else {
+      _hienThiThongBao(res.thongBao, laThatBai: true);
+    }
+  }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _boQuanLyOTP.dispose();
     _boQuanLyMatKhauMoi.dispose();
     _boQuanLyXacNhanMatKhau.dispose();
@@ -36,7 +94,8 @@ class _TrangThaiManHinhXacNhanOTP extends State<ManHinhXacNhanOTP> {
 
   Future<void> _xuLyXacNhanOTP() async {
     final thongTinXacNhan = ThongTinXacNhanOTP(
-      email: widget.email,
+      identifier: widget.identifier,
+      isPhone: widget.isPhone,
       maOTP: _boQuanLyOTP.text,
       matKhauMoi: _boQuanLyMatKhauMoi.text,
       xacNhanMatKhau: _boQuanLyXacNhanMatKhau.text,
@@ -148,21 +207,68 @@ class _TrangThaiManHinhXacNhanOTP extends State<ManHinhXacNhanOTP> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.email_outlined, color: AppColors.primary, size: 18),
+                        Icon(
+                          widget.isPhone ? Icons.sms_outlined : Icons.email_outlined,
+                          color: AppColors.primary,
+                          size: 18,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Mã đã gửi đến:', style: AppText.caption.copyWith(color: AppColors.subLabel)),
+                              Text(
+                                widget.isPhone ? 'Mã OTP đã gửi qua SMS đến:' : 'Mã OTP đã gửi qua Gmail/Email đến:',
+                                style: AppText.caption.copyWith(color: AppColors.subLabel),
+                              ),
                               const SizedBox(height: 2),
-                              Text(widget.email, style: AppText.footnote.copyWith(fontWeight: FontWeight.w600)),
+                              Text(widget.identifier, style: AppText.footnote.copyWith(fontWeight: FontWeight.w600)),
                             ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: (_dangGuiLai || _resendCooldown > 0) ? null : _guiLaiOtp,
+                          child: Text(
+                            _dangGuiLai
+                                ? 'Đang gửi...'
+                                : (_resendCooldown > 0 ? 'Gửi lại (${_resendCooldown}s)' : 'Gửi lại'),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                           ),
                         ),
                       ],
                     ),
                   ),
+
+                  if (_otpPreview != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE6FFFA),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.sms_outlined, size: 16, color: AppColors.accent),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Mã OTP test: $_otpPreview',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.accent),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => setState(() => _boQuanLyOTP.text = _otpPreview!),
+                            child: const Text(
+                              'Điền nhanh',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
 
                   const SizedBox(height: 20),
 
@@ -175,7 +281,12 @@ class _TrangThaiManHinhXacNhanOTP extends State<ManHinhXacNhanOTP> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Nhập 6 chữ số từ email', style: AppText.footnote.copyWith(color: AppColors.subLabel)),
+                            Text(
+                              widget.isPhone
+                                  ? 'Nhập 6 chữ số từ tin nhắn SMS'
+                                  : 'Nhập 6 chữ số từ hộp thư Gmail/Email',
+                              style: AppText.footnote.copyWith(color: AppColors.subLabel),
+                            ),
                             const SizedBox(height: 10),
                             TextFormField(
                               controller: _boQuanLyOTP,

@@ -38,8 +38,19 @@ return [
     'otp_sms' => [
         'driver' => env('SMS_DRIVER', ''),
         'api_key' => env('SMS_API_KEY', ''),
+        'device_id' => env('SMS_DEVICE_ID', ''),
+        'secret' => env('SMS_SECRET_KEY', ''),
         'endpoint' => env('SMS_ENDPOINT', ''),
         'sender' => env('SMS_SENDER', 'MEDICORE'),
+    ],
+
+    'payos' => [
+        'client_id' => env('PAYOS_CLIENT_ID', ''),
+        'api_key' => env('PAYOS_API_KEY', ''),
+        'checksum_key' => env('PAYOS_CHECKSUM_KEY', ''),
+        'api_url' => env('PAYOS_API_URL', 'https://api-merchant.payos.vn'),
+        'return_url' => env('PAYOS_RETURN_URL', ''),
+        'cancel_url' => env('PAYOS_CANCEL_URL', ''),
     ],
 
 ];

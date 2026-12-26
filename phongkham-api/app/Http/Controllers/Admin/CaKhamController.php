@@ -14,7 +14,7 @@ class CaKhamController extends Controller
         if (!$token) {
             return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
         }
-        $taikhoan = DB::table('taikhoan')->where('AccessToken', $token)->first();
+        $taikhoan = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
         if (!$taikhoan) {
             return response()->json(['success' => false, 'message' => 'Tài khoản không tồn tại'], 404);
         }
@@ -135,8 +135,11 @@ class CaKhamController extends Controller
             return response()->json(['success' => false, 'message' => 'Không tìm thấy ca khám'], 404);
         }
 
-        if (DB::table('lichlamviec')->where('MaCa', $id)->exists()) {
-            return response()->json(['success' => false, 'message' => 'Không thể xóa ca khám đã có lịch làm việc'], 422);
+        if (
+            DB::table('lichlamviec')->where('MaCa', $id)->exists() ||
+            DB::table('phan_cong_truc')->where('MaCa', $id)->exists()
+        ) {
+            return response()->json(['success' => false, 'message' => 'Không thể xóa ca khám đã có lịch làm việc hoặc ca trực'], 422);
         }
 
         DB::table('cakham')->where('MaCa', $id)->delete();

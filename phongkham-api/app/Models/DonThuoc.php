@@ -15,6 +15,8 @@ class DonThuoc extends Model
         'MaLichKham',
         'MaBacSi',
         'NgayKe',
+        'trang_thai',
+        'nguon_cap_thuoc',
     ];
 
     public function chiTiet()

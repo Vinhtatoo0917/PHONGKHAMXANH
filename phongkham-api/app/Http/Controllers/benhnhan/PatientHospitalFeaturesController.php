@@ -4,9 +4,11 @@ namespace App\Http\Controllers\benhnhan;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\cashier\VNPayController;
+use App\Http\Controllers\cashier\PayOSController;
 use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -77,6 +79,7 @@ class PatientHospitalFeaturesController extends Controller
             ->whereNull('lk.deleted_at')
             ->select(
                 'lk.MaLichKham',
+                'lk.MaLichLamViec',
                 'lk.MaBenhNhan',
                 'lk.SoThuTu',
                 'lk.TrangThai',
@@ -119,9 +122,8 @@ class PatientHospitalFeaturesController extends Controller
             $roomQueue = DB::table('lichkham as lk')
                 ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
                 ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
-                ->where('llv.MaBacSi', $apt->MaBacSi)
-                ->whereDate('llv.Ngay', $aptDate)
-                ->whereNotNull('lk.ThoiDiemCheckIn')
+                ->where('lk.MaLichLamViec', $apt->MaLichLamViec)
+                ->whereNotNull('lk.SoThuTu')
                 ->whereNull('lk.deleted_at')
                 ->whereIn('lk.TrangThai', ['confirmed', 'examining', 'cho_ket_qua_xn', 'completed'])
                 ->select(
@@ -148,7 +150,7 @@ class PatientHospitalFeaturesController extends Controller
             $ahead = 0;
             if ($apt->TrangThai === 'examining' || $apt->TrangThai === 'cho_ket_qua_xn') {
                 $ahead = 0;
-            } elseif ($myNum !== null && !empty($apt->ThoiDiemCheckIn)) {
+            } elseif ($myNum !== null) {
                 $ahead = $roomQueue
                     ->filter(fn ($r) => in_array($r->TrangThai, ['confirmed', 'examining'], true) && $r->SoThuTu !== null && (int) $r->SoThuTu < $myNum)
                     ->count();
@@ -176,13 +178,11 @@ class PatientHospitalFeaturesController extends Controller
                 'la_uu_tien' => (bool) ($w->la_uu_tien ?? false),
             ])->values();
 
-            $maQr = 'MEDICORE:LK:' . $apt->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $apt->MaLichKham . '-' . $apt->MaBenhNhan), 0, 8));
-
             $result[] = [
                 'MaLichKham' => (int) $apt->MaLichKham,
                 'MaBenhNhan' => (int) $apt->MaBenhNhan,
                 'MaBacSi' => (int) $apt->MaBacSi,
-                'MaQR' => $maQr,
+                'MaQR' => null,
                 'TenBenhNhan' => $apt->TenBenhNhan,
                 'TenBacSi' => $apt->TenBacSi,
                 'ChuyenKhoa' => $apt->ChuyenKhoa,
@@ -196,6 +196,11 @@ class PatientHospitalFeaturesController extends Controller
                     'gio_bat_dau' => $bookedSlot->gio_bat_dau,
                     'gio_ket_thuc' => $bookedSlot->gio_ket_thuc,
                 ] : null,
+                'gio_du_kien' => ($bookedSlot && !empty($bookedSlot->gio_bat_dau))
+                    ? substr((string) $bookedSlot->gio_bat_dau, 0, 5)
+                    : ($apt->GioBatDau && $myNum !== null
+                        ? Carbon::parse($apt->GioBatDau)->addMinutes(max(0, $myNum - 1) * $avgMin)->format('H:i')
+                        : ($apt->GioBatDau ? substr((string) $apt->GioBatDau, 0, 5) : null)),
                 'TrangThai' => $apt->TrangThai,
                 'LoaiKham' => $apt->loai_kham ?? 'moi',
                 'trang_thai_coc' => $apt->trang_thai_coc,
@@ -256,7 +261,15 @@ class PatientHospitalFeaturesController extends Controller
             $columns = ['Nội dung thu', 'Số lượng', 'Thành tiền'];
             $meta = [
                 'Mã hóa đơn' => '#' . $hd->MaHoaDon,
-                'Loại hóa đơn' => $hd->LoaiHoaDon,
+                'Loại hóa đơn' => match ($hd->LoaiHoaDon) {
+                    'khám_ngoại_trú', 'ngoai_tru', 'kham', '' => 'Khám ngoại trú',
+                    'can_lam_sang' => 'Cận lâm sàng',
+                    'noi_tru' => 'Nội trú',
+                    'dat_coc' => 'Đặt cọc khám',
+                    'goi_kham' => 'Gói khám sức khỏe',
+                    'tam_ung_noi_tru' => 'Tạm ứng nội trú',
+                    default => $hd->LoaiHoaDon ?: 'Khám ngoại trú',
+                },
                 'Trạng thái' => $hd->TrangThai === 'paid' ? 'Đã thanh toán' : ($hd->TrangThai === 'cancelled' ? 'Đã hủy' : 'Chờ thanh toán'),
                 'Tổng tiền' => number_format((float) $hd->TongTien, 0, ',', '.') . ' đ',
                 'Giảm BHYT' => number_format((float) $hd->GiamBHYT, 0, ',', '.') . ' đ',
@@ -409,17 +422,49 @@ class PatientHospitalFeaturesController extends Controller
     {
         $bnIds = $this->linkedPatientIds($request);
         if (empty($bnIds)) {
-            return response()->json(['success' => true, 'data' => []]);
+            return response()->json(['success' => true, 'data' => [], 'bhyt_cards' => []]);
         }
 
         $rows = DB::table('ho_so_giay_to_bhyt as gt')
             ->join('benhnhan as bn', 'gt.MaBenhNhan', '=', 'bn.MaBenhNhan')
             ->whereIn('gt.MaBenhNhan', $bnIds)
-            ->select('gt.*', DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"))
+            ->select(
+                'gt.*',
+                DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan")
+            )
             ->orderByDesc('gt.id')
             ->get();
 
-        return response()->json(['success' => true, 'data' => $rows]);
+        $profiles = DB::table('benhnhan as bn')
+            ->leftJoin('bhyt as b', function ($join) {
+                $join->on('bn.MaBenhNhan', '=', 'b.MaBenhNhan')
+                    ->whereRaw('b.MaBHYT = (SELECT MAX(b2.MaBHYT) FROM bhyt b2 WHERE b2.MaBenhNhan = bn.MaBenhNhan)');
+            })
+            ->whereIn('bn.MaBenhNhan', $bnIds)
+            ->whereNull('bn.deleted_at')
+            ->select(
+                'bn.MaBenhNhan',
+                DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"),
+                'bn.quan_he',
+                'bn.la_mac_dinh',
+                'bn.cccd',
+                'bn.BHYT as SoTheProfile',
+                'b.SoTheBHYT',
+                'b.NoiDangKyKCB',
+                'b.NgayBatDau',
+                'b.NgayHetHan',
+                'b.MucHuong',
+                'b.TrangThai as TrangThaiThe'
+            )
+            ->orderByDesc('bn.la_mac_dinh')
+            ->orderBy('bn.MaBenhNhan')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $rows,
+            'bhyt_cards' => $profiles,
+        ]);
     }
 
     public function bhytDocumentsStore(Request $request)
@@ -438,21 +483,22 @@ class PatientHospitalFeaturesController extends Controller
             return response()->json(['success' => false, 'message' => 'Bạn không có quyền tải giấy tờ cho hồ sơ này'], 403);
         }
 
-        $uploadDir = public_path('uploads/bhyt_docs');
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
-        $ext = strtolower($request->file('file')->getClientOriginalExtension() ?: 'jpg');
-        $filename = 'bhyt_' . $targetBnId . '_' . time() . '_' . Str::random(6) . '.' . $ext;
-        $request->file('file')->move($uploadDir, $filename);
-        $publicPath = '/uploads/bhyt_docs/' . $filename;
+        $publicPath = \App\Services\SecureImageService::storeUploadedFile(
+            $request->file('file'),
+            'bhyt',
+            'bhyt_' . $targetBnId,
+            true
+        );
+
+        $soThe = trim((string) ($v['so_the_bhyt'] ?? ''));
+        $noiDk = trim((string) ($v['noi_dk_kcb'] ?? ''));
 
         $id = DB::table('ho_so_giay_to_bhyt')->insertGetId([
             'MaBenhNhan' => $targetBnId,
             'MaLichKham' => $v['ma_lich_kham'] ?? null,
             'loai_giay_to' => $v['loai_giay_to'],
-            'so_the_bhyt' => $v['so_the_bhyt'] ?? null,
-            'noi_dk_kcb' => $v['noi_dk_kcb'] ?? null,
+            'so_the_bhyt' => $soThe !== '' ? $soThe : null,
+            'noi_dk_kcb' => $noiDk !== '' ? $noiDk : null,
             'duong_dan_file' => $publicPath,
             'trang_thai' => 'cho_duyet',
             'created_at' => now(),
@@ -464,6 +510,34 @@ class PatientHospitalFeaturesController extends Controller
             'message' => 'Đã tải lên giấy tờ thành công, đang chờ Lễ tân duyệt',
             'data' => DB::table('ho_so_giay_to_bhyt')->where('id', $id)->first(),
         ], 201);
+    }
+
+    public function bhytDocumentsDestroy(Request $request, int $id)
+    {
+        $bnIds = $this->linkedPatientIds($request);
+
+        $result = DB::transaction(function () use ($id, $bnIds) {
+            $doc = DB::table('ho_so_giay_to_bhyt')
+                ->where('id', $id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$doc) {
+                return ['status' => 404, 'body' => ['success' => false, 'message' => 'Không tìm thấy giấy tờ']];
+            }
+            if (!in_array((int) $doc->MaBenhNhan, $bnIds, true)) {
+                return ['status' => 403, 'body' => ['success' => false, 'message' => 'Bạn không có quyền thao tác giấy tờ này']];
+            }
+            if (strtolower((string) $doc->trang_thai) === 'da_duyet') {
+                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Giấy tờ đã được Lễ tân duyệt xác minh, không thể thu hồi hoặc xóa']];
+            }
+
+            DB::table('ho_so_giay_to_bhyt')->where('id', $id)->delete();
+
+            return ['status' => 200, 'body' => ['success' => true, 'message' => 'Đã thu hồi giấy tờ tải lên']];
+        });
+
+        return response()->json($result['body'], $result['status']);
     }
 
     public function bhytDocumentsAdminIndex(Request $request)
@@ -520,14 +594,12 @@ class PatientHospitalFeaturesController extends Controller
 
         $path = null;
         if ($request->hasFile('file')) {
-            $uploadDir = public_path('uploads/bhyt_docs');
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
-            $file = $request->file('file');
-            $filename = 'bhyt_desk_' . $v['ma_benh_nhan'] . '_' . time() . '.' . $file->getClientOriginalExtension();
-            $file->move($uploadDir, $filename);
-            $path = '/uploads/bhyt_docs/' . $filename;
+            $path = \App\Services\SecureImageService::storeUploadedFile(
+                $request->file('file'),
+                'bhyt',
+                'bhyt_desk_' . $v['ma_benh_nhan'],
+                true
+            );
         }
 
         $cardCode = !empty($v['so_the_bhyt']) ? strtoupper(preg_replace('/\s+/', '', $v['so_the_bhyt'])) : null;
@@ -685,14 +757,23 @@ class PatientHospitalFeaturesController extends Controller
     // =========================================================================
     public function packagesIndex(Request $request)
     {
-        $query = DB::table('goi_kham')->where('kich_hoat', true);
-        if ($request->filled('loai_goi')) {
-            $query->where('loai_goi', $request->query('loai_goi'));
-        }
-        $rows = $query->orderBy('id')->get()->map(function ($r) {
-            $r->danh_sach_dich_vu = json_decode((string) ($r->danh_sach_dich_vu ?? '[]'), true) ?: [];
-            return $r;
+        $all = Cache::remember('catalog_goi_kham_active_v1', 180, function () {
+            return DB::table('goi_kham')
+                ->where('kich_hoat', true)
+                ->orderBy('id')
+                ->get()
+                ->map(function ($r) {
+                    $arr = (array) $r;
+                    $arr['danh_sach_dich_vu'] = json_decode((string) ($arr['danh_sach_dich_vu'] ?? '[]'), true) ?: [];
+                    return $arr;
+                })
+                ->all();
         });
+
+        $loai = trim((string) $request->query('loai_goi', ''));
+        $rows = $loai !== ''
+            ? array_values(array_filter($all, fn ($r) => ($r['loai_goi'] ?? '') === $loai))
+            : $all;
 
         return response()->json(['success' => true, 'data' => $rows]);
     }
@@ -704,6 +785,7 @@ class PatientHospitalFeaturesController extends Controller
             return response()->json(['success' => true, 'data' => []]);
         }
 
+        $toSyncIds = [];
         $rows = DB::table('dang_ky_goi_kham as dk')
             ->join('goi_kham as g', 'dk.goi_kham_id', '=', 'g.id')
             ->join('benhnhan as bn', 'dk.MaBenhNhan', '=', 'bn.MaBenhNhan')
@@ -721,19 +803,23 @@ class PatientHospitalFeaturesController extends Controller
             )
             ->orderByDesc('dk.id')
             ->get()
-            ->map(function ($r) {
+            ->map(function ($r) use (&$toSyncIds) {
                 // Tự đồng bộ trạng thái gói nếu Thu ngân / VNPay đã xác nhận thanh toán hóa đơn
                 if ($r->trang_thai === 'cho_thanh_toan' && ($r->TrangThaiHoaDon ?? '') === 'paid') {
-                    DB::table('dang_ky_goi_kham')->where('id', $r->id)->update([
-                        'trang_thai' => 'da_thanh_toan',
-                        'updated_at' => now(),
-                    ]);
+                    $toSyncIds[] = $r->id;
                     $r->trang_thai = 'da_thanh_toan';
                 }
                 $r->danh_sach_dich_vu = json_decode((string) ($r->danh_sach_dich_vu ?? '[]'), true) ?: [];
-                $r->MaQR = 'MEDICORE:GOI:' . $r->id . ':' . strtoupper(substr(md5('MC-GOI-' . $r->id . '-' . $r->MaBenhNhan), 0, 8));
+                $r->MaQR = null;
                 return $r;
             });
+
+        if (!empty($toSyncIds)) {
+            DB::table('dang_ky_goi_kham')->whereIn('id', $toSyncIds)->update([
+                'trang_thai' => 'da_thanh_toan',
+                'updated_at' => now(),
+            ]);
+        }
 
         return response()->json(['success' => true, 'data' => $rows]);
     }
@@ -826,7 +912,7 @@ class PatientHospitalFeaturesController extends Controller
                     'ma_tai_khoan' => $account->MaTaiKhoan,
                     'loai' => 'goi_kham',
                     'tieu_de' => 'Đăng ký ' . $pkg->ten_goi . ' thành công',
-                    'noi_dung' => 'Mã đăng ký #' . $result->id . ' • Ngày khám dự kiến: ' . $v['ngay_kham_du_kien'] . '. Vui lòng thanh toán hoặc xuất trình mã QR tại quầy Lễ tân.',
+                    'noi_dung' => 'Mã đăng ký #' . $result->id . ' • Ngày khám dự kiến: ' . $v['ngay_kham_du_kien'] . '. Vui lòng thanh toán trực tuyến hoặc đến trực tiếp theo lịch hẹn.',
                     'kenh' => 'app',
                     'la_khan_cap' => 0,
                     'trang_thai' => 'da_gui',
@@ -937,6 +1023,7 @@ class PatientHospitalFeaturesController extends Controller
             })
             ->select(
                 'lk.MaLichKham',
+                'lk.MaLichLamViec',
                 'lk.MaBenhNhan',
                 DB::raw("TRIM(CONCAT(COALESCE(bn.ho, ''), ' ', COALESCE(bn.ten, ''))) as TenBenhNhan"),
                 DB::raw("TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))) as TenBacSi"),
@@ -1073,7 +1160,7 @@ class PatientHospitalFeaturesController extends Controller
         $v = $request->validate([
             'ma_nhap_vien' => 'required|integer',
             'so_tien' => 'required|numeric|min:50000|max:500000000',
-            'phuong_thuc' => 'nullable|in:vnpay,vietqr',
+            'phuong_thuc' => 'nullable|in:payos,vnpay,vietqr',
             'ghi_chu' => 'nullable|string|max:255',
             'app_return_url' => 'nullable|string|max:500',
         ]);
@@ -1139,9 +1226,11 @@ class PatientHospitalFeaturesController extends Controller
             return ['advance' => DB::table('tam_ung_noi_tru')->where('id', $advId)->first(), 'maHoaDon' => $maHd];
         });
 
-        $payment = $method === 'vnpay'
-            ? (new VNPayController())->buildPaymentPayload($created['maHoaDon'], $amount, $request, $v['app_return_url'] ?? null)
-            : $this->buildVietQrData($created['maHoaDon'], $amount);
+        $payment = $method === 'payos'
+            ? (new PayOSController())->buildPaymentPayload($created['maHoaDon'], $amount, $request, $v['app_return_url'] ?? null)
+            : ($method === 'vnpay'
+                ? (new VNPayController())->buildPaymentPayload($created['maHoaDon'], $amount, $request, $v['app_return_url'] ?? null)
+                : $this->buildVietQrData($created['maHoaDon'], $amount));
 
         return response()->json([
             'success' => true,
@@ -1223,333 +1312,7 @@ class PatientHospitalFeaturesController extends Controller
     }
 
     // =========================================================================
-    // 7. PHARMACY DISPENSING & HOME DELIVERY: /benhnhan/don-thuoc-giao-nhan
-    // =========================================================================
-    public function pharmacyDeliveriesIndex(Request $request)
-    {
-        $bnIds = $this->linkedPatientIds($request);
-        if (empty($bnIds)) {
-            return response()->json(['success' => true, 'data' => []]);
-        }
-
-        $prescriptions = DB::table('donthuoc as dt')
-            ->join('lichkham as lk', 'dt.MaLichKham', '=', 'lk.MaLichKham')
-            ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
-            ->leftJoin('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
-            ->leftJoin('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
-            ->leftJoin('don_giao_thuoc as dg', 'dt.MaDonThuoc', '=', 'dg.MaToaThuoc')
-            ->whereIn('lk.MaBenhNhan', $bnIds)
-            ->whereNull('dt.deleted_at')
-            ->select(
-                'dt.MaDonThuoc',
-                'dt.MaLichKham',
-                'dt.NgayKe',
-                'dt.trang_thai as trang_thai_don',
-                'lk.MaBenhNhan',
-                DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"),
-                'bn.diachi as DiaChiMacDinh',
-                'bn.sdt_lien_he as SdtMacDinh',
-                DB::raw("TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))) as TenBacSi"),
-                'bs.ChuyenKhoa',
-                'dg.id as giao_thuoc_id',
-                'dg.hinh_thuc',
-                'dg.dia_chi_giao',
-                'dg.sdt_nhan',
-                'dg.quay_nhan',
-                'dg.trang_thai as trang_thai_giao',
-                'dg.phi_giao_hang',
-                'dg.ghi_chu',
-                'dg.updated_at as delivery_updated_at'
-            )
-            ->orderByDesc('dt.MaDonThuoc')
-            ->limit(30)
-            ->get();
-
-        $rxIds = $prescriptions->pluck('MaDonThuoc')->all();
-        $medsByRx = collect();
-        if (!empty($rxIds)) {
-            $medsByRx = DB::table('ct_donthuoc as ct')
-                ->join('thuoc as t', 'ct.MaThuoc', '=', 't.MaThuoc')
-                ->whereIn('ct.MaDonThuoc', $rxIds)
-                ->select(
-                    'ct.MaDonThuoc',
-                    't.TenThuoc',
-                    't.DonViTinh',
-                    'ct.SoLuong',
-                    'ct.LieuDung'
-                )
-                ->get()
-                ->groupBy('MaDonThuoc');
-        }
-
-        $enriched = $prescriptions->map(function ($rx) use ($medsByRx) {
-            $meds = $medsByRx->get($rx->MaDonThuoc, collect())->values();
-            $rxStatus = strtolower((string) ($rx->trang_thai_don ?? ''));
-            $delivStatus = strtolower((string) ($rx->trang_thai_giao ?? ''));
-
-            $dispensedAtCounter = in_array($rxStatus, ['da_phat', 'da_cap_phat'], true);
-            $lockedByPharmacy = $dispensedAtCounter
-                || in_array($rxStatus, ['cancelled', 'da_huy'], true)
-                || in_array($delivStatus, ['dang_soan', 'san_sang_tai_quay', 'dang_giao', 'da_nhan'], true);
-
-            return (object) array_merge((array) $rx, [
-                'SoLoaiThuoc' => $meds->count(),
-                'DanhSachThuoc' => $meds,
-                'da_cap_phat' => $dispensedAtCounter,
-                'co_the_cap_nhat' => !$lockedByPharmacy,
-            ]);
-        });
-
-        return response()->json(['success' => true, 'data' => $enriched]);
-    }
-
-    public function pharmacyDeliveryStore(Request $request)
-    {
-        $v = $request->validate([
-            'ma_don_thuoc' => 'required|integer',
-            'hinh_thuc' => 'required|in:nhan_tai_quay,giao_tan_nha',
-            'dia_chi_giao' => 'required_if:hinh_thuc,giao_tan_nha|nullable|string|max:255',
-            'sdt_nhan' => 'required_if:hinh_thuc,giao_tan_nha|nullable|string|max:20',
-            'ghi_chu' => 'nullable|string|max:255',
-        ]);
-
-        $bnIds = $this->linkedPatientIds($request);
-
-        $result = DB::transaction(function () use ($v, $bnIds) {
-            $dt = DB::table('donthuoc as dt')
-                ->join('lichkham as lk', 'dt.MaLichKham', '=', 'lk.MaLichKham')
-                ->where('dt.MaDonThuoc', $v['ma_don_thuoc'])
-                ->whereNull('dt.deleted_at')
-                ->select('dt.*', 'lk.MaBenhNhan')
-                ->lockForUpdate()
-                ->first();
-
-            if (!$dt) {
-                return ['status' => 404, 'body' => ['success' => false, 'message' => 'Không tìm thấy đơn thuốc']];
-            }
-            if (!in_array((int) $dt->MaBenhNhan, $bnIds, true)) {
-                return ['status' => 403, 'body' => ['success' => false, 'message' => 'Bạn không có quyền thao tác đơn thuốc này']];
-            }
-
-            $rxStatus = strtolower((string) ($dt->trang_thai ?? ''));
-            if (in_array($rxStatus, ['da_phat', 'da_cap_phat'], true)) {
-                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Đơn thuốc này đã được Dược sĩ cấp phát, không thể thay đổi giao nhận']];
-            }
-            if (in_array($rxStatus, ['cancelled', 'da_huy'], true)) {
-                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Đơn thuốc này đã bị hủy']];
-            }
-
-            $existing = DB::table('don_giao_thuoc')
-                ->where('MaToaThuoc', $dt->MaDonThuoc)
-                ->lockForUpdate()
-                ->first();
-
-            if ($existing && in_array(strtolower((string) $existing->trang_thai), ['dang_soan', 'san_sang_tai_quay', 'dang_giao', 'da_nhan'], true)) {
-                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Đơn thuốc đang được Dược sĩ soạn/giao hoặc đã nhận, không thể chỉnh sửa']];
-            }
-
-            $fee = $v['hinh_thuc'] === 'giao_tan_nha' ? 25000 : 0;
-            $counter = $v['hinh_thuc'] === 'nhan_tai_quay' ? 'Quầy Nhà Thuốc số 1' : null;
-
-            $payload = [
-                'MaBenhNhan' => $dt->MaBenhNhan,
-                'MaLichKham' => $dt->MaLichKham,
-                'MaToaThuoc' => $dt->MaDonThuoc,
-                'hinh_thuc' => $v['hinh_thuc'],
-                'dia_chi_giao' => $v['hinh_thuc'] === 'giao_tan_nha' ? trim((string) ($v['dia_chi_giao'] ?? '')) : null,
-                'sdt_nhan' => $v['hinh_thuc'] === 'giao_tan_nha' ? trim((string) ($v['sdt_nhan'] ?? '')) : null,
-                'quay_nhan' => $counter,
-                'trang_thai' => 'cho_soan',
-                'phi_giao_hang' => $fee,
-                'ghi_chu' => trim((string) ($v['ghi_chu'] ?? '')) ?: null,
-                'updated_at' => now(),
-            ];
-
-            if ($existing) {
-                DB::table('don_giao_thuoc')->where('id', $existing->id)->update($payload);
-                $id = $existing->id;
-            } else {
-                $payload['created_at'] = now();
-                $id = DB::table('don_giao_thuoc')->insertGetId($payload);
-            }
-
-            return [
-                'status' => 201,
-                'body' => [
-                    'success' => true,
-                    'message' => $v['hinh_thuc'] === 'giao_tan_nha'
-                        ? 'Đã đăng ký giao thuốc tận nhà thành công'
-                        : 'Đã đăng ký nhận thuốc tại Quầy Nhà Thuốc số 1',
-                    'data' => DB::table('don_giao_thuoc')->where('id', $id)->first(),
-                ],
-            ];
-        });
-
-        return response()->json($result['body'], $result['status']);
-    }
-
-    // =========================================================================
-    // 8. VIDEO CALL TELEMEDICINE: /benhnhan/video-call
-    // =========================================================================
-    public function videoCallIndex(Request $request)
-    {
-        $bnIds = $this->linkedPatientIds($request);
-        if (empty($bnIds)) {
-            return response()->json(['success' => true, 'data' => []]);
-        }
-
-        $rows = DB::table('lich_tu_van_video as vc')
-            ->join('benhnhan as bn', 'vc.MaBenhNhan', '=', 'bn.MaBenhNhan')
-            ->join('bacsi as bs', 'vc.MaBacSi', '=', 'bs.MaBacSi')
-            ->whereIn('vc.MaBenhNhan', $bnIds)
-            ->select(
-                'vc.*',
-                DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan"),
-                DB::raw("TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))) as TenBacSi"),
-                'bs.ChuyenKhoa'
-            )
-            ->orderByDesc('vc.id')
-            ->get();
-
-        return response()->json(['success' => true, 'data' => $rows]);
-    }
-
-    public function videoCallStore(Request $request)
-    {
-        $v = $request->validate([
-            'ma_benh_nhan' => 'nullable|integer',
-            'ma_bac_si' => 'required|integer|exists:bacsi,MaBacSi',
-            'ngay_hen' => 'required|date|after_or_equal:today',
-            'gio_bat_dau' => 'required|string|max:10',
-            'ly_do_kham' => 'required|string|max:500',
-        ]);
-
-        $targetBnId = $this->resolveTargetPatientId($request, isset($v['ma_benh_nhan']) ? (int) $v['ma_benh_nhan'] : null);
-        if (!$targetBnId) {
-            return response()->json(['success' => false, 'message' => 'Bạn không có quyền đặt lịch Video Call cho hồ sơ này'], 403);
-        }
-
-        $ngayHen = (string) $v['ngay_hen'];
-        $gioBatDau = trim((string) $v['gio_bat_dau']);
-        $maBacSi = (int) $v['ma_bac_si'];
-        $lyDo = trim((string) $v['ly_do_kham']);
-
-        $result = DB::transaction(function () use ($targetBnId, $maBacSi, $ngayHen, $gioBatDau, $lyDo) {
-            // 1. Chống trùng khung giờ trên cùng Bác sĩ
-            $doctorBusy = DB::table('lich_tu_van_video')
-                ->where('MaBacSi', $maBacSi)
-                ->where('ngay_hen', $ngayHen)
-                ->where('gio_bat_dau', $gioBatDau)
-                ->whereNotIn('trang_thai', ['da_huy', 'hoan_thanh'])
-                ->lockForUpdate()
-                ->exists();
-            if ($doctorBusy) {
-                return [
-                    'status' => 422,
-                    'body' => ['success' => false, 'message' => 'Bác sĩ đã có lịch Video Call khác vào khung giờ này, vui lòng chọn giờ khác'],
-                ];
-            }
-
-            // 2. Chống trùng khung giờ trên cùng Bệnh nhân
-            $patientBusy = DB::table('lich_tu_van_video')
-                ->where('MaBenhNhan', $targetBnId)
-                ->where('ngay_hen', $ngayHen)
-                ->where('gio_bat_dau', $gioBatDau)
-                ->whereNotIn('trang_thai', ['da_huy', 'hoan_thanh'])
-                ->lockForUpdate()
-                ->exists();
-            if ($patientBusy) {
-                return [
-                    'status' => 422,
-                    'body' => ['success' => false, 'message' => 'Bạn đã có một lịch Video Call khác vào khung giờ này'],
-                ];
-            }
-
-            $roomCode = 'MEDICORE-VC-' . strtoupper(Str::random(10));
-            $joinUrl = 'https://meet.jit.si/' . $roomCode;
-
-            $id = DB::table('lich_tu_van_video')->insertGetId([
-                'MaBenhNhan' => $targetBnId,
-                'MaBacSi' => $maBacSi,
-                'ngay_hen' => $ngayHen,
-                'gio_bat_dau' => $gioBatDau,
-                'ly_do_kham' => $lyDo,
-                'room_code' => $roomCode,
-                'join_url' => $joinUrl,
-                'trang_thai' => 'san_sang',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return [
-                'status' => 201,
-                'body' => [
-                    'success' => true,
-                    'message' => 'Đã tạo lịch khám Video Call thành công',
-                    'data' => DB::table('lich_tu_van_video')->where('id', $id)->first(),
-                ],
-            ];
-        });
-
-        if ($result['status'] === 201) {
-            $docAccId = DB::table('bacsi')->where('MaBacSi', $maBacSi)->value('MaTaiKhoan');
-            if ($docAccId) {
-                NotificationService::send(
-                    (int) $docAccId,
-                    'thong_bao_chung',
-                    'Lịch khám Video Call mới',
-                    "Ngày {$ngayHen} lúc {$gioBatDau} • Lý do: " . mb_substr($lyDo, 0, 100)
-                );
-            }
-        }
-
-        return response()->json($result['body'], $result['status']);
-    }
-
-    public function videoCallCancel(Request $request, int $id)
-    {
-        $bnIds = $this->linkedPatientIds($request);
-
-        $result = DB::transaction(function () use ($id, $bnIds) {
-            $row = DB::table('lich_tu_van_video')
-                ->where('id', $id)
-                ->lockForUpdate()
-                ->first();
-            if (!$row) {
-                return ['status' => 404, 'body' => ['success' => false, 'message' => 'Không tìm thấy lịch Video Call'], 'row' => null];
-            }
-            if (!in_array((int) $row->MaBenhNhan, $bnIds, true)) {
-                return ['status' => 403, 'body' => ['success' => false, 'message' => 'Bạn không có quyền hủy lịch Video Call này'], 'row' => null];
-            }
-            if (in_array(strtolower((string) $row->trang_thai), ['hoan_thanh', 'da_huy', 'dang_goi', 'dang_kham'], true)) {
-                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Không thể hủy lịch Video Call ở trạng thái hiện tại'], 'row' => null];
-            }
-
-            DB::table('lich_tu_van_video')->where('id', $id)->update([
-                'trang_thai' => 'da_huy',
-                'updated_at' => now(),
-            ]);
-
-            return ['status' => 200, 'body' => ['success' => true, 'message' => 'Đã hủy lịch khám Video Call'], 'row' => $row];
-        });
-
-        if ($result['status'] === 200 && !empty($result['row']?->MaBacSi)) {
-            $docAccId = DB::table('bacsi')->where('MaBacSi', $result['row']->MaBacSi)->value('MaTaiKhoan');
-            if ($docAccId) {
-                NotificationService::send(
-                    (int) $docAccId,
-                    'thong_bao_chung',
-                    'Bệnh nhân đã hủy lịch Video Call',
-                    "Lịch ngày {$result['row']->ngay_hen} lúc {$result['row']->gio_bat_dau} đã được hủy."
-                );
-            }
-        }
-
-        return response()->json($result['body'], $result['status']);
-    }
-
-    // =========================================================================
-    // 9. VIETQR MULTI-CHANNEL PAYMENT: POST /benhnhan/vietqr/tao-ma
+    // 7. VIETQR MULTI-CHANNEL PAYMENT: POST /benhnhan/vietqr/tao-ma
     // =========================================================================
     private function buildVietQrData(int $maHoaDon, float $amount): array
     {

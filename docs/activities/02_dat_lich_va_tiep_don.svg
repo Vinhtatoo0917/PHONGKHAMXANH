@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="705" viewBox="0 0 1060 705">
+  <rect x="0" y="0" width="1060" height="705" fill="#FFFFFF"/>
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+      <path d="M0,1 L9,5 L0,9 Z" fill="#000000"/>
+    </marker>
+  </defs>
+  <text x="530" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#000000">SƠ ĐỒ HOẠT ĐỘNG — ĐẶT LỊCH KHÁM &amp; TIẾP ĐÓN BỆNH NHÂN (UC-02, UC-05, UC-06)</text>
+  <text x="530" y="52" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Hệ thống Quản lý Bệnh viện MedicCore</text>
+  <polyline points="530.0,100.0 530.0,136.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="425.0,165.0 200.0,165.0 200.0,243.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="275.5" y="147.0" width="74.0" height="15" fill="#FFFFFF"/>
+  <text x="312.5" y="159.0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">[Đặt lịch]</text>
+  <polyline points="200.0,287.0 200.0,323.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="200.0,367.0 200.0,425.0 508.0,425.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="530.0,194.0 530.0,273.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="534.0" y="215.5" width="80.4" height="15" fill="#FFFFFF"/>
+  <text x="538.0" y="227.5" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">[Trực tiếp]</text>
+  <polyline points="530.0,317.0 530.0,408.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="635.0,165.0 860.0,165.0 860.0,273.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="713.7" y="147.0" width="67.6" height="15" fill="#FFFFFF"/>
+  <text x="747.5" y="159.0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">[Cấp cứu]</text>
+  <polyline points="860.0,317.0 860.0,425.0 552.0,425.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="530.0,442.0 530.0,483.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="530.0,527.0 530.0,563.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="530.0,607.0 530.0,646.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <circle cx="530" cy="88" r="11" fill="#000000" stroke="#000000" stroke-width="1.5"/>
+  <polygon points="530,136.0 635.0,165 530,194.0 425.0,165" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="530" y="169" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">Hình thức khám?</text>
+  <rect x="75.0" y="243.0" width="250" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="200" y="261" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Bệnh nhân chọn khoa, bác sĩ</text>
+  <text x="200" y="277" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Đặt lịch trên Flutter (slot_kham)</text>
+  <rect x="75.0" y="323.0" width="250" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="200" y="341" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Lễ tân xác nhận Check-in</text>
+  <text x="200" y="357" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">(ThoiDiemCheckIn)</text>
+  <rect x="410.0" y="273.0" width="240" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="530" y="291" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Lễ tân tạo mới hồ sơ benhnhan</text>
+  <text x="530" y="307" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">&amp; lượt khám trực tiếp</text>
+  <rect x="740.0" y="273.0" width="240" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="860" y="291" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Tiếp nhận cấp cứu (Triage)</text>
+  <text x="860" y="307" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Lưu ho_so_cap_cuu &amp; ưu tiên</text>
+  <polygon points="530,408.0 552.0,425 530,442.0 508.0,425" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <rect x="385.0" y="483.0" width="290" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="530" y="509" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12.5" fill="#000000">Kiểm tra &amp; duyệt hồ sơ BHYT (bhyt)</text>
+  <rect x="385.0" y="563.0" width="290" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="530" y="581" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Cấp SoThuTu &amp; đẩy vào hàng đợi</text>
+  <text x="530" y="597" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Gọi loa mời bệnh nhân</text>
+  <circle cx="530" cy="660" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+  <circle cx="530" cy="660" r="8" fill="#000000"/>
+</svg>

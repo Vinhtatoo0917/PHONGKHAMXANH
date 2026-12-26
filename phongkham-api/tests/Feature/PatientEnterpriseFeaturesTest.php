@@ -133,7 +133,7 @@ class PatientEnterpriseFeaturesTest extends TestCase
         $bnId = $this->createPatient($acc['id']);
         $staffAcc = $this->createAccount('admin');
 
-        $fakeFile = UploadedFile::fake()->create('the_bhyt.jpg', 120, 'image/jpeg');
+        $fakeFile = UploadedFile::fake()->image('the_bhyt.jpg', 200, 120);
 
         $uploadRes = $this->withToken($acc['token'])->post('/benhnhan/giay-to-bhyt', [
             'ma_benh_nhan' => $bnId,
@@ -145,7 +145,8 @@ class PatientEnterpriseFeaturesTest extends TestCase
 
         $uploadRes->assertStatus(201)->assertJson(['success' => true]);
         $docId = (int) $uploadRes->json('data.id');
-        $filePath = public_path(ltrim((string) $uploadRes->json('data.duong_dan_file'), '/'));
+        $relMedia = preg_replace('#^/?media/#', '', (string) $uploadRes->json('data.duong_dan_file'));
+        $filePath = storage_path('app/media_vault/' . $relMedia);
         $this->assertFileExists($filePath);
 
         // Bệnh nhân xem danh sách
@@ -286,64 +287,56 @@ class PatientEnterpriseFeaturesTest extends TestCase
     }
 
     /**
-     * 7. Pharmacy Dispensing & Home Delivery.
+     * 7. Slot Concurrency Guard: Two patients trying to lock the same slot -> second gets 409 Conflict.
      */
-    public function test_07_pharmacy_home_delivery_registration(): void
+    public function test_07_slot_concurrency_lock_blocks_second_patient(): void
     {
-        $acc = $this->createAccount();
-        $bnId = $this->createPatient($acc['id']);
-        $llv = DB::table('lichlamviec')->first();
-        $doctor = DB::table('bacsi')->first();
+        $acc1 = $this->createAccount();
+        $bn1 = $this->createPatient($acc1['id']);
+        $acc2 = $this->createAccount();
+        $bn2 = $this->createPatient($acc2['id']);
 
-        $lkId = (int) DB::table('lichkham')->insertGetId([
-            'MaBenhNhan' => $bnId,
-            'MaLichLamViec' => $llv->MaLichLamViec,
-            'TrangThai' => 'completed',
-            'TongTien' => 0,
+        $llv = DB::table('lichlamviec')->whereDate('Ngay', '>=', now()->addDays(2)->toDateString())->first()
+            ?? DB::table('lichlamviec')->orderByDesc('Ngay')->first();
+        $this->assertNotNull($llv);
+        $llvId = (int) $llv->MaLichLamViec;
+        if ((string) $llv->Ngay < now()->addDays(1)->toDateString()) {
+            $llvId = (int) DB::table('lichlamviec')->insertGetId([
+                'MaBacSi' => $llv->MaBacSi,
+                'MaCa' => $llv->MaCa,
+                'MaPhong' => $llv->MaPhong,
+                'Ngay' => now()->addDays(10)->toDateString(),
+            ]);
+        }
+
+        $slotId = (int) DB::table('slot_kham')->insertGetId([
+            'MaLichLamViec' => $llvId,
+            'gio_bat_dau' => '09:00:00',
+            'gio_ket_thuc' => '09:15:00',
+            'trang_thai' => 'trong',
+            'kenh' => 'online',
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
-        $dtId = (int) DB::table('donthuoc')->insertGetId([
-            'MaLichKham' => $lkId,
-            'MaBacSi' => $doctor->MaBacSi,
-            'NgayKe' => now(),
-            'trang_thai' => 'moi',
-        ]);
 
-        $this->withToken($acc['token'])->postJson('/benhnhan/don-thuoc-giao-nhan', [
-            'ma_don_thuoc' => $dtId,
-            'hinh_thuc' => 'giao_tan_nha',
-            'dia_chi_giao' => '123 Lê Lợi, Quận 1, TP HCM',
-            'sdt_nhan' => '0987654321',
-        ])->assertStatus(201)
-            ->assertJsonPath('data.hinh_thuc', 'giao_tan_nha')
-            ->assertJsonPath('data.trang_thai', 'cho_soan');
+        // Patient 1 locks slot -> 200 OK
+        $this->withToken($acc1['token'])->postJson("/lich-kham/slots/{$slotId}/lock", [
+            'ma_benh_nhan' => $bn1,
+        ])->assertStatus(200)->assertJson(['success' => true]);
 
-        $this->withToken($acc['token'])->getJson('/benhnhan/don-thuoc-giao-nhan')
-            ->assertStatus(200)
-            ->assertJsonFragment(['MaDonThuoc' => $dtId]);
+        // Patient 2 tries to lock same slot -> 409 Conflict
+        $this->withToken($acc2['token'])->postJson("/lich-kham/slots/{$slotId}/lock", [
+            'ma_benh_nhan' => $bn2,
+        ])->assertStatus(409)->assertJson(['success' => false]);
     }
 
     /**
-     * 8. Video Call Telemedicine & 9. VietQR Generation.
+     * 8. VietQR Generation & AI Triage Emergency Red-Flag Guard.
      */
-    public function test_08_video_call_booking_and_vietqr_generation(): void
+    public function test_08_vietqr_generation_and_ai_triage_emergency_guard(): void
     {
         $acc = $this->createAccount();
         $bnId = $this->createPatient($acc['id']);
-        $doctor = DB::table('bacsi')->first();
-
-        // Video Call
-        $vcRes = $this->withToken($acc['token'])->postJson('/benhnhan/video-call', [
-            'ma_bac_si' => $doctor->MaBacSi,
-            'ngay_hen' => now()->addDays(2)->toDateString(),
-            'gio_bat_dau' => '10:00',
-            'ly_do_kham' => 'Tư vấn kết quả xét nghiệm máu',
-        ])->assertStatus(201)->assertJson(['success' => true]);
-
-        $vcId = (int) $vcRes->json('data.id');
-        $this->assertStringStartsWith('https://meet.jit.si/MEDICORE-VC-', (string) $vcRes->json('data.join_url'));
-
-        $this->withToken($acc['token'])->postJson("/benhnhan/video-call/{$vcId}/huy")->assertStatus(200);
-        $this->assertEquals('da_huy', DB::table('lich_tu_van_video')->where('id', $vcId)->value('trang_thai'));
 
         // VietQR
         $maHd = (int) DB::table('hoadon')->insertGetId([
@@ -361,5 +354,12 @@ class PatientEnterpriseFeaturesTest extends TestCase
 
         $this->assertEquals("MEDICORE HD{$maHd}", $qrRes->json('data.transfer_content'));
         $this->assertEquals(350000, (int) $qrRes->json('data.amount'));
+
+        // AI Triage Emergency Red-Flag Guard ("đau ngực lan tay trái" -> is_emergency = true)
+        $aiRes = $this->withToken($acc['token'])->postJson('/benhnhan/ai-tu-van', [
+            'message' => 'Tôi bị đau ngực lan tay trái và vã mồ hôi',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $this->assertTrue((bool) $aiRes->json('data.is_emergency'));
     }
 }

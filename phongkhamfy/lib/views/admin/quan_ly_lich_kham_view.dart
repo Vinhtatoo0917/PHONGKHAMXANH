@@ -61,93 +61,86 @@ class _QuanLyLichKhamViewState extends State<QuanLyLichKhamView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: iosAppBar(
-        title: 'Quản lý lịch khám',
-        actions: [
-          IconButton(
-            tooltip: 'Làm mới',
-            onPressed: _loadAppointments,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: _loadAppointments,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _buildHeader()),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  _buildFilters(),
-                  const SizedBox(height: 16),
-                  Obx(_buildStatistics),
-                  const SizedBox(height: 16),
-                  _buildSectionTitle(),
-                  const SizedBox(height: 12),
-                  _buildAppointmentsList(),
-                  const SizedBox(height: 12),
-                  Obx(_buildPagination),
-                ]),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(24),
-          bottomRight: Radius.circular(24),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Row(
+      backgroundColor: const Color(0xFFF3F6FA),
+      body: Column(
         children: [
           Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF072E54), Color(0xFF0A4D7C), Color(0xFF0E7C94)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
             ),
-            child: Icon(Icons.event_available, color: AppColors.primary, size: 30),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 12, 16),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                    ),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Quản lý lịch khám',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            'Duyệt & theo dõi lịch hẹn bệnh nhân',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Làm mới',
+                      onPressed: _loadAppointments,
+                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Duyệt lịch khám trong ngày',
-                  style: TextStyle(
-                    color: AppColors.label,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w900,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: RefreshIndicator(
+                  color: AppColors.primary,
+                  onRefresh: _loadAppointments,
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            _buildFilters(),
+                            const SizedBox(height: 16),
+                            Obx(_buildStatistics),
+                            const SizedBox(height: 16),
+                            _buildSectionTitle(),
+                            const SizedBox(height: 12),
+                            _buildAppointmentsList(),
+                            const SizedBox(height: 12),
+                            Obx(_buildPagination),
+                          ]),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Xem chi tiết bệnh nhân, xác nhận hoặc không phê duyệt lịch khám.',
-                  style: TextStyle(color: AppColors.subLabel, fontSize: 13, height: 1.35),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -952,55 +945,110 @@ class _QuanLyLichKhamViewState extends State<QuanLyLichKhamView> {
   Future<void> _showRejectDialog(Map<String, dynamic> appointment) async {
     var selectedReason = _rejectReasons.first;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-              title: const Text('Không phê duyệt lịch khám'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Chọn lý do để lưu vào mô tả chi tiết lịch khám.'),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedReason,
-                    isExpanded: true,
-                    decoration: _inputDecoration('Lý do', Icons.notes_outlined),
-                    items: _rejectReasons
-                        .map(
-                          (reason) => DropdownMenuItem(
-                            value: reason,
-                            child: Text(reason),
+            return SafeArea(
+              top: false,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                heightFactor: 1.0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Container(
+                    width: double.infinity,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                    ),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      14,
+                      20,
+                      MediaQuery.of(context).viewInsets.bottom + 20,
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFCBD5E1),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
                           ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setDialogState(() => selectedReason = value);
-                      }
-                    },
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Không phê duyệt lịch khám',
+                            style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Chọn lý do để lưu vào mô tả chi tiết lịch khám.',
+                            style: TextStyle(fontSize: 13, color: Color(0xFF627D98)),
+                          ),
+                          const SizedBox(height: 14),
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedReason,
+                            isExpanded: true,
+                            decoration: _inputDecoration('Lý do', Icons.notes_outlined),
+                            items: _rejectReasons
+                                .map(
+                                  (reason) => DropdownMenuItem(
+                                    value: reason,
+                                    child: Text(reason, overflow: TextOverflow.ellipsis),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setDialogState(() => selectedReason = value);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => Navigator.pop(context, false),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 13),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                  child: const Text('Hủy'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 2,
+                                child: FilledButton(
+                                  onPressed: () => Navigator.pop(context, true),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.danger,
+                                    padding: const EdgeInsets.symmetric(vertical: 13),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                  child: const Text('Không duyệt'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ],
+                ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Hủy'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.danger,
-                  ),
-                  child: const Text('Không duyệt'),
-                ),
-              ],
             );
           },
         );

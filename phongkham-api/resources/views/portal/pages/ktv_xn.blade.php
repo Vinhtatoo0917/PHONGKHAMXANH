@@ -17,6 +17,7 @@
       <button type="button" onclick="openXnWalkinModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs">➕ Nhận BN XN riêng</button>
       <button type="button" onclick="navRoleSection('sec-xn-pending')" class="px-3.5 py-2 rounded-xl bg-white text-[#B45309] text-xs font-extrabold hover:bg-amber-50 shadow-xs">Hàng đợi chờ (<span id="xn_btn_pending">0</span>)</button>
       <button type="button" onclick="navRoleSection('sec-xn-input')" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">Nhập kết quả XN</button>
+      <button type="button" onclick="navRoleSection('sec-xn-schedule'); loadMyXnSchedule();" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">📅 Lịch làm việc (<span id="xn_btn_sched">0</span>)</button>
       <button type="button" onclick="loadPendingXn()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">Làm mới</button>
     </div>
   </div>
@@ -214,7 +215,7 @@
 
     <div class="border border-slate-200 rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs min-w-[980px]">
+        <table class="w-full border-collapse text-xs">
           <thead>
             <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
               <th class="p-2.5 text-left w-[142px]">Ca khám · Phiếu · Nguồn</th>
@@ -266,7 +267,7 @@
 
       <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200 text-[11px] text-sky-950 space-y-1">
         <div class="font-bold">💡 Quy tắc đồng bộ khi bấm Lưu &amp; Ký:</div>
-        <div>• Tự lưu mã tài khoản KTV thực hiện (<code>xac_nhan_boi</code>) &amp; ghi AuditLog.</div>
+        <div>• Tự lưu mã tài khoản KTV thực hiện &amp; ghi nhật ký hệ thống.</div>
         <div>• Gửi thông báo realtime cho <strong>Bác sĩ chỉ định</strong> (cảnh báo đỏ nếu Critical Value) và <strong>Bệnh nhân</strong>.</div>
       </div>
     </div>
@@ -448,7 +449,7 @@
 
     <div class="border border-slate-200 rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs min-w-[960px]">
+        <table class="w-full border-collapse text-xs">
           <thead>
             <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
               <th class="p-2.5 text-left w-[142px]">Ca khám · Phiếu · Trả lúc</th>
@@ -466,6 +467,24 @@
         </table>
       </div>
     </div>
+  </div>
+</section>
+
+<!-- ==================== 4. LỊCH LÀM VIỆC CỦA TÔI (ADMIN PHÂN CÔNG) ==================== -->
+<section id="sec-xn-schedule" class="role-panel hidden space-y-4 text-xs">
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div>
+        <h3 class="font-extrabold text-sm text-[#0F4C81]">Lịch làm việc &amp; Ca trực của tôi (KTV Xét nghiệm)</h3>
+        <p class="text-[11px] text-slate-500">Ca làm việc do Quản trị viên (Admin) phân công. Vui lòng bấm xác nhận nhận ca trước khi vào ca.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="xn_sched_date" type="date" onchange="loadMyXnSchedule()" class="px-3 py-1.5 rounded-xl border border-slate-300">
+        <button type="button" onclick="document.getElementById('xn_sched_date').value=''; loadMyXnSchedule();" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tất cả</button>
+      </div>
+    </div>
+    <div id="xnSchedStats" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+    <div id="xnSchedList" class="space-y-2">Đang tải lịch làm việc...</div>
   </div>
 </section>
 
@@ -1529,7 +1548,22 @@ function printLabResultA4(maChiTiet) {
   w.document.close();
 }
 
+function loadMyXnSchedule() {
+  if (typeof window.loadMyShiftSchedule === 'function') {
+    window.loadMyShiftSchedule({
+      listElId: 'xnSchedList',
+      statsElId: 'xnSchedStats',
+      dateInputId: 'xn_sched_date',
+      badgeElId: 'xn_btn_sched',
+    });
+  }
+}
+
 loadPendingXn();
-setInterval(() => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) loadPendingXn(); }, 8000);
+loadMyXnSchedule();
+setInterval(() => {
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
+  if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) loadPendingXn();
+}, 15000);
 </script>
 @endsection

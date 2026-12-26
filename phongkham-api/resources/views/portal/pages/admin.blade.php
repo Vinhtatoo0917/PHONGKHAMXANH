@@ -14,6 +14,7 @@
     <p class="text-xs text-white/85 mt-1 max-w-2xl">Quản trị toàn diện hoạt động khám chữa bệnh: sắp xếp ca, mẫu lịch tuần, ngày nghỉ lễ, phân công trực 24/7, quản lý nhân sự và kiểm toán hệ thống.</p>
   </div>
   <div class="flex flex-wrap gap-2">
+    <button onclick="printMonthlyExecutiveReport()" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-extrabold shadow-sm">🖨️ Báo cáo Giao ban Tháng (A4)</button>
     <button onclick="switchAdminTab('staff')" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold backdrop-blur">Quản trị nhân viên</button>
     <button onclick="switchAdminTab('hr')" class="px-3.5 py-2 rounded-xl bg-white text-[#0F4C81] hover:bg-slate-100 text-xs font-bold">Chấm công &amp; Lương KPI</button>
   </div>
@@ -29,6 +30,8 @@
   <button onclick="switchAdminTab('clinical')" id="btn-tab-clinical" class="admin-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Bác sĩ, BN &amp; Lịch khám</button>
   <button onclick="switchAdminTab('catalog')" id="btn-tab-catalog" class="admin-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Danh mục &amp; Giường bệnh</button>
   <button onclick="switchAdminTab('policy')" id="btn-tab-policy" class="admin-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Chính sách, Thông báo &amp; Audit</button>
+  <button onclick="switchAdminTab('finance')" id="btn-tab-finance" class="admin-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Tài chính, Hoàn tiền &amp; Đánh giá</button>
+  <button onclick="switchAdminTab('marketing')" id="btn-tab-marketing" class="admin-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Gói khám, Banner &amp; GPS</button>
 </div>
 
 <!-- TAB 1: OVERVIEW -->
@@ -193,17 +196,63 @@
   </div>
 </section>
 
-<!-- TAB 3: DUTY ROSTER 24/7 -->
+<!-- TAB 3: DUTY ROSTER 24/7 & KTV/NHÂN SỰ -->
 <section id="tab-duty" class="admin-tab-panel hidden space-y-6">
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+    <div>
+      <h3 class="font-bold text-base text-slate-800">Phân công Ca làm việc / Ca trực (KTV XN, KTV CĐHA &amp; Nhân sự)</h3>
+      <p class="text-xs text-slate-500">Admin trực tiếp sắp xếp ca làm việc cho KTV Xét nghiệm, KTV CĐHA và khối hỗ trợ; Bác sĩ &amp; Y tá có thể do Trưởng khoa hoặc Admin phân công.</p>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+      <div class="lg:col-span-2">
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nhân sự / KTV</label>
+        <select id="duty_user" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"></select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Khoa (tùy chọn)</label>
+        <select id="duty_khoa" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"></select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ngày làm việc</label>
+        <input id="duty_date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300">
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ca làm việc</label>
+        <select id="duty_ca" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white"></select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Loại ca</label>
+        <div class="flex gap-1.5">
+          <select id="duty_type" class="flex-1 px-2.5 py-2 rounded-xl border border-slate-300 bg-white">
+            <option value="thuong">Ngày thường</option>
+            <option value="cuoi_tuan">Cuối tuần</option>
+            <option value="ngay_le">Ngày lễ</option>
+          </select>
+          <button type="button" onclick="assignDuty()" class="px-3.5 py-2 rounded-xl bg-[#0F4C81] hover:bg-[#0c3c66] text-white font-bold shrink-0">Xếp ca</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
       <div>
-        <h3 class="font-bold text-base text-slate-800">Lịch trực 24/7 toàn viện (Bác sĩ &amp; Điều dưỡng/Y tá) <span class="ml-1 px-2 py-0.5 rounded-full bg-sky-100 text-[#0F4C81] text-[11px] font-bold">Chỉ xem</span></h3>
-        <p class="text-xs text-slate-500">Trưởng khoa từng khoa trực tiếp phân công và chia đều ca trực 24/7 cho bác sĩ &amp; y tá thuộc khoa/khu mình.</p>
+        <h3 class="font-bold text-base text-slate-800">Danh sách Lịch làm việc &amp; Ca trực toàn viện</h3>
+        <p class="text-xs text-slate-500">Theo dõi lịch đã phân công và trạng thái nhân sự xác nhận nhận ca.</p>
       </div>
-      <div class="flex items-center gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <select id="duty_filter_role" onchange="loadDuties()" class="px-3 py-1.5 rounded-xl border bg-white">
+          <option value="">Tất cả vai trò</option>
+          <option value="ktv_xn">KTV Xét nghiệm</option>
+          <option value="ktv_cdha">KTV CĐHA</option>
+          <option value="bacsi">Bác sĩ</option>
+          <option value="yta">Y tá</option>
+          <option value="duocsi">Dược sĩ</option>
+          <option value="thungan">Thu ngân</option>
+          <option value="checkin">Lễ tân</option>
+        </select>
         <input id="duty_filter_date" type="date" onchange="loadDuties()" class="px-3 py-1.5 rounded-xl border">
-        <button onclick="loadDuties(true)" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Xem tất cả</button>
+        <button type="button" onclick="document.getElementById('duty_filter_role').value=''; document.getElementById('duty_filter_date').value=''; loadDuties(true);" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Xem tất cả</button>
       </div>
     </div>
     <div id="dutyList" class="space-y-2 text-xs">Đang tải...</div>
@@ -220,7 +269,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <button onclick="bulkEditPerm(true)" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">Mở sửa TT tất cả</button>
         <button onclick="bulkEditPerm(false)" class="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold">Khóa sửa TT tất cả</button>
-        <input id="staff_search" oninput="loadStaff()" placeholder="Tìm tên / SĐT / Email..." class="px-3 py-1.5 rounded-xl border text-xs w-44">
+        <input id="staff_search" oninput="window.debounceCall('admin_staff', loadStaff, 280)" placeholder="Tìm tên / SĐT / Email..." class="px-3 py-1.5 rounded-xl border text-xs w-44">
         <select id="staff_filter_status" onchange="loadStaff()" class="px-3 py-1.5 rounded-xl border text-xs">
           <option value="">Tất cả trạng thái</option>
           <option value="active">Đang hoạt động</option>
@@ -230,7 +279,7 @@
         <option value="">Tất cả vai trò</option>
         <option value="bacsi">Bác sĩ</option>
         <option value="yta">Y tá / Điều dưỡng</option>
-        <option value="checkin">Lễ tân (Check-in)</option>
+        <option value="checkin">Lễ tân (Tiếp nhận)</option>
         <option value="thungan">Thu ngân</option>
         <option value="duocsi">Dược sĩ</option>
         <option value="ktv_xn">KTV Xét nghiệm</option>
@@ -273,17 +322,82 @@
     </div>
   </div>
 
-  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-bold text-base text-slate-800">Chấm công theo ngày</h3>
-      <div class="flex items-center gap-2 text-xs">
-        <input type="date" id="hr_att_date" onchange="loadHrData()" class="px-3 py-1.5 rounded-xl border">
-        <button onclick="loadHrData()" class="px-3 py-1.5 rounded-xl bg-slate-100 font-semibold">Tải lại</button>
-        <button onclick="adminApproveAllAtt()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Duyệt tất cả hôm nay</button>
+      <div>
+        <h3 class="font-bold text-base text-slate-800">Duyệt chấm công Trưởng khoa tháng hiện tại (kèm ảnh xác thực khuôn mặt)</h3>
+        <p class="text-[11px] text-slate-500">Mặc định chỉ hiển thị lượt chấm công của <strong>Trưởng khoa</strong> trong tháng hiện tại để Admin duyệt. Gõ tên vào ô tìm kiếm để tra cứu nhanh các bác sĩ / nhân sự khác.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <select id="hr_att_mode" onchange="toggleHrAttMode()" class="px-2.5 py-1.5 rounded-xl border bg-slate-50 font-semibold text-slate-700">
+          <option value="month" selected>Xem theo tháng</option>
+          <option value="day">Xem theo ngày</option>
+        </select>
+        <div id="hr_att_month_wrap" class="flex items-center gap-1.5">
+          <select id="hr_att_month" onchange="syncHrMonthFromAtt()" class="px-2.5 py-1.5 rounded-xl border bg-white font-semibold">
+            <option value="1">Tháng 1</option><option value="2">Tháng 2</option><option value="3">Tháng 3</option>
+            <option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option>
+            <option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option>
+            <option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option>
+          </select>
+          <input type="number" id="hr_att_year" onchange="syncHrMonthFromAtt()" class="w-20 px-2.5 py-1.5 rounded-xl border bg-white" value="2026">
+        </div>
+        <input type="date" id="hr_att_date" onchange="loadHrData()" class="hidden px-3 py-1.5 rounded-xl border bg-white">
+        <button onclick="loadHrData()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+        <button onclick="exportHrAttendanceCsv()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
+        <button onclick="adminApproveAllAtt()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Duyệt tất cả</button>
       </div>
     </div>
+
+    <!-- Thanh Lọc thông minh Chấm công -->
+    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
+      <div class="grid sm:grid-cols-12 gap-2">
+        <div class="sm:col-span-4 relative">
+          <input type="text" id="hr_att_search" oninput="renderHrAttList()" placeholder="Tìm thông minh (không dấu): tên, SĐT, ngày 22/12, người duyệt..." class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white">
+        </div>
+        <div class="sm:col-span-3">
+          <select id="hr_att_role" onchange="renderHrAttList()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-semibold">
+            <option value="truong_khoa" selected>Trưởng khoa (Mặc định)</option>
+            <option value="">Tất cả vai trò</option>
+            <option value="bacsi">Bác sĩ</option>
+            <option value="yta">Y tá / Điều dưỡng</option>
+            <option value="checkin">Lễ tân</option>
+            <option value="thungan">Thu ngân / Kế toán</option>
+            <option value="duocsi">Dược sĩ</option>
+            <option value="ktv_xn">KTV Xét nghiệm</option>
+            <option value="ktv_cdha">KTV CĐHA</option>
+          </select>
+        </div>
+        <div class="sm:col-span-3">
+          <select id="hr_att_approval" onchange="renderHrAttList()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+            <option value="">Tất cả trạng thái duyệt</option>
+            <option value="cho_admin">Chờ Admin duyệt</option>
+            <option value="cho_truong_khoa">Chờ Trưởng khoa duyệt</option>
+            <option value="da_duyet">Đã duyệt</option>
+            <option value="tu_choi">Từ chối</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <select id="hr_att_status" onchange="renderHrAttList()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+            <option value="">Mọi tình trạng</option>
+            <option value="dung_gio">Đúng giờ / HT</option>
+            <option value="di_muon">Đi muộn</option>
+            <option value="ve_som">Về sớm</option>
+            <option value="ngoai_vi_tri">Ngoài vị trí</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div id="hrAttQuickChips" class="flex flex-wrap items-center gap-1.5"></div>
+        <div class="flex items-center gap-2">
+          <span id="hrAttCountBadge" class="text-[11px] font-semibold text-slate-500"></span>
+          <button type="button" id="hrAttResetBtn" onclick="resetHrAttFilters()" class="hidden px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-[11px]">Xóa bộ lọc</button>
+        </div>
+      </div>
+    </div>
+
     <div id="hrAttSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
-    <div id="hrAttList" class="space-y-2 text-xs max-h-72 overflow-y-auto"></div>
+    <div id="hrAttList" class="space-y-2.5 text-xs max-h-[520px] overflow-y-auto pr-1"></div>
   </div>
 
   <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -299,11 +413,48 @@
           <option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option>
           <option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option>
         </select>
-        <input id="hr_year" type="number" class="w-20 px-2.5 py-1.5 rounded-xl border" value="2026">
+        <input id="hr_year" type="number" onchange="loadPayroll()" class="w-20 px-2.5 py-1.5 rounded-xl border" value="2026">
+        <button onclick="exportPayrollCsv()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
         <button onclick="calculatePayroll()" class="px-4 py-2 rounded-xl bg-[#0F4C81] text-white font-bold">Tính lương tháng tự động</button>
       </div>
     </div>
+    <!-- Lọc thông minh Bảng lương KPI -->
+    <div class="grid sm:grid-cols-12 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+      <div class="sm:col-span-4">
+        <input type="text" id="hr_pay_search" oninput="renderPayrollTable()" placeholder="Tìm nhân viên (không dấu)..." class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white">
+      </div>
+      <div class="sm:col-span-3">
+        <select id="hr_pay_role" onchange="renderPayrollTable()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+          <option value="">Tất cả vai trò</option>
+          <option value="bacsi">Bác sĩ</option>
+          <option value="yta">Y tá / Điều dưỡng</option>
+          <option value="checkin">Lễ tân</option>
+          <option value="thungan">Thu ngân / Kế toán</option>
+          <option value="duocsi">Dược sĩ</option>
+          <option value="ktv_xn">KTV Xét nghiệm</option>
+          <option value="ktv_cdha">KTV CĐHA</option>
+        </select>
+      </div>
+      <div class="sm:col-span-3">
+        <select id="hr_pay_status" onchange="renderPayrollTable()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+          <option value="">Mọi trạng thái phiếu</option>
+          <option value="nhap">Nháp (Chưa gửi)</option>
+          <option value="cho_ketoan_duyet">Chờ Kế toán duyệt</option>
+          <option value="da_duyet">Kế toán đã duyệt</option>
+          <option value="da_chi_tra">Đã chi trả</option>
+        </select>
+      </div>
+      <div class="sm:col-span-2">
+        <select id="hr_pay_sort" onchange="renderPayrollTable()" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+          <option value="total_desc">Thu nhập ↓</option>
+          <option value="kpi_desc">KPI ↓</option>
+          <option value="days_desc">Ngày công ↓</option>
+          <option value="name_asc">Tên A → Z</option>
+        </select>
+      </div>
+    </div>
     <div id="hrPayrollSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+    <div id="hrPayrollCount" class="text-[11px] font-semibold text-slate-500"></div>
     <div id="hrPayrollTable" class="overflow-x-auto text-xs"></div>
   </div>
 
@@ -329,7 +480,7 @@
     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
       <div class="flex items-center justify-between gap-2 mb-3">
         <h3 class="font-bold text-base text-slate-800">Quản lý Bệnh nhân</h3>
-        <input id="bn_search" oninput="loadPatients()" placeholder="Tìm tên / SĐT..." class="px-3 py-1.5 rounded-xl border text-xs w-44">
+        <input id="bn_search" oninput="window.debounceCall('admin_patients', loadPatients, 280)" placeholder="Tìm tên / SĐT..." class="px-3 py-1.5 rounded-xl border text-xs w-44">
       </div>
       <div id="patientAdminList" class="space-y-2 text-xs max-h-96 overflow-y-auto">Đang tải...</div>
     </div>
@@ -398,7 +549,10 @@
       <div id="clinicCatalogList" class="space-y-1.5 text-xs max-h-64 overflow-y-auto"></div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-      <h3 class="font-bold text-base text-slate-800 mb-3">Dịch vụ y tế</h3>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="font-bold text-base text-slate-800">Bảng giá Dịch vụ y tế &amp; CLS</h3>
+        <input id="dv_search" oninput="renderServiceCatalog()" placeholder="Tìm dịch vụ..." class="px-2.5 py-1 rounded-xl border text-xs w-36">
+      </div>
       <div class="flex gap-2 text-xs mb-3">
         <input id="dv_ten" placeholder="Tên dịch vụ" class="flex-1 px-3 py-2 rounded-xl border">
         <input id="dv_gia" type="number" placeholder="Giá" value="150000" class="w-24 px-2 py-2 rounded-xl border">
@@ -419,16 +573,58 @@
       <div id="benhCatalogList" class="space-y-1.5 text-xs max-h-64 overflow-y-auto"></div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-      <h3 class="font-bold text-base text-slate-800 mb-3">Danh mục Thuốc</h3>
-      <div class="grid grid-cols-4 gap-2 text-xs mb-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="font-bold text-base text-slate-800">Bảng giá &amp; Danh mục Thuốc</h3>
+        <input id="th_search" oninput="renderThuocCatalog()" placeholder="Tìm thuốc..." class="px-2.5 py-1 rounded-xl border text-xs w-36">
+      </div>
+      <div class="grid grid-cols-5 gap-2 text-xs mb-3">
         <input id="th_ten" placeholder="Tên thuốc" class="col-span-2 px-3 py-2 rounded-xl border">
-        <input id="th_dvt" placeholder="ĐVT (Viên)" value="Viên" class="px-2 py-2 rounded-xl border">
+        <input id="th_dvt" placeholder="ĐVT" value="Viên" class="px-2 py-2 rounded-xl border">
+        <input id="th_gia" type="number" placeholder="Giá bán" value="10000" class="px-2 py-2 rounded-xl border">
         <button onclick="createThuoc()" class="px-3 py-2 rounded-xl bg-[#0F4C81] text-white font-semibold">Thêm</button>
       </div>
       <div id="thuocCatalogList" class="space-y-1.5 text-xs max-h-64 overflow-y-auto"></div>
     </div>
   </div>
+
+  <!-- Modal Sửa Giá Dịch vụ / Thuốc -->
+  <div id="editCatalogModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h4 id="editCatTitle" class="font-bold text-sm text-[#0F4C81]">Cập nhật bảng giá</h4>
+        <button type="button" onclick="document.getElementById('editCatalogModal').classList.add('hidden')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">✕</button>
+      </div>
+      <input type="hidden" id="ec_type"><input type="hidden" id="ec_id">
+      <div class="space-y-2.5">
+        <div><label class="block font-semibold text-slate-600 mb-1">Tên hạng mục</label><input id="ec_name" class="w-full px-3 py-2 rounded-xl border"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block font-semibold text-slate-600 mb-1">Đơn giá (VNĐ)</label><input id="ec_price" type="number" min="0" class="w-full px-3 py-2 rounded-xl border font-bold text-[#0F4C81]"></div>
+          <div id="ec_dvt_wrap"><label class="block font-semibold text-slate-600 mb-1">Đơn vị tính</label><input id="ec_dvt" class="w-full px-3 py-2 rounded-xl border"></div>
+        </div>
+        <div id="ec_warn_wrap"><label class="block font-semibold text-slate-600 mb-1">Ngưỡng cảnh báo tồn kho thấp</label><input id="ec_warn" type="number" min="0" class="w-full px-3 py-2 rounded-xl border"></div>
+        <label class="flex items-center gap-2 p-2.5 rounded-xl bg-sky-50 border border-sky-200 cursor-pointer"><input id="ec_bhyt" type="checkbox" class="rounded"> <span class="font-semibold text-[#0F4C81]">Được quỹ BHYT hỗ trợ chi trả</span></label>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button type="button" onclick="document.getElementById('editCatalogModal').classList.add('hidden')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Hủy</button>
+        <button type="button" onclick="saveEditCatalogModal()" class="px-4 py-2 rounded-xl bg-[#0F4C81] hover:bg-blue-900 text-white font-bold">Lưu cập nhật</button>
+      </div>
+    </div>
+  </div>
 </section>
+
+<!-- Modal Xem trước Báo cáo Giao ban Tháng (A4) -->
+<div id="monthlyReportModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="flex items-center justify-between px-5 py-3.5 bg-[#0F4C81] text-white">
+      <div class="font-bold text-sm">🖨️ Xem trước Báo cáo Giao ban Vận hành Tháng (A4)</div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="triggerPrintMonthlyReport()" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-extrabold">🖨️ In / Lưu PDF</button>
+        <button type="button" onclick="document.getElementById('monthlyReportModal').classList.add('hidden')" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold">Đóng ✕</button>
+      </div>
+    </div>
+    <div id="monthlyReportBody" class="p-6 overflow-y-auto text-xs space-y-4">Đang tổng hợp dữ liệu...</div>
+  </div>
+</div>
 
 <!-- TAB 5: POLICY, BROADCAST & AUDIT -->
 <section id="tab-policy" class="admin-tab-panel hidden space-y-6">
@@ -454,7 +650,7 @@
           <input id="pol_hrs" type="number" placeholder="24" class="w-full px-3 py-2 rounded-xl border">
         </div>
       </div>
-      <button onclick="savePolicy()" class="w-full py-2.5 rounded-xl bg-[#0F4C81] text-white font-semibold hover:opacity-95">Lưu chính sách toàn viện</button>
+      <button id="btn_save_policy" onclick="savePolicy()" class="w-full py-2.5 rounded-xl bg-[#0F4C81] text-white font-semibold hover:opacity-95">Lưu chính sách toàn viện</button>
     </div>
 
     <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-sm shadow-sm">
@@ -471,11 +667,282 @@
     </div>
   </div>
 
-  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-    <h3 class="font-bold text-base text-slate-800 mb-3">3. Nhật ký kiểm toán (Audit Log — 30 thao tác gần nhất)</h3>
-    <div id="auditList" class="space-y-2 text-sm">Đang tải...</div>
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">3. Nhật ký kiểm toán (Audit Log — Có bộ lọc thông minh)</h3>
+        <p class="text-xs text-slate-500">Tra cứu theo người thao tác, bảng dữ liệu, hành động, IP hoặc khoảng thời gian.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <input id="audit_q" onkeydown="if(event.key==='Enter') loadAuditLogs()" placeholder="Tìm email, SĐT, hành động, IP..." class="px-3 py-1.5 rounded-xl border w-48">
+        <input type="date" id="audit_from" onchange="loadAuditLogs()" class="px-2.5 py-1.5 rounded-xl border bg-white" title="Từ ngày">
+        <input type="date" id="audit_to" onchange="loadAuditLogs()" class="px-2.5 py-1.5 rounded-xl border bg-white" title="Đến ngày">
+        <button onclick="loadAuditLogs()" class="px-3 py-1.5 rounded-xl bg-[#0F4C81] text-white font-semibold">Lọc</button>
+      </div>
+    </div>
+    <div id="auditList" class="space-y-2 text-sm max-h-96 overflow-y-auto">Đang tải...</div>
   </div>
 </section>
+
+<!-- TAB 9: FINANCE, REFUNDS & PATIENT REVIEWS -->
+<section id="tab-finance" class="admin-tab-panel hidden space-y-6">
+  <!-- 1. Duyệt yêu cầu hoàn tiền -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">1. Duyệt yêu cầu Hoàn tiền Bệnh nhân</h3>
+        <p class="text-xs text-slate-500">Xử lý các yêu cầu hoàn tiền tạm ứng / hủy lịch gửi từ App Bệnh nhân và tự động gửi thông báo.</p>
+      </div>
+      <button onclick="loadAdminRefunds()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Tải lại</button>
+    </div>
+    <div id="admRefundSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+    <div id="admRefundList" class="space-y-2 text-xs max-h-80 overflow-y-auto">Đang tải...</div>
+  </div>
+
+  <!-- 2. Danh sách Hóa đơn toàn viện -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">2. Danh sách Hóa đơn toàn viện</h3>
+        <p class="text-xs text-slate-500">Theo dõi chi tiết doanh thu, giảm trừ BHYT và công nợ chưa thanh toán.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <input id="fin_inv_q" oninput="renderAdminInvoices()" placeholder="Tìm tên BN, SĐT, #HĐ..." class="px-3 py-1.5 rounded-xl border w-44">
+        <select id="fin_inv_status" onchange="loadAdminInvoices()" class="px-2.5 py-1.5 rounded-xl border bg-white">
+          <option value="">Tất cả trạng thái</option>
+          <option value="paid">Đã thanh toán</option>
+          <option value="pending">Chờ thanh toán</option>
+          <option value="cancelled">Đã hủy</option>
+        </select>
+        <input type="date" id="fin_inv_from" onchange="loadAdminInvoices()" class="px-2.5 py-1.5 rounded-xl border bg-white" title="Từ ngày">
+        <input type="date" id="fin_inv_to" onchange="loadAdminInvoices()" class="px-2.5 py-1.5 rounded-xl border bg-white" title="Đến ngày">
+        <button onclick="loadAdminInvoices(); loadAdminRevenueBreakdown();" class="px-3 py-1.5 rounded-xl bg-[#0F4C81] text-white font-semibold">Lọc</button>
+        <button onclick="exportInvoicesCsv()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
+      </div>
+    </div>
+    <div id="admInvoiceSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+    <div id="admInvoiceTable" class="overflow-x-auto text-xs max-h-96 overflow-y-auto">Đang tải...</div>
+  </div>
+
+  <!-- 2b. Báo cáo Doanh thu chi tiết theo PTTT, Khoa & Bác sĩ -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">2b. Báo cáo Doanh thu chi tiết theo Phương thức, Khoa &amp; Bác sĩ</h3>
+        <p class="text-[11px] text-slate-500">Tự động tổng hợp theo khoảng ngày đang lọc ở mục Hóa đơn phía trên.</p>
+      </div>
+      <button onclick="loadAdminRevenueBreakdown()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Làm mới</button>
+    </div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="font-bold text-[#0F4C81]">Theo Phương thức thanh toán</div>
+        <div id="revByMethodBox" class="space-y-1.5">Đang tải...</div>
+      </div>
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="font-bold text-teal-800">Theo Khoa chuyên môn</div>
+        <div id="revByDeptBox" class="space-y-1.5 max-h-56 overflow-y-auto">Đang tải...</div>
+      </div>
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="font-bold text-indigo-800">Top Bác sĩ tạo doanh thu</div>
+        <div id="revByDoctorBox" class="space-y-1.5 max-h-56 overflow-y-auto">Đang tải...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Chất lượng & Đánh giá Bệnh nhân -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">3. Quản trị Chất lượng &amp; Đánh giá Bệnh nhân</h3>
+        <p class="text-xs text-slate-500">Tổng hợp điểm hài lòng theo bác sĩ và lọc nhanh đánh giá thấp (1–2 sao) để Ban Giám đốc xử lý.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <input id="rev_search" oninput="renderAdminReviews()" placeholder="Tìm bác sĩ, bệnh nhân, nhận xét..." class="px-3 py-1.5 rounded-xl border w-52">
+        <select id="rev_star_filter" onchange="renderAdminReviews()" class="px-2.5 py-1.5 rounded-xl border bg-white font-semibold">
+          <option value="">Tất cả số sao</option>
+          <option value="low">⚠ Đánh giá thấp (1–2★)</option>
+          <option value="3">3 sao</option>
+          <option value="high">Tích cực (4–5★)</option>
+        </select>
+        <button onclick="loadAdminReviews()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+      </div>
+    </div>
+    <div id="admReviewSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+    <div id="admReviewList" class="space-y-2 text-xs max-h-96 overflow-y-auto">Đang tải...</div>
+  </div>
+
+  <!-- 4. Duyệt giấy tờ BHYT / Chuyển tuyến -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">4. Duyệt Giấy tờ BHYT &amp; Giấy chuyển tuyến</h3>
+        <p class="text-[11px] text-slate-500">Kiểm tra ảnh thẻ BHYT / giấy chuyển tuyến bệnh nhân tải lên từ App và phê duyệt áp dụng hưởng BHYT.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="bhyt_doc_status" onchange="loadAdminBhytDocs()" class="px-2.5 py-1.5 rounded-xl border bg-white">
+          <option value="">Tất cả trạng thái</option>
+          <option value="cho_duyet">Chờ duyệt</option>
+          <option value="da_duyet">Đã duyệt</option>
+          <option value="tu_choi">Từ chối</option>
+        </select>
+        <button onclick="loadAdminBhytDocs()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+      </div>
+    </div>
+    <div id="admBhytDocsList" class="space-y-2 max-h-80 overflow-y-auto">Đang tải...</div>
+  </div>
+</section>
+
+<!-- TAB 10: PACKAGES, BANNERS & HOSPITAL GPS/FACE CONFIG -->
+<section id="tab-marketing" class="admin-tab-panel hidden space-y-6">
+  <!-- 1. Cấu hình Bệnh viện, GPS chấm công & Đặt lại khuôn mặt -->
+  <div class="grid lg:grid-cols-2 gap-6">
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base text-slate-800">1. Cấu hình Bệnh viện &amp; GPS Chấm công</h3>
+          <p class="text-[11px] text-slate-500">Áp dụng tức thì cho App điện thoại (vị trí, bán kính, bật/tắt check vị trí).</p>
+        </div>
+        <button onclick="loadHospitalConfig()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-2.5">
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">Tên Bệnh viện</label>
+          <input id="cfg_h_name" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">Địa chỉ cơ sở</label>
+          <input id="cfg_h_addr" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Hotline hỗ trợ</label>
+          <input id="cfg_h_hotline" placeholder="1900 6868" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Bán kính chấm công (mét)</label>
+          <input id="cfg_h_radius" type="number" min="50" max="20000" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Vĩ độ (Latitude)</label>
+          <input id="cfg_h_lat" type="number" step="0.000001" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Kinh độ (Longitude)</label>
+          <input id="cfg_h_lng" type="number" step="0.000001" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Giờ vào ca chuẩn</label>
+          <input id="cfg_h_start" type="time" value="08:00" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Giờ ra ca chuẩn</label>
+          <input id="cfg_h_end" type="time" value="17:00" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-slate-600 mb-1">Ngưỡng cho phép trễ (phút)</label>
+          <input id="cfg_h_grace" type="number" min="0" max="120" value="15" class="w-full px-3 py-2 rounded-xl border">
+        </div>
+      </div>
+      <label class="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+        <input id="cfg_h_enforce_gps" type="checkbox" class="w-4 h-4">
+        <span class="font-semibold text-amber-900">Bắt buộc kiểm tra vị trí GPS trong bán kính khi nhân viên chấm công</span>
+      </label>
+      <button onclick="saveHospitalConfig()" class="w-full py-2.5 rounded-xl bg-[#0F4C81] hover:bg-blue-900 text-white font-bold">Lưu cấu hình Bệnh viện &amp; GPS</button>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 text-xs">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-base text-slate-800">2. Khuôn mặt chuẩn nhân viên (Reset 1 chạm)</h3>
+          <p class="text-[11px] text-slate-500">Đặt lại khuôn mặt chuẩn khi nhân viên cần đăng ký lại mặt mới trên App.</p>
+        </div>
+        <input id="cfg_face_q" oninput="renderEnrolledFaces()" placeholder="Tìm nhân viên..." class="px-2.5 py-1.5 rounded-xl border w-36">
+      </div>
+      <div id="admEnrolledFacesList" class="space-y-2 max-h-80 overflow-y-auto">Đang tải...</div>
+    </div>
+  </div>
+
+  <!-- 3. Quản lý Gói khám sức khỏe -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">3. Quản lý Gói khám sức khỏe</h3>
+        <p class="text-[11px] text-slate-500">Thêm, bật/tắt gói khám hiển thị trên App Bệnh nhân và theo dõi lượt đăng ký.</p>
+      </div>
+      <button onclick="loadAdminPackages()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+    </div>
+    <div class="grid sm:grid-cols-12 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+      <input id="pkg_ma" placeholder="Mã gói (VD: GOI_TONGQUAT)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="pkg_ten" placeholder="Tên gói khám..." class="sm:col-span-3 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="pkg_gia" type="number" placeholder="Giá gói (VNĐ)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="pkg_gia_goc" type="number" placeholder="Giá gốc (VNĐ)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="pkg_mota" placeholder="Mô tả ngắn..." class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <button onclick="createAdminPackage()" class="sm:col-span-1 px-3 py-1.5 rounded-lg bg-[#0F4C81] text-white font-bold">+ Thêm</button>
+    </div>
+    <div id="admPackagesList" class="grid md:grid-cols-2 gap-3">Đang tải...</div>
+    <div>
+      <div class="font-bold text-slate-700 mb-2">Lượt bệnh nhân đăng ký gói gần đây</div>
+      <div id="admPackageBookingsList" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- 4. Quản lý Banner App Bệnh nhân -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">4. Quản lý Banner Trang chủ App Bệnh nhân</h3>
+        <p class="text-[11px] text-slate-500">Thêm hoặc gỡ banner khuyến mãi / thông báo nổi bật trên App Bệnh nhân.</p>
+      </div>
+      <button onclick="loadAdminBanners()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
+    </div>
+    <div class="grid sm:grid-cols-12 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+      <input id="bn_tag" placeholder="Nhãn (VD: ƯU ĐÃI)" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="bn_title" placeholder="Tiêu đề banner..." class="sm:col-span-3 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="bn_desc" placeholder="Mô tả ngắn..." class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border bg-white">
+      <input id="bn_file" type="file" accept="image/*" class="sm:col-span-2 text-[11px] px-1.5 py-1 rounded-lg border bg-white" title="Upload ảnh banner (tùy chọn)">
+      <input id="bn_color" type="color" value="#0F4C81" class="sm:col-span-1 h-8 w-full rounded-lg border bg-white p-0.5" title="Màu nền">
+      <select id="bn_action" class="sm:col-span-1 px-1.5 py-1.5 rounded-lg border bg-white">
+        <option value="dat_lich">Đặt lịch</option>
+        <option value="goi_kham">Gói khám</option>
+        <option value="ai_tu_van">Trợ lý AI</option>
+      </select>
+      <button onclick="createAdminBanner()" class="sm:col-span-1 px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold">+ Thêm</button>
+    </div>
+    <div id="admBannersList" class="grid md:grid-cols-2 gap-3">Đang tải...</div>
+  </div>
+</section>
+
+<!-- Modal Sửa Gói khám sức khỏe -->
+<div id="editPkgModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-5 space-y-3 text-xs">
+    <div class="flex items-center justify-between border-b pb-2.5">
+      <h3 class="font-extrabold text-base text-[#0F4C81]">Sửa thông tin Gói khám</h3>
+      <button type="button" onclick="closeEditPkgModal()" class="px-2 py-1 rounded-lg border text-slate-500 hover:bg-slate-100">✕</button>
+    </div>
+    <input type="hidden" id="edit_pkg_id">
+    <div>
+      <label class="block font-semibold text-slate-600 mb-1">Tên gói khám</label>
+      <input id="edit_pkg_ten" class="w-full px-3 py-2 rounded-xl border">
+    </div>
+    <div class="grid grid-cols-2 gap-2.5">
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Giá gói (VNĐ)</label>
+        <input id="edit_pkg_gia" type="number" min="0" class="w-full px-3 py-2 rounded-xl border">
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Giá gốc (VNĐ)</label>
+        <input id="edit_pkg_gia_goc" type="number" min="0" class="w-full px-3 py-2 rounded-xl border">
+      </div>
+    </div>
+    <div>
+      <label class="block font-semibold text-slate-600 mb-1">Mô tả ngắn</label>
+      <textarea id="edit_pkg_mota" rows="2" class="w-full px-3 py-2 rounded-xl border"></textarea>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" onclick="closeEditPkgModal()" class="px-4 py-2 rounded-xl border font-semibold text-slate-600">Hủy</button>
+      <button type="button" onclick="saveEditPkgModal()" class="px-4 py-2 rounded-xl bg-[#0F4C81] hover:bg-blue-900 text-white font-bold">Lưu thay đổi</button>
+    </div>
+  </div>
+</div>
 
 <!-- Modal Chọn Bác sĩ & Phòng khám -->
 <div id="doctorPickerModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -551,6 +1018,8 @@ function switchAdminTab(name) {
     _loadedTabs[name] = true;
     if (name === 'hr') loadHrData();
     if (name === 'staff') loadStaff();
+    if (name === 'finance') { loadAdminRefunds(); loadAdminInvoices(); loadAdminRevenueBreakdown(); loadAdminReviews(); loadAdminBhytDocs(); }
+    if (name === 'marketing') { loadHospitalConfig(); loadAdminPackages(); loadAdminBanners(); }
   }
 }
 
@@ -606,7 +1075,7 @@ async function init() {
     if (statusChartInstance) statusChartInstance.destroy();
     statusChartInstance = new Chart(document.getElementById('statusChart'), {
       type: 'doughnut',
-      data: { labels: ['Hoàn thành', 'Đã xác nhận', 'Đã check-in', 'Chờ xử lý', 'Đã hủy'], datasets: [{ data: hasAny ? stValues : [1], backgroundColor: hasAny ? ['#0D9488', '#0F4C81', '#0284C7', '#F59E0B', '#EF4444'] : ['#E2E8F0'] }] },
+      data: { labels: ['Hoàn thành', 'Đã xác nhận', 'Đã tiếp nhận', 'Chờ xử lý', 'Đã hủy'], datasets: [{ data: hasAny ? stValues : [1], backgroundColor: hasAny ? ['#0D9488', '#0F4C81', '#0284C7', '#F59E0B', '#EF4444'] : ['#E2E8F0'] }] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } } }
     });
   }
@@ -676,7 +1145,7 @@ async function init() {
   document.getElementById('pol_hrs').value = p.hoan_coc_truoc_gio ?? 24;
 
   const l = logs?.data || [];
-  document.getElementById('auditList').innerHTML = l.length === 0 ? '<p class="text-slate-500">Chưa có log.</p>' : l.map(i => `<div class="p-3 rounded-xl border flex justify-between items-center"><div><span class="px-2 py-0.5 rounded bg-slate-100 text-xs font-semibold mr-2">${i.hanh_dong}</span><strong>${i.bang_du_lieu}</strong> (#${i.ban_ghi_id ?? '-'})</div><div class="text-xs text-slate-500">${i.vai_tro ?? '-'} • ${i.created_at ?? ''}</div></div>`).join('');
+  renderAuditLogsList(l);
 
   await Promise.allSettled([loadWeeklyBoard(), loadAdminDoctorPerformance(), loadStaff(), loadDuties(true), loadClinicalTab(), loadCatalogTab()]);
 }
@@ -719,7 +1188,7 @@ async function loadPatients() {
   document.getElementById('patientAdminList').innerHTML = rows.slice(0, 30).map(p => {
     const active = (p.trangthaihoatdong || 'active') === 'active';
     return `<div class="p-2.5 rounded-xl border flex items-center justify-between gap-2">
-      <div><strong>${p.HoTen || ((p.ho || '') + ' ' + (p.ten || ''))}</strong><div class="text-slate-500">${p.sdt || ''} • ${p.email || ''}</div></div>
+      <div><strong>${escHtml(p.HoTen || ((p.ho || '') + ' ' + (p.ten || '')))}</strong><div class="text-slate-500">${escHtml(p.sdt || '')} • ${escHtml(p.email || '')}</div></div>
       <button onclick="togglePatient(${p.MaBenhNhan}, '${active ? 'inactive' : 'active'}')" class="px-2 py-1 rounded-lg ${active ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'} font-semibold">${active ? 'Khóa' : 'Mở'}</button>
     </div>`;
   }).join('');
@@ -740,7 +1209,7 @@ async function loadAllAppointments() {
     return `
     <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2">
       <div><strong>#${a.MaLichKham}</strong> • ${patientName} → <strong>${doctorName}</strong> (${ngay} ${ca}) <span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${a.TrangThai}</span></div>
-      ${a.TrangThai === 'cancelled' || a.TrangThai === 'completed' ? '' : `<button onclick="cancelApptAdmin(${a.MaLichKham})" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-semibold">Hủy lịch</button>`}
+      ${['cancelled', 'completed', 'examining', 'cho_ket_qua_xn'].includes(a.TrangThai) ? '' : `<button onclick="cancelApptAdmin(${a.MaLichKham})" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-semibold">Hủy lịch</button>`}
     </div>`;
   }).join('');
 }
@@ -765,15 +1234,167 @@ async function loadCatalogTab() {
         <button onclick="addBed(${r.MaPhong})" class="px-2 py-1 rounded-lg bg-[#0F4C81] text-white font-semibold">+ Giường</button>
       </div>
       <div class="flex flex-wrap gap-1.5">
-        ${(r.giuong || []).map(g => `<button onclick="toggleBed(${g.MaGiuong}, '${g.TrangThai}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold ${g.TrangThai === 'trong' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : g.TrangThai === 'dang_su_dung' ? 'bg-sky-50 border-sky-200 text-sky-700' : 'bg-amber-50 border-amber-200 text-amber-700'}">G#${g.MaGiuong}: ${g.TrangThai}</button>`).join('')}
+        ${(r.giuong || []).map(g => {
+          const bedLbl = { trong: 'Trống', co_benh_nhan: 'Có bệnh nhân', dang_su_dung: 'Có bệnh nhân', bao_tri: 'Chờ vệ sinh' }[g.TrangThai] || g.TrangThai;
+          return `<button onclick="toggleBed(${g.MaGiuong}, '${g.TrangThai}')" class="px-2 py-1 rounded-lg border text-[11px] font-semibold ${g.TrangThai === 'trong' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : ['co_benh_nhan', 'dang_su_dung'].includes(g.TrangThai) ? 'bg-sky-50 border-sky-200 text-sky-700' : 'bg-amber-50 border-amber-200 text-amber-700'}">G#${g.MaGiuong}: ${bedLbl}</button>`;
+        }).join('')}
       </div>
     </div>`).join('');
 
   document.getElementById('khoaCatalogList').innerHTML = (khRes?.data || []).map(k => `<div class="p-2 rounded-lg border flex justify-between"><span>${k.TenKhoa}</span><button onclick="delKhoa(${k.MaKhoa})" class="text-red-600 font-semibold">Xóa</button></div>`).join('');
   document.getElementById('clinicCatalogList').innerHTML = _cachedRooms.map(p => `<div class="p-2 rounded-lg border flex justify-between"><span>${p.TenPhong} (${p.Khu || ''})</span><button onclick="delClinic(${p.MaPhong})" class="text-red-600 font-semibold">Xóa</button></div>`).join('');
-  document.getElementById('serviceCatalogList').innerHTML = (dvRes?.data || []).map(d => `<div class="p-2 rounded-lg border flex justify-between"><span>${d.TenDichVu} (${fmtMoney(d.Gia ?? d.GiaTien ?? 0)})</span><button onclick="delService(${d.MaDichVu})" class="text-red-600 font-semibold">Xóa</button></div>`).join('');
+  window._catalogServices = dvRes?.data || [];
+  window._catalogThuoc = thuocRes?.data || [];
+  renderServiceCatalog();
   document.getElementById('benhCatalogList').innerHTML = (benhRes?.data || []).slice(0, 40).map(b => `<div class="p-2 rounded-lg border flex justify-between"><span><strong>${b.mabenhly || b.MaICD10 || b.MaBenh}</strong> • ${b.TenBenh}</span><button onclick="delBenh(${b.MaBenh})" class="text-red-600 font-semibold">Xóa</button></div>`).join('');
-  document.getElementById('thuocCatalogList').innerHTML = (thuocRes?.data || []).slice(0, 40).map(t => `<div class="p-2 rounded-lg border flex justify-between"><span>${t.TenThuoc} (${t.DonViTinh || ''})</span><button onclick="delThuoc(${t.MaThuoc})" class="text-red-600 font-semibold">Xóa</button></div>`).join('');
+  renderThuocCatalog();
+}
+
+function renderServiceCatalog() {
+  const box = document.getElementById('serviceCatalogList');
+  if (!box) return;
+  const q = normVi(document.getElementById('dv_search')?.value || '');
+  const list = (window._catalogServices || []).filter(d => !q || normVi(`${d.TenDichVu} ${d.madichvuyte || ''}`).includes(q));
+  box.innerHTML = list.length === 0
+    ? '<p class="text-slate-400 py-3 text-center">Không có dịch vụ phù hợp.</p>'
+    : list.map(d => `<div class="p-2 rounded-lg border flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-800 truncate">${escHtml(d.TenDichVu)} ${d.duoc_bhyt_chi_tra ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">BHYT</span>' : ''}</div>
+          <div class="text-[11px] font-bold text-[#0F4C81]">${fmtMoney(d.Gia ?? d.GiaTien ?? 0)}</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="openEditCatalog('service', ${d.MaDichVu})" class="px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Sửa giá</button>
+          <button onclick="delService(${d.MaDichVu})" class="text-red-600 font-semibold">Xóa</button>
+        </div>
+      </div>`).join('');
+}
+
+function renderThuocCatalog() {
+  const box = document.getElementById('thuocCatalogList');
+  if (!box) return;
+  const q = normVi(document.getElementById('th_search')?.value || '');
+  const list = (window._catalogThuoc || []).filter(t => !q || normVi(`${t.TenThuoc} ${t.HamLuong || ''}`).includes(q));
+  box.innerHTML = list.length === 0
+    ? '<p class="text-slate-400 py-3 text-center">Không có thuốc phù hợp.</p>'
+    : list.slice(0, 60).map(t => `<div class="p-2 rounded-lg border flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-800 truncate">${escHtml(t.TenThuoc)} <span class="text-slate-400 font-normal">(${escHtml(t.DonViTinh || 'Viên')})</span> ${t.duoc_bhyt_chi_tra ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">BHYT</span>' : ''}</div>
+          <div class="text-[11px] text-slate-600"><strong class="text-[#0F4C81]">${fmtMoney(t.Gia ?? 0)}</strong> • Tồn: <b>${t.SoLuongTon ?? 0}</b> (Cảnh báo &lt;${t.muc_canh_bao ?? 20})</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="openEditCatalog('thuoc', ${t.MaThuoc})" class="px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Sửa giá</button>
+          <button onclick="delThuoc(${t.MaThuoc})" class="text-red-600 font-semibold">Xóa</button>
+        </div>
+      </div>`).join('');
+}
+
+function openEditCatalog(type, id) {
+  const item = type === 'service'
+    ? (window._catalogServices || []).find(x => Number(x.MaDichVu) === Number(id))
+    : (window._catalogThuoc || []).find(x => Number(x.MaThuoc) === Number(id));
+  if (!item) return;
+  document.getElementById('ec_type').value = type;
+  document.getElementById('ec_id').value = id;
+  document.getElementById('editCatTitle').textContent = type === 'service' ? `Cập nhật Bảng giá Dịch vụ #${id}` : `Cập nhật Bảng giá Thuốc #${id}`;
+  document.getElementById('ec_name').value = type === 'service' ? (item.TenDichVu || '') : (item.TenThuoc || '');
+  document.getElementById('ec_price').value = Number(item.Gia ?? item.GiaTien ?? 0);
+  document.getElementById('ec_dvt').value = item.DonViTinh || 'Viên';
+  document.getElementById('ec_warn').value = Number(item.muc_canh_bao ?? 20);
+  document.getElementById('ec_bhyt').checked = !!(item.duoc_bhyt_chi_tra == 1 || item.duoc_bhyt_chi_tra === true);
+  document.getElementById('ec_dvt_wrap').classList.toggle('hidden', type === 'service');
+  document.getElementById('ec_warn_wrap').classList.toggle('hidden', type === 'service');
+  document.getElementById('editCatalogModal').classList.remove('hidden');
+}
+
+async function saveEditCatalogModal() {
+  const type = document.getElementById('ec_type').value;
+  const id = Number(document.getElementById('ec_id').value);
+  const name = (document.getElementById('ec_name').value || '').trim();
+  const price = Number(document.getElementById('ec_price').value || 0);
+  const bhyt = document.getElementById('ec_bhyt').checked;
+  if (!name) return toast('Tên hạng mục không được để trống', false);
+  let r;
+  if (type === 'service') {
+    r = await api(`/admin/dich-vu/${id}`, 'PUT', { TenDichVu: name, Gia: price, duoc_bhyt_chi_tra: bhyt });
+  } else {
+    const dvt = (document.getElementById('ec_dvt').value || '').trim() || 'Viên';
+    const warn = Number(document.getElementById('ec_warn').value || 20);
+    r = await api(`/admin/thuoc/${id}`, 'PUT', { TenThuoc: name, DonViTinh: dvt, Gia: price, muc_canh_bao: warn, duoc_bhyt_chi_tra: bhyt });
+  }
+  toast(r.message || (r.success ? 'Đã cập nhật bảng giá' : 'Lỗi cập nhật'), !!r.success);
+  if (r.success) {
+    document.getElementById('editCatalogModal').classList.add('hidden');
+    loadCatalogTab();
+  }
+}
+
+async function printMonthlyExecutiveReport() {
+  const now = new Date();
+  const m = now.getMonth() + 1;
+  const y = now.getFullYear();
+  const modal = document.getElementById('monthlyReportModal');
+  const body = document.getElementById('monthlyReportBody');
+  if (modal && body) {
+    body.innerHTML = '<div class="py-10 text-center text-slate-500">Đang tổng hợp dữ liệu Báo cáo Giao ban Tháng...</div>';
+    modal.classList.remove('hidden');
+  }
+  const [dashRes, statRes, drugRes, revRes, payRes] = await Promise.all([
+    api('/admin/dashboard-stats'),
+    api('/admin/statistics'),
+    api('/duoc/canh-bao-ton-kho'),
+    api('/admin/tai-chinh/doanh-thu-chi-tiet'),
+    api(`/admin/luong/bang-luong?thang=${m}&nam=${y}`),
+  ]);
+  const dash = dashRes?.data || {};
+  const ov = statRes?.data?.overview || {};
+  const rev = revRes?.data || {};
+  const payData = payRes?.data || {};
+  const payRows = payData.records || payData.rows || (Array.isArray(payData) ? payData : []);
+  const totalPayroll = Number(payData.total_payroll ?? 0);
+  const byDept = rev.by_department || [];
+  const topDocs = rev.by_doctor || [];
+  const lowStock = drugRes?.data?.thuoc_sap_het || [];
+  const html = `
+    <div class="text-center border-b pb-3">
+      <h2 class="text-lg font-extrabold text-[#0F4C81]">BÁO CÁO GIAO BAN VẬN HÀNH BỆNH VIỆN MEDICORE — THÁNG ${m}/${y}</h2>
+      <div class="text-slate-500 mt-0.5">Ngày xuất báo cáo: ${now.toLocaleString('vi-VN')}</div>
+    </div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="p-3 rounded-xl bg-slate-50 border"><div class="text-slate-500">Tổng bệnh nhân</div><div class="text-lg font-extrabold text-[#0F4C81]">${dash.total_patients ?? 0}</div></div>
+      <div class="p-3 rounded-xl bg-slate-50 border"><div class="text-slate-500">Lượt khám tháng ${m}</div><div class="text-lg font-extrabold text-[#0F4C81]">${ov.totalAppointments ?? 0}</div></div>
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">Doanh thu tháng ${m}</div><div class="text-lg font-extrabold text-emerald-700">${fmtMoney(ov.revenue ?? 0)}</div></div>
+      <div class="p-3 rounded-xl bg-sky-50 border border-sky-200"><div class="text-[#0F4C81]">Quỹ lương KPI (${payRows.length} NV)</div><div class="text-lg font-extrabold text-[#0F4C81]">${fmtMoney(totalPayroll)}</div></div>
+    </div>
+    <div>
+      <h3 class="font-bold text-sm text-[#0F4C81] mb-2">1. Doanh thu theo Chuyên khoa (${byDept.length} khoa)</h3>
+      <table class="w-full border-collapse border border-slate-200"><thead><tr class="bg-slate-50"><th class="p-2 border text-left">#</th><th class="p-2 border text-left">Khoa / Chuyên khoa</th><th class="p-2 border text-right">Số HĐ</th><th class="p-2 border text-right">Doanh thu</th></tr></thead><tbody>
+        ${byDept.length ? byDept.map((d, i) => `<tr><td class="p-2 border">${i+1}</td><td class="p-2 border font-semibold">${escHtml(d.ten_khoa || d.TenKhoa || 'Đa khoa')}</td><td class="p-2 border text-right">${d.so_hoa_don ?? d.so_luot ?? 0}</td><td class="p-2 border text-right font-bold text-[#0F4C81]">${fmtMoney(d.doanh_thu)}</td></tr>`).join('') : '<tr><td colspan="4" class="p-3 text-center text-slate-400">Chưa có dữ liệu doanh thu theo khoa.</td></tr>'}
+      </tbody></table>
+    </div>
+    <div>
+      <h3 class="font-bold text-sm text-[#0F4C81] mb-2">2. Top Bác sĩ nổi bật (${topDocs.length} BS)</h3>
+      <table class="w-full border-collapse border border-slate-200"><thead><tr class="bg-slate-50"><th class="p-2 border text-left">#</th><th class="p-2 border text-left">Bác sĩ</th><th class="p-2 border text-right">Số HĐ</th><th class="p-2 border text-right">Doanh thu</th></tr></thead><tbody>
+        ${topDocs.slice(0, 8).map((d, i) => `<tr><td class="p-2 border">${i+1}</td><td class="p-2 border font-semibold">BS. ${escHtml(d.ten_bac_si || d.TenBacSi || '-')}</td><td class="p-2 border text-right">${d.so_hoa_don ?? d.so_luot ?? 0}</td><td class="p-2 border text-right font-bold text-[#0F4C81]">${fmtMoney(d.doanh_thu)}</td></tr>`).join('') || '<tr><td colspan="4" class="p-3 text-center text-slate-400">Chưa có dữ liệu.</td></tr>'}
+      </tbody></table>
+    </div>
+    <div>
+      <h3 class="font-bold text-sm text-[#0F4C81] mb-2">3. Cảnh báo Thuốc tồn kho thấp (${lowStock.length} mặt hàng)</h3>
+      <table class="w-full border-collapse border border-slate-200"><thead><tr class="bg-slate-50"><th class="p-2 border text-left">#</th><th class="p-2 border text-left">Tên thuốc</th><th class="p-2 border text-right">Tồn hiện tại</th><th class="p-2 border text-right">Ngưỡng cảnh báo</th></tr></thead><tbody>
+        ${lowStock.slice(0, 15).map((t, i) => `<tr><td class="p-2 border">${i+1}</td><td class="p-2 border font-semibold">${escHtml(t.TenThuoc || '-')}</td><td class="p-2 border text-right font-bold text-rose-700">${t.SoLuongTon ?? 0}</td><td class="p-2 border text-right">${t.muc_canh_bao ?? 20}</td></tr>`).join('') || '<tr><td colspan="4" class="p-3 text-center text-emerald-700">Tồn kho thuốc ổn định.</td></tr>'}
+      </tbody></table>
+    </div>`;
+  window._lastMonthlyReportHtml = html;
+  if (body) body.innerHTML = html;
+  toast('Đã tổng hợp Báo cáo Giao ban Tháng', true);
+}
+
+function triggerPrintMonthlyReport() {
+  const html = window._lastMonthlyReportHtml || '';
+  if (!html) return;
+  const w = window.open('', '_blank', 'width=920,height=900');
+  if (!w) return toast('Vui lòng cho phép popup để in báo cáo', false);
+  w.document.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Bao_Cao_Giao_Ban_Thang</title><style>body{font-family:Arial,sans-serif;font-size:12px;padding:24px;color:#0f172a}table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #cbd5e1;padding:6px 8px}th{background:#f1f5f9}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}</style></head><body>${html}<script>window.onload=function(){window.print();};<\/script></body></html>`);
+  w.document.close();
 }
 
 async function createBenh() {
@@ -789,7 +1410,8 @@ async function delBenh(id) {
 async function createThuoc() {
   const ten = (document.getElementById('th_ten').value || '').trim();
   const dvt = (document.getElementById('th_dvt').value || '').trim() || 'Viên';
-  const r = await api('/admin/thuoc', 'POST', { TenThuoc: ten, DonViTinh: dvt, Gia: 10000 });
+  const gia = Number(document.getElementById('th_gia')?.value || 10000);
+  const r = await api('/admin/thuoc', 'POST', { TenThuoc: ten, DonViTinh: dvt, Gia: gia });
   toast(r.message, r.success); if (r.success) loadCatalogTab();
 }
 async function delThuoc(id) {
@@ -811,27 +1433,39 @@ async function addBed(maPhong) {
   toast(r.message, r.success); loadCatalogTab();
 }
 async function toggleBed(id, cur) {
-  if (cur === 'dang_su_dung') return toast('Giường đang có bệnh nhân nằm', false);
+  if (['co_benh_nhan', 'dang_su_dung'].includes(cur)) return toast('Giường đang có bệnh nhân nằm', false);
   const r = await api(`/admin/giuong-benh/${id}/trang-thai`, 'PATCH', { TrangThai: cur === 'trong' ? 'bao_tri' : 'trong' });
   toast(r.message, r.success); loadCatalogTab();
 }
 async function createKhoa() {
-  const ten = (document.getElementById('kh_ten').value || '').trim();
+  const inp = document.getElementById('kh_ten');
+  const ten = (inp.value || '').trim();
   const ma = 'KH' + Date.now().toString().slice(-6);
   const r = await api('/admin/khoa', 'POST', { TenKhoa: ten, machuyenkhoa: ma });
-  toast(r.message, r.success); if (r.success) init();
+  toast(r.message, r.success);
+  if (r.success) {
+    inp.value = '';
+    await Promise.all([init(), loadCatalogTab()]);
+  }
 }
 async function delKhoa(id) {
   const r = await api('/admin/khoa/' + id, 'DELETE');
-  toast(r.message, r.success); if (r.success) init();
+  toast(r.message, r.success);
+  if (r.success) await Promise.all([init(), loadCatalogTab()]);
 }
 async function createClinicRoom() {
-  const r = await api('/admin/phong-kham', 'POST', { TenPhong: document.getElementById('pk_ten').value, Khu: document.getElementById('pk_khu').value });
-  toast(r.message, r.success); if (r.success) init();
+  const inp = document.getElementById('pk_ten');
+  const r = await api('/admin/phong-kham', 'POST', { TenPhong: inp.value, Khu: document.getElementById('pk_khu').value });
+  toast(r.message, r.success);
+  if (r.success) {
+    inp.value = '';
+    await Promise.all([init(), loadCatalogTab()]);
+  }
 }
 async function delClinic(id) {
   const r = await api('/admin/phong-kham/' + id, 'DELETE');
-  toast(r.message, r.success); if (r.success) init();
+  toast(r.message, r.success);
+  if (r.success) await Promise.all([init(), loadCatalogTab()]);
 }
 async function createService() {
   const ten = (document.getElementById('dv_ten').value || '').trim();
@@ -895,7 +1529,7 @@ function renderAdminDoctorPerformance() {
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
-              <strong class="text-sm text-slate-900">${d.BangCap ? d.BangCap + ' ' : ''}BS. ${d.HoTen}</strong>
+              <strong class="text-sm text-slate-900">${d.BangCap ? escHtml(d.BangCap) + ' ' : ''}${/bs/i.test(d.BangCap || '') ? '' : 'BS. '}${escHtml(d.HoTen)}</strong>
               ${d.la_truong_khoa ? '<span class="px-1.5 py-0.5 rounded bg-[#0F4C81] text-white font-bold text-[10px]">★ Trưởng khoa</span>' : ''}
             </div>
             <div class="text-[11px] text-slate-500">${d.TenKhoa || '—'} • 📞 ${d.sdt || '—'}</div>
@@ -959,8 +1593,8 @@ async function openAdminDoctorDetail(maBacSi) {
     ? '<div class="p-3 rounded-lg border border-dashed text-slate-400">Chưa có đánh giá nào từ bệnh nhân.</div>'
     : reviews.map(rv => `
       <div class="p-2.5 rounded-lg border bg-amber-50/40 space-y-1">
-        <div class="flex justify-between font-bold"><span>${rv.TenBenhNhan || 'Bệnh nhân'}</span><span class="text-amber-600">${'★'.repeat(Number(rv.so_sao || 5))} (${rv.so_sao}/5)</span></div>
-        <div class="text-slate-700">${rv.nhan_xet || '<em class="text-slate-400">Không có nhận xét</em>'}</div>
+        <div class="flex justify-between font-bold"><span>${escHtml(rv.TenBenhNhan || 'Bệnh nhân')}</span><span class="text-amber-600">${'★'.repeat(Number(rv.so_sao || 5))} (${escHtml(rv.so_sao)}/5)</span></div>
+        <div class="text-slate-700">${rv.nhan_xet ? escHtml(rv.nhan_xet) : '<em class="text-slate-400">Không có nhận xét</em>'}</div>
         <div class="text-[10px] text-slate-400">LK #${rv.MaLichKham} • ${rv.created_at || ''}</div>
       </div>`).join('');
 
@@ -991,8 +1625,8 @@ async function loadWeeklyBoard() {
     days.push({ idx: i + 1, date: isoDate(d), label: `${DAY_NAMES[i + 1]} (${d.getDate()}/${d.getMonth() + 1})` });
   }
 
-  let html = '<table class="w-full border-collapse min-w-[920px]"><thead><tr class="bg-slate-100 text-slate-700">';
-  html += '<th class="border p-2.5 text-left w-36">Ca khám</th>';
+  let html = '<table class="w-full border-collapse min-w-[740px] table-fixed text-xs"><thead><tr class="bg-slate-100 text-slate-700">';
+  html += '<th class="border p-2 text-left w-28">Ca khám</th>';
   days.forEach(d => {
     const hol = holMap[d.date];
     html += `<th class="border p-2.5 text-center ${hol ? 'bg-amber-50 text-amber-800' : ''}">${d.label}${hol ? `<div class="text-[10px] font-normal text-amber-700">${hol}</div>` : ''}</th>`;
@@ -1002,7 +1636,7 @@ async function loadWeeklyBoard() {
   _cachedShifts.forEach(ca => {
     html += `<tr><td class="border p-2.5 bg-slate-50 align-top"><div class="font-bold text-slate-800">${ca.TenCa}</div><div class="text-[11px] text-slate-500">${ca.GioBatDau?.slice(0,5)} - ${ca.GioKetThuc?.slice(0,5)}</div></td>`;
     days.forEach(d => {
-      const cellRows = rows.filter(r => r.Ngay === d.date && r.MaCa === ca.MaCa);
+      const cellRows = rows.filter(r => String(r.Ngay || '').slice(0, 10) === d.date && Number(r.MaCa) === Number(ca.MaCa));
       const hol = holMap[d.date];
       html += `<td class="border p-2 align-top ${hol ? 'bg-amber-50/40' : 'bg-white'}">`;
       cellRows.forEach(l => {
@@ -1279,10 +1913,20 @@ async function loadStaff() {
   const staff = staffRes?.data || [];
   const docs = docsRes?.data || [];
 
-  // Populate duty user dropdown (bác sĩ + y tá)
+  // Populate duty user dropdown (ưu tiên KTV XN, KTV CĐHA, nhân sự hỗ trợ, Y tá, Bác sĩ)
+  const ktvAndSupport = staff
+    .filter(s => ['ktv_xn', 'ktv_cdha', 'duocsi', 'thungan', 'checkin', 'yta'].includes((s.VaiTro || '').toLowerCase()) && (s.trangthaihoatdong || 'active') === 'active')
+    .sort((a, b) => {
+      const rank = { ktv_xn: 1, ktv_cdha: 2, yta: 3, duocsi: 4, thungan: 5, checkin: 6 };
+      return (rank[(a.VaiTro || '').toLowerCase()] || 9) - (rank[(b.VaiTro || '').toLowerCase()] || 9);
+    })
+    .map(s => ({
+      MaTaiKhoan: s.MaTaiKhoan,
+      label: `[${ROLE_LABELS[s.VaiTro] || s.VaiTro}] ${s.HoTen?.trim() || s.email} (${s.sdt || ''})`
+    }));
   const dutyUsers = [
-    ...docs.map(d => ({ MaTaiKhoan: d.MaTaiKhoan, label: `[BS] ${d.HoTen || (d.ho + ' ' + d.ten)}` })),
-    ...staff.filter(s => s.VaiTro === 'yta').map(s => ({ MaTaiKhoan: s.MaTaiKhoan, label: `[Y tá] ${s.HoTen?.trim() || s.email}` }))
+    ...ktvAndSupport,
+    ...docs.map(d => ({ MaTaiKhoan: d.MaTaiKhoan, label: `[Bác sĩ] ${d.HoTen || (d.ho + ' ' + d.ten)}` }))
   ].filter(u => u.MaTaiKhoan);
   const dutyUserEl = document.getElementById('duty_user');
   if (dutyUserEl) {
@@ -1305,7 +1949,10 @@ async function loadStaff() {
       </div>
       <div class="flex flex-wrap gap-1.5">
         <button onclick="toggleEditPerm(${s.MaTaiKhoan}, ${canEdit ? 'false' : 'true'})" class="px-2.5 py-1 rounded-lg ${canEdit ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'} font-semibold">${canEdit ? 'Đang mở sửa TT' : 'Mở sửa TT'}</button>
-        <button onclick="toggleStaff(${s.MaTaiKhoan}, '${isActive ? 'inactive' : 'active'}')" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 font-semibold">${isActive ? 'Khóa' : 'Mở khóa'}</button>
+        ${Number(s.MaTaiKhoan) === Number(window._myProfile?.MaTaiKhoan)
+          ? '<span class="px-2.5 py-1 rounded-lg bg-sky-50 text-[#0F4C81] font-semibold">Đang đăng nhập</span>'
+          : `<button onclick="toggleStaff(${s.MaTaiKhoan}, '${isActive ? 'inactive' : 'active'}')" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 font-semibold">${isActive ? 'Khóa' : 'Mở khóa'}</button>
+             <button onclick="revokeStaffSessionAdmin(${s.MaTaiKhoan}, '${escHtml(s.HoTen?.trim() || s.email)}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold" title="Thu hồi toàn bộ token đăng nhập trên điện thoại/web">Buộc đăng xuất</button>`}
         <button onclick="resetStaffPass(${s.MaTaiKhoan})" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">Reset MK</button>
       </div>
     </div>`;
@@ -1358,14 +2005,19 @@ async function resetStaffPass(id) {
 }
 
 async function loadDuties(all = false) {
-  const d = all ? '' : document.getElementById('duty_filter_date').value;
-  const res = await api('/noi-tru/lich-truc' + (d ? '?ngay=' + d : ''));
+  const d = all ? '' : (document.getElementById('duty_filter_date')?.value || '');
+  const role = all ? '' : (document.getElementById('duty_filter_role')?.value || '');
+  const qs = new URLSearchParams();
+  if (d) qs.set('ngay', d);
+  if (role) qs.set('vai_tro', role);
+  const res = await api('/noi-tru/lich-truc' + (qs.toString() ? '?' + qs.toString() : ''));
   const rows = res?.data || [];
-  document.getElementById('dutyList').innerHTML = rows.length === 0 ? '<p class="text-slate-500">Chưa có lịch trực.</p>' : rows.map(r => `
+  document.getElementById('dutyList').innerHTML = rows.length === 0 ? '<p class="text-slate-500">Chưa có lịch trực / ca làm việc.</p>' : rows.map(r => `
     <div class="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2">
-      <div><strong>${r.ngay}</strong> • <strong>${r.HoTen || r.email}</strong> (${ROLE_LABELS[r.VaiTro] || r.VaiTro}) • ${r.TenCa || 'Ca #' + r.MaCa} • ${r.TenKhoa || 'Toàn viện'}${r.ten_khu ? ' (' + r.ten_khu + ')' : ''} <span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${r.loai_truc}</span></div>
+      <div><strong>${r.ngay}</strong> • <strong>${r.HoTen || r.email}</strong> <span class="px-1.5 py-0.5 rounded bg-sky-50 text-[#0F4C81] font-semibold">${ROLE_LABELS[r.VaiTro] || r.VaiTro}</span> • ${r.TenCa || 'Ca #' + r.MaCa}${r.GioBatDau ? ' (' + String(r.GioBatDau).slice(0,5) + '-' + String(r.GioKetThuc || '').slice(0,5) + ')' : ''} • ${r.TenKhoa || 'Toàn viện / CLS'}${r.ten_khu ? ' (' + r.ten_khu + ')' : ''} <span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${r.loai_truc}</span></div>
       <div class="flex items-center gap-2">
         <span class="text-xs font-semibold ${r.da_xac_nhan ? 'text-emerald-600' : 'text-amber-600'}">${r.da_xac_nhan ? '✓ Đã xác nhận' : 'Chờ xác nhận'}</span>
+        <button type="button" onclick="deleteDuty(${r.id})" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 font-semibold">Xóa</button>
       </div>
     </div>`).join('');
 }
@@ -1388,15 +2040,24 @@ async function deleteDuty(id) {
 async function onPolicyScopeChange() {
   const scope = document.getElementById('pol_scope').value;
   const sel = document.getElementById('pol_scope_id');
+  const btn = document.getElementById('btn_save_policy');
   if (scope === 'toan_vien') {
     sel.classList.add('hidden');
+    sel.innerHTML = '';
+    if (btn) btn.textContent = 'Lưu chính sách toàn viện';
   } else if (scope === 'khoa') {
     const kh = await api('/admin/khoa');
     sel.innerHTML = (kh?.data || []).map(k => `<option value="${k.MaKhoa}">${k.TenKhoa}</option>`).join('');
     sel.classList.remove('hidden');
+    if (btn) btn.textContent = 'Lưu chính sách theo Khoa';
   } else {
-    sel.innerHTML = _cachedDocs.map(d => `<option value="${d.MaBacSi}">BS. ${d.HoTen || (d.ho + ' ' + d.ten)}</option>`).join('');
+    if (!Array.isArray(_cachedDocs) || _cachedDocs.length === 0) {
+      const dRes = await api('/admin/bac-si');
+      _cachedDocs = dRes?.data || [];
+    }
+    sel.innerHTML = _cachedDocs.map(d => `<option value="${d.MaBacSi}">BS. ${d.HoTen || ((d.ho || '') + ' ' + (d.ten || '')).trim()}</option>`).join('');
     sel.classList.remove('hidden');
+    if (btn) btn.textContent = 'Lưu chính sách theo Bác sĩ';
   }
   loadPolicyByScope();
 }
@@ -1446,39 +2107,226 @@ async function genWeekly() {
 }
 
 
+function normVi(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+}
+function fmtDateVi(raw) {
+  const s = String(raw || '').slice(0, 10);
+  const p = s.split('-');
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : s;
+}
+function toggleHrAttMode() {
+  const mode = document.getElementById('hr_att_mode')?.value || 'month';
+  document.getElementById('hr_att_month_wrap')?.classList.toggle('hidden', mode !== 'month');
+  document.getElementById('hr_att_date')?.classList.toggle('hidden', mode !== 'day');
+  loadHrData();
+}
+function syncHrMonthFromAtt() {
+  const m = document.getElementById('hr_att_month')?.value;
+  const y = document.getElementById('hr_att_year')?.value;
+  const pm = document.getElementById('hr_month');
+  const py = document.getElementById('hr_year');
+  if (pm && m) pm.value = m;
+  if (py && y) py.value = y;
+  loadHrData();
+}
+function setHrQuickChip(preset) {
+  const roleEl = document.getElementById('hr_att_role');
+  const apEl = document.getElementById('hr_att_approval');
+  const stEl = document.getElementById('hr_att_status');
+  if (roleEl) roleEl.value = '';
+  if (apEl) apEl.value = '';
+  if (stEl) stEl.value = '';
+  if (preset === 'cho_admin' && apEl) apEl.value = 'cho_admin';
+  else if (preset === 'truong_khoa' && roleEl) roleEl.value = 'truong_khoa';
+  else if (preset === 'cho_truong_khoa' && apEl) apEl.value = 'cho_truong_khoa';
+  else if (preset === 'da_duyet' && apEl) apEl.value = 'da_duyet';
+  else if (preset === 'di_muon' && stEl) stEl.value = 'di_muon';
+  renderHrAttList();
+}
+function resetHrAttFilters() {
+  ['hr_att_search', 'hr_att_approval', 'hr_att_status'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const roleEl = document.getElementById('hr_att_role');
+  if (roleEl) roleEl.value = 'truong_khoa';
+  renderHrAttList();
+}
+
 async function loadHrData() {
+  const now = new Date();
+  const mode = document.getElementById('hr_att_mode')?.value || 'month';
+  const mEl = document.getElementById('hr_att_month');
+  const yEl = document.getElementById('hr_att_year');
   const dateEl = document.getElementById('hr_att_date');
-  if (dateEl && !dateEl.value) dateEl.value = isoDate(new Date());
-  const d = dateEl?.value || isoDate(new Date());
-  const res = await api('/admin/cham-cong?ngay=' + d);
+  if (mEl && !mEl.dataset.init) { mEl.value = String(now.getMonth() + 1); mEl.dataset.init = '1'; }
+  if (yEl && !yEl.dataset.init) { yEl.value = String(now.getFullYear()); yEl.dataset.init = '1'; }
+  if (dateEl && !dateEl.value) dateEl.value = isoDate(now);
+
+  const query = mode === 'day'
+    ? `?ngay=${encodeURIComponent(dateEl?.value || isoDate(now))}`
+    : `?thang=${encodeURIComponent(mEl?.value || (now.getMonth() + 1))}&nam=${encodeURIComponent(yEl?.value || now.getFullYear())}`;
+
+  const res = await api('/admin/cham-cong' + query);
   const sum = res?.data?.summary || {};
-  const rows = res?.data?.records || [];
+  window._adminAttAllRows = res?.data?.records || [];
   const sumEl = document.getElementById('hrAttSummary');
   if (sumEl) {
     sumEl.innerHTML = [
-      { l: 'Lượt chấm công', v: sum.total ?? 0, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
+      { l: mode === 'day' ? 'Lượt chấm công ngày' : `Lượt chấm công T${mEl?.value || (now.getMonth() + 1)}`, v: sum.total ?? 0, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
       { l: 'Đúng giờ / HT', v: sum.dung_gio ?? 0, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
       { l: 'Đi muộn', v: sum.di_muon ?? 0, c: 'bg-amber-50 text-amber-700 border-amber-200' },
       { l: 'Trong phạm vi TDMU', v: sum.trong_pham_vi ?? 0, c: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
     ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-lg font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
   }
+  renderHrAttList();
+  loadPayroll();
+}
+
+function renderHrAttList() {
   const listEl = document.getElementById('hrAttList');
-  if (listEl) {
-    listEl.innerHTML = rows.length === 0 ? '<p class="text-slate-500">Chưa có dữ liệu chấm công ngày này.</p>' : rows.map(r => `
-      <div class="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5">
-          ${r.anh_checkin ? `<a href="${r.anh_checkin}" target="_blank"><img src="${r.anh_checkin}" class="w-10 h-10 rounded-lg object-cover border shrink-0" title="Ảnh khuôn mặt check-in"></a>` : ''}
-          <div>
-            <span class="px-2 py-0.5 rounded bg-sky-50 text-[#0F4C81] font-bold mr-2">${ROLE_LABELS[r.VaiTro] || r.VaiTro}</span>
-            <strong>${r.HoTen}</strong> • Vào: ${r.gio_checkin || '-'} • Ra: ${r.gio_checkout || 'Chưa'}
-            <span class="text-slate-400 ml-1">(${r.khoang_cach_m ?? 0}m)</span>
-            ${r.checkout_ngoai_vi_tri ? `<div class="text-[11px] text-amber-700 mt-0.5">Ra ngoài vị trí (${r.khoang_cach_checkout_m ?? 0}m) • Lý do: <strong>${r.ly_do_ra_ngoai || '-'}</strong> ${r.anh_checkout ? `<a href="${r.anh_checkout}" target="_blank" class="underline text-[#0F4C81] ml-1">Xem ảnh hết ca</a>` : ''}</div>` : ''}
+  if (!listEl) return;
+  const all = window._adminAttAllRows || [];
+  const qRaw = (document.getElementById('hr_att_search')?.value || '').trim();
+  const q = normVi(qRaw);
+  const roleF = document.getElementById('hr_att_role')?.value || '';
+  const apF = document.getElementById('hr_att_approval')?.value || '';
+  const stF = document.getElementById('hr_att_status')?.value || '';
+
+  // Render smart quick chips với bộ đếm thực tế
+  const chipsEl = document.getElementById('hrAttQuickChips');
+  if (chipsEl) {
+    const cntAdminWait = all.filter(r => (r.trang_thai_duyet || 'cho_duyet') === 'cho_duyet' && !r.approved_by_chief_only).length;
+    const cntChiefRows = all.filter(r => !!r.la_truong_khoa).length;
+    const cntChiefWait = all.filter(r => (r.trang_thai_duyet || 'cho_duyet') === 'cho_duyet' && !!r.approved_by_chief_only).length;
+    const cntLate = all.filter(r => r.trang_thai === 'di_muon').length;
+    const cntApproved = all.filter(r => r.trang_thai_duyet === 'da_duyet').length;
+    const chip = (id, label, active) =>
+      `<button type="button" onclick="setHrQuickChip('${id}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${active ? 'bg-[#0F4C81] text-white border-[#0F4C81]' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${label}</button>`;
+    chipsEl.innerHTML = [
+      chip('truong_khoa', `Trưởng khoa (${cntChiefRows})`, roleF === 'truong_khoa' && !q && !apF && !stF),
+      chip('all', `Tất cả nhân sự (${all.length})`, !roleF && !apF && !stF),
+      chip('cho_admin', `Chờ Admin duyệt (${cntAdminWait})`, apF === 'cho_admin'),
+      chip('cho_truong_khoa', `Chờ Trưởng khoa (${cntChiefWait})`, apF === 'cho_truong_khoa'),
+      chip('di_muon', `Đi muộn (${cntLate})`, stF === 'di_muon'),
+      chip('da_duyet', `Đã duyệt (${cntApproved})`, apF === 'da_duyet'),
+    ].join('');
+  }
+
+  // Khi Admin gõ tìm kiếm ở chế độ mặc định (Trưởng khoa), tự động tìm rộng trên toàn bộ bác sĩ/nhân sự trong tháng
+  const autoExpandSearch = !!(q && roleF === 'truong_khoa');
+
+  const rows = all.filter(r => {
+    const ap = r.trang_thai_duyet || 'cho_duyet';
+    const chiefOnly = !!r.approved_by_chief_only;
+    if (!autoExpandSearch && roleF === 'truong_khoa' && !r.la_truong_khoa) return false;
+    if (roleF && roleF !== 'truong_khoa' && String(r.VaiTro || '').toLowerCase() !== roleF) return false;
+    if (apF === 'cho_admin' && !(ap === 'cho_duyet' && !chiefOnly)) return false;
+    if (apF === 'cho_truong_khoa' && !(ap === 'cho_duyet' && chiefOnly)) return false;
+    if (apF === 'da_duyet' && ap !== 'da_duyet') return false;
+    if (apF === 'tu_choi' && ap !== 'tu_choi') return false;
+    if (stF === 'dung_gio' && !['dung_gio', 'hoan_thanh'].includes(r.trang_thai)) return false;
+    if (stF === 'di_muon' && r.trang_thai !== 'di_muon') return false;
+    if (stF === 've_som' && r.trang_thai !== 've_som') return false;
+    if (stF === 'ngoai_vi_tri' && !(Number(r.trong_pham_vi ?? 1) === 0 || Number(r.checkout_ngoai_vi_tri ?? 0) === 1)) return false;
+    if (q) {
+      const hay = normVi([
+        r.HoTen, r.email, r.sdt, r.VaiTro, ROLE_LABELS[r.VaiTro] || '',
+        r.la_truong_khoa ? 'truong khoa' : '',
+        r.ngay, fmtDateVi(r.ngay), r.nguoi_duyet_ten || '', r.trang_thai,
+      ].join(' '));
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const hasNonDefaultFilter = !!(q || roleF !== 'truong_khoa' || apF || stF);
+  const resetBtn = document.getElementById('hrAttResetBtn');
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', !hasNonDefaultFilter);
+    resetBtn.textContent = 'Về mặc định (Trưởng khoa)';
+  }
+  // Cập nhật 4 thẻ thống kê chấm công khớp theo bộ lọc hiện tại
+  const sumEl = document.getElementById('hrAttSummary');
+  if (sumEl) {
+    const mode = document.getElementById('hr_att_mode')?.value || 'month';
+    const mEl = document.getElementById('hr_att_month');
+    const isFiltered = rows.length !== all.length;
+    const fDungGio = rows.filter(r => ['dung_gio', 'hoan_thanh'].includes(r.trang_thai)).length;
+    const fDiMuon = rows.filter(r => r.trang_thai === 'di_muon').length;
+    const fInRange = rows.filter(r => Number(r.trong_pham_vi ?? 1) === 1).length;
+    const scopeSuffix = isFiltered ? ` (lọc/${all.length})` : '';
+    sumEl.innerHTML = [
+      { l: (mode === 'day' ? 'Lượt chấm công ngày' : `Lượt chấm công T${mEl?.value || (new Date().getMonth() + 1)}`) + scopeSuffix, v: rows.length, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
+      { l: 'Đúng giờ / HT', v: fDungGio, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { l: 'Đi muộn', v: fDiMuon, c: 'bg-amber-50 text-amber-700 border-amber-200' },
+      { l: 'Trong phạm vi TDMU', v: fInRange, c: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-lg font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+
+  const countEl = document.getElementById('hrAttCountBadge');
+  if (countEl) {
+    countEl.textContent = autoExpandSearch
+      ? `Tìm toàn viện: ${rows.length} / ${all.length} lượt`
+      : roleF === 'truong_khoa' && !apF && !stF
+        ? `Đang hiện Trưởng khoa: ${rows.length} lượt (Tổng tháng: ${all.length})`
+        : `Hiển thị ${rows.length} / ${all.length} lượt chấm công`;
+  }
+
+  window._adminAttRows = rows;
+  const statusMap = { dung_gio: 'Đúng giờ', hoan_thanh: 'Hoàn thành', di_muon: 'Đi muộn', ve_som: 'Về sớm', vang: 'Vắng' };
+  const fmtSim = (v) => {
+    if (v === null || v === undefined || v === '') return '';
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '';
+    return `${n <= 1.01 ? Math.round(n * 100) : Math.round(n)}%`;
+  };
+  listEl.innerHTML = rows.length === 0 ? '<p class="text-slate-500 py-6 text-center rounded-xl border border-dashed">Không có lượt chấm công nào khớp bộ lọc.</p>' : rows.map((r, idx) => {
+    const simIn = fmtSim(r.diem_tuong_dong_checkin);
+    const simOut = fmtSim(r.diem_tuong_dong_checkout);
+    const hasAnyPhoto = !!(r.anh_chuan_url || r.anh_checkin || r.anh_checkout);
+    const ap = r.trang_thai_duyet || 'cho_duyet';
+    const chiefOnly = !!r.approved_by_chief_only;
+    const apBadge = ap === 'da_duyet'
+      ? `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã duyệt${r.nguoi_duyet_ten ? ' • ' + escHtml(r.nguoi_duyet_ten) : ''}</span>`
+      : ap === 'tu_choi'
+        ? `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-rose-50 text-rose-700 border border-rose-200">✕ Từ chối</span>`
+        : chiefOnly
+          ? `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-amber-50 text-amber-800 border border-amber-200">⏳ Chờ Trưởng khoa duyệt</span>`
+          : `<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-sky-50 text-[#0F4C81] border border-sky-200">${r.la_truong_khoa ? 'Chờ Admin duyệt (Trưởng khoa)' : 'Chờ Admin duyệt'}</span>`;
+    return `
+      <div class="p-3.5 rounded-xl border border-slate-200 hover:border-sky-300 bg-white transition flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3 min-w-0 flex-1">
+          ${window.renderAttPhotoStrip(r, idx, '_adminAttRows')}
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[11px]">${escHtml(fmtDateVi(r.ngay))}</span>
+              <span class="px-2 py-0.5 rounded bg-sky-50 text-[#0F4C81] font-bold text-[11px]">${escHtml(ROLE_LABELS[r.VaiTro] || r.VaiTro)}${r.la_truong_khoa ? ' (Trưởng khoa)' : ''}</span>
+              <strong class="text-sm text-slate-900">${escHtml(r.HoTen || r.email)}</strong>
+              <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${r.trang_thai === 'di_muon' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${escHtml(statusMap[r.trang_thai] || r.trang_thai || '—')}</span>
+              ${apBadge}
+            </div>
+            <div class="text-slate-600">
+              Vào: <strong class="text-slate-900">${escHtml(r.gio_checkin || '-')}</strong>${simIn ? ` <span class="text-emerald-700 font-semibold">(Khớp ${simIn})</span>` : ''}
+              • Ra: <strong class="text-slate-900">${escHtml(r.gio_checkout || 'Chưa ra')}</strong>${simOut ? ` <span class="text-indigo-700 font-semibold">(Khớp ${simOut})</span>` : ''}
+              <span class="text-slate-400 ml-1">(${Math.round(Number(r.khoang_cach_m ?? 0))}m)</span>
+            </div>
+            ${r.checkout_ngoai_vi_tri ? `<div class="text-[11px] text-amber-700">Ra ngoài vị trí (${escHtml(r.khoang_cach_checkout_m ?? 0)}m) • Lý do: <strong>${escHtml(r.ly_do_ra_ngoai || '-')}</strong></div>` : ''}
           </div>
         </div>
-        <span class="px-2 py-0.5 rounded font-bold ${r.trang_thai === 'di_muon' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}">${r.trang_thai}</span>
-      </div>`).join('');
-  }
-  loadPayroll();
+        <div class="flex items-center gap-2 shrink-0">
+          ${ap !== 'da_duyet' && !chiefOnly ? `<button type="button" onclick="adminApproveOneAtt(${r.id}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px]">Duyệt công</button>` : ''}
+          ${ap !== 'tu_choi' && !chiefOnly ? `<button type="button" onclick="adminApproveOneAtt(${r.id}, 'tu_choi')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px]">Từ chối</button>` : ''}
+          ${hasAnyPhoto ? `<button type="button" onclick="window.openAttPhotoModalByKey('_adminAttRows', ${idx})" class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">Xem ảnh đối chiếu</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+async function adminApproveOneAtt(id, status) {
+  const r = await api(`/admin/cham-cong/${id}/duyet`, 'POST', { trang_thai_duyet: status });
+  toast(r.message || (r.success ? 'Đã duyệt công' : 'Không thể duyệt'), r.success);
+  if (r.success) await loadHrData();
 }
 async function calculatePayroll() {
   const m = document.getElementById('hr_month')?.value || (new Date().getMonth() + 1);
@@ -1488,14 +2336,16 @@ async function calculatePayroll() {
   if (r.success) loadPayroll();
 }
 async function loadPayroll() {
+  const now = new Date();
   const mEl = document.getElementById('hr_month');
   const yEl = document.getElementById('hr_year');
-  if (mEl && !mEl.dataset.init) { mEl.value = String(new Date().getMonth() + 1); mEl.dataset.init = '1'; }
-  const m = mEl?.value || (new Date().getMonth() + 1);
-  const y = yEl?.value || new Date().getFullYear();
+  if (mEl && !mEl.dataset.init) { mEl.value = String(now.getMonth() + 1); mEl.dataset.init = '1'; }
+  if (yEl && !yEl.dataset.init) { yEl.value = String(now.getFullYear()); yEl.dataset.init = '1'; }
+  const m = mEl?.value || (now.getMonth() + 1);
+  const y = yEl?.value || now.getFullYear();
   const res = await api(`/admin/luong/bang-luong?thang=${m}&nam=${y}`);
   const d = res?.data || {};
-  const rows = d.rows || [];
+  window._adminPayrollAllRows = d.rows || [];
   const sumEl = document.getElementById('hrPayrollSummary');
   if (sumEl) {
     sumEl.innerHTML = [
@@ -1505,9 +2355,42 @@ async function loadPayroll() {
       { l: 'Đã chi trả', v: d.paid_count ?? 0, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
   }
+  renderPayrollTable();
+}
+function renderPayrollTable() {
   const tbl = document.getElementById('hrPayrollTable');
-  if (tbl) {
-    tbl.innerHTML = rows.length === 0 ? '<p class="text-slate-500">Chưa có bảng lương tháng này. Bấm "Tính lương tháng tự động" để tạo.</p>' : `
+  if (!tbl) return;
+  const all = window._adminPayrollAllRows || [];
+  const q = normVi(document.getElementById('hr_pay_search')?.value || '');
+  const roleF = document.getElementById('hr_pay_role')?.value || '';
+  const stF = document.getElementById('hr_pay_status')?.value || '';
+  const sortBy = document.getElementById('hr_pay_sort')?.value || 'total_desc';
+
+  let rows = all.filter(r => {
+    if (roleF && String(r.VaiTro || '').toLowerCase() !== roleF) return false;
+    if (stF && r.trang_thai !== stF) return false;
+    if (q) {
+      const hay = normVi([r.HoTen, r.email, r.VaiTro, ROLE_LABELS[r.VaiTro] || ''].join(' '));
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  rows = [...rows].sort((a, b) => {
+    if (sortBy === 'kpi_desc') return Number(b.thu_lao_kpi || 0) - Number(a.thu_lao_kpi || 0);
+    if (sortBy === 'days_desc') return Number(b.so_ngay_cong || 0) - Number(a.so_ngay_cong || 0);
+    if (sortBy === 'name_asc') return String(a.HoTen || '').localeCompare(String(b.HoTen || ''), 'vi');
+    return Number(b.tong_thu_nhap || 0) - Number(a.tong_thu_nhap || 0);
+  });
+
+  const cntEl = document.getElementById('hrPayrollCount');
+  if (cntEl) cntEl.textContent = all.length ? `Đang hiển thị ${rows.length} / ${all.length} nhân sự` : '';
+
+  tbl.innerHTML = all.length === 0
+    ? '<p class="text-slate-500">Chưa có bảng lương tháng này. Bấm "Tính lương tháng tự động" để tạo.</p>'
+    : rows.length === 0
+      ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Không có nhân sự nào khớp bộ lọc bảng lương.</p>'
+      : `
       <table class="w-full text-left border-collapse">
         <thead><tr class="border-b bg-slate-50 text-slate-600">
           <th class="p-2">Nhân viên</th><th class="p-2">Công</th><th class="p-2">Trực</th><th class="p-2">Ca khám / CLS</th>
@@ -1515,7 +2398,7 @@ async function loadPayroll() {
         </tr></thead>
         <tbody>${rows.map(r => `
           <tr class="border-b hover:bg-slate-50">
-            <td class="p-2"><strong>${r.HoTen}</strong><div class="text-[10px] text-slate-400">${ROLE_LABELS[r.VaiTro] || r.VaiTro}</div></td>
+            <td class="p-2"><strong>${escHtml(r.HoTen)}</strong><div class="text-[10px] text-slate-400">${escHtml(ROLE_LABELS[r.VaiTro] || r.VaiTro)}</div></td>
             <td class="p-2">${r.so_ngay_cong}</td>
             <td class="p-2">${Number(r.so_ca_truc_thuong) + Number(r.so_ca_truc_cuoi_tuan) + Number(r.so_ca_truc_le)}</td>
             <td class="p-2">${r.so_ca_kham_hoan_thanh} / ${r.so_phieu_cls}</td>
@@ -1531,7 +2414,6 @@ async function loadPayroll() {
             </td>
           </tr>`).join('')}</tbody>
       </table>`;
-  }
 }
 async function setPayrollStatus(id, status) {
   const r = await api(`/admin/luong/bang-luong/${id}/trang-thai`, 'PATCH', { trang_thai: status });
@@ -1626,10 +2508,17 @@ loadAdminZonesOverview();
 loadAdminLeaveRequests();
 
 async function adminApproveAllAtt() {
-  const ngay = document.getElementById('hr_att_date')?.value || new Date().toISOString().slice(0, 10);
-  const r = await api('/admin/cham-cong/duyet-tat-ca', 'POST', { ngay });
+  const mode = document.getElementById('hr_att_mode')?.value || 'month';
+  const now = new Date();
+  const payload = mode === 'day'
+    ? { ngay: document.getElementById('hr_att_date')?.value || isoDate(now) }
+    : {
+        thang: Number(document.getElementById('hr_att_month')?.value || (now.getMonth() + 1)),
+        nam: Number(document.getElementById('hr_att_year')?.value || now.getFullYear()),
+      };
+  const r = await api('/admin/cham-cong/duyet-tat-ca', 'POST', payload);
   toast(r.message, r.success);
-  if (r.success) loadHrData();
+  if (r.success) await loadHrData();
 }
 
 async function loadAdminLeaveRequests() {
@@ -1694,9 +2583,572 @@ function printAdminZonesReport() {
   <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
   w.document.close();
 }
+// ==================== NHÓM 1: TÀI CHÍNH, HOÀN TIỀN, ĐÁNH GIÁ, GÓI KHÁM, BANNER & GPS/FACE ====================
+async function loadAdminRefunds() {
+  const res = await api('/admin/tai-chinh/hoan-tien');
+  const d = res?.data || {};
+  const s = d.summary || {};
+  const rows = d.rows || [];
+  const sumEl = document.getElementById('admRefundSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      { l: 'Chờ duyệt hoàn', v: s.cho_duyet ?? 0, c: 'bg-amber-50 text-amber-800 border-amber-200' },
+      { l: 'Tổng tiền chờ hoàn', v: fmtMoney(s.tong_tien_cho), c: 'bg-rose-50 text-rose-700 border-rose-200' },
+      { l: 'Đã hoàn tiền', v: s.da_hoan ?? 0, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { l: 'Đã từ chối', v: s.tu_choi ?? 0, c: 'bg-slate-50 text-slate-700 border-slate-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+  const listEl = document.getElementById('admRefundList');
+  if (!listEl) return;
+  listEl.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Hiện chưa có yêu cầu hoàn tiền nào từ bệnh nhân.</p>'
+    : rows.map(r => {
+      const badge = r.trang_thai === 'da_hoan'
+        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">✓ Đã hoàn</span>'
+        : r.trang_thai === 'tu_choi'
+          ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">✕ Từ chối</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">⏳ Chờ duyệt</span>';
+      return `<div class="p-3 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <strong class="text-slate-900">#${r.id} • ${escHtml(r.TenBenhNhan || 'Bệnh nhân')}</strong>
+            <span class="text-slate-500">(${escHtml(r.SdtBenhNhan || '-')})</span>
+            <span class="font-extrabold text-rose-700">${fmtMoney(r.so_tien)}</span>
+            ${badge}
+          </div>
+          <div class="text-slate-600">Lý do: ${escHtml(r.ly_do || '-')} • NH: <strong>${escHtml(r.ngan_hang || '-')}</strong> (${escHtml(r.so_tai_khoan || '-')} - ${escHtml(r.ten_chu_tk || '-')})</div>
+          ${r.ghi_chu_thu_ngan ? `<div class="text-[11px] text-slate-500">Ghi chú xử lý: ${escHtml(r.ghi_chu_thu_ngan)}</div>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5">
+          ${r.trang_thai === 'cho_duyet' ? `
+            <button onclick="processAdminRefund(${r.id}, 'da_hoan')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Duyệt hoàn</button>
+            <button onclick="processAdminRefund(${r.id}, 'tu_choi')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold">Từ chối</button>
+          ` : ''}
+        </div>
+      </div>`;
+    }).join('');
+}
+
+async function processAdminRefund(id, status) {
+  const note = status === 'tu_choi' ? (prompt('Nhập lý do từ chối hoàn tiền:') || 'Không đủ điều kiện hoàn tiền') : 'Admin đã duyệt hoàn tiền';
+  const r = await api(`/admin/tai-chinh/hoan-tien/${id}/duyet`, 'POST', { trang_thai: status, ghi_chu_thu_ngan: note });
+  toast(r.message || (r.success ? 'Đã xử lý hoàn tiền' : 'Lỗi xử lý'), r.success);
+  if (r.success) loadAdminRefunds();
+}
+
+async function loadAdminInvoices() {
+  const st = document.getElementById('fin_inv_status')?.value || '';
+  const from = document.getElementById('fin_inv_from')?.value || '';
+  const to = document.getElementById('fin_inv_to')?.value || '';
+  const qs = new URLSearchParams();
+  if (st) qs.set('trang_thai', st);
+  if (from) qs.set('tu_ngay', from);
+  if (to) qs.set('den_ngay', to);
+  const res = await api('/admin/tai-chinh/hoa-don' + (qs.toString() ? '?' + qs.toString() : ''));
+  const d = res?.data || {};
+  const s = d.summary || {};
+  window._adminInvoicesAll = d.rows || [];
+  const sumEl = document.getElementById('admInvoiceSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      { l: 'Tổng số hóa đơn', v: s.total_count ?? 0, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
+      { l: 'Đã thu thực tế', v: fmtMoney(s.paid_total), c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { l: 'Chưa thu / Công nợ', v: fmtMoney(s.pending_total), c: 'bg-amber-50 text-amber-800 border-amber-200' },
+      { l: 'Quỹ BHYT chi trả', v: fmtMoney(s.bhyt_total), c: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+  renderAdminInvoices();
+}
+
+function renderAdminInvoices() {
+  const tbl = document.getElementById('admInvoiceTable');
+  if (!tbl) return;
+  const all = window._adminInvoicesAll || [];
+  const q = normVi(document.getElementById('fin_inv_q')?.value || '');
+  const rows = all.filter(r => !q || normVi([r.MaHoaDon, r.TenBenhNhan, r.SdtBenhNhan, r.LoaiHoaDon, r.TrangThai].join(' ')).includes(q));
+  tbl.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Không có hóa đơn phù hợp.</p>'
+    : `<table class="w-full text-left border-collapse">
+      <thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2">Mã HĐ</th><th class="p-2">Bệnh nhân</th><th class="p-2">Loại</th><th class="p-2">Tổng tiền</th>
+        <th class="p-2">Giảm BHYT</th><th class="p-2">Phải thu</th><th class="p-2">Trạng thái</th><th class="p-2">Ngày tạo</th><th class="p-2">Chi tiết</th>
+      </tr></thead>
+      <tbody>${rows.map(r => `
+        <tr class="border-b hover:bg-slate-50">
+          <td class="p-2 font-bold text-[#0F4C81]">#${r.MaHoaDon}</td>
+          <td class="p-2"><strong>${escHtml(r.TenBenhNhan || '-')}</strong><div class="text-[10px] text-slate-400">${escHtml(r.SdtBenhNhan || '')}</div></td>
+          <td class="p-2">${escHtml(({kham_benh:'Khám bệnh','khám_ngoại_trú':'Khám ngoại trú',kham_ngoai_tru:'Khám ngoại trú',ngoai_tru:'Ngoại trú',dat_coc:'Đặt cọc',can_lam_sang:'Cận lâm sàng',goi_kham:'Gói khám',noi_tru:'Nội trú',don_thuoc:'Đơn thuốc',thuoc:'Thuốc',tam_ung:'Tạm ứng'}[r.LoaiHoaDon] || r.LoaiHoaDon || 'Khám bệnh'))}</td>
+          <td class="p-2">${fmtMoney(r.TongTien)}</td>
+          <td class="p-2 text-indigo-700">${fmtMoney(r.GiamBHYT)}</td>
+          <td class="p-2 font-extrabold text-slate-900">${fmtMoney(r.SoTienPhaiTra)}</td>
+          <td class="p-2">${r.TrangThai === 'paid' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">Đã thu</span>' : r.TrangThai === 'cancelled' ? '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold">Đã hủy</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold">Chờ thu</span>'}</td>
+          <td class="p-2 text-slate-500">${escHtml(String(r.NgayTao || '').slice(0, 16))}</td>
+          <td class="p-2"><button type="button" onclick="window.openCashflowModal(${r.MaHoaDon})" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-bold text-[11px] whitespace-nowrap">Dòng tiền</button></td>
+        </tr>`).join('')}</tbody>
+    </table>`;
+}
+
+async function loadAdminReviews() {
+  const res = await api('/admin/danh-gia');
+  const d = res?.data || {};
+  const st = d.stats || {};
+  window._adminReviewsAll = d.list || d.reviews || [];
+  const sumEl = document.getElementById('admReviewSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      { l: 'Điểm hài lòng TB', v: `${st.avg_stars ?? d.trung_binh ?? 0} ★`, c: 'bg-amber-50 text-amber-800 border-amber-200' },
+      { l: 'Tổng lượt đánh giá', v: st.total ?? d.tong_luot ?? 0, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
+      { l: 'Đánh giá thấp (1–2★)', v: st.low_count ?? d.so_luot_thap ?? 0, c: 'bg-rose-50 text-rose-700 border-rose-200' },
+      { l: 'Bác sĩ có đánh giá', v: (d.by_doctor || d.theo_bac_si || []).length, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+  renderAdminReviews();
+}
+
+function renderAdminReviews() {
+  const box = document.getElementById('admReviewList');
+  if (!box) return;
+  const all = window._adminReviewsAll || [];
+  const q = normVi(document.getElementById('rev_search')?.value || '');
+  const sf = document.getElementById('rev_star_filter')?.value || '';
+  const rows = all.filter(r => {
+    const s = Number(r.so_sao || 0);
+    if (sf === 'low' && s > 2) return false;
+    if (sf === '3' && s !== 3) return false;
+    if (sf === 'high' && s < 4) return false;
+    if (q && !normVi([r.TenBacSi, r.ChuyenKhoa, r.TenBenhNhan, r.nhan_xet].join(' ')).includes(q)) return false;
+    return true;
+  });
+  box.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Chưa có đánh giá nào khớp bộ lọc.</p>'
+    : rows.map(r => {
+      const s = Number(r.so_sao || 0);
+      const cls = s <= 2 ? 'bg-rose-50 text-rose-700 border-rose-200' : s === 3 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      return `<div class="p-3 rounded-xl border border-slate-200 bg-white flex flex-wrap items-start justify-between gap-2">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full border font-extrabold ${cls}">${'★'.repeat(Math.max(1, s))} (${s}/5)</span>
+            <strong class="text-slate-900">BS. ${escHtml(r.TenBacSi || '-')}</strong>
+            <span class="text-slate-500">(${escHtml(r.ChuyenKhoa || '-')})</span>
+            <span class="text-slate-400">• BN: ${escHtml(r.TenBenhNhan || '-')}</span>
+          </div>
+          <div class="text-slate-700">${escHtml(r.nhan_xet || 'Không có nhận xét chi tiết.')}</div>
+        </div>
+        <div class="text-[11px] text-slate-400">${escHtml(String(r.created_at || '').slice(0, 16))}</div>
+      </div>`;
+    }).join('');
+}
+
+async function loadHospitalConfig() {
+  const res = await api('/admin/cau-hinh-benh-vien');
+  const h = res?.data?.hospital || {};
+  window._adminEnrolledFaces = res?.data?.faces || [];
+  if (document.getElementById('cfg_h_name')) document.getElementById('cfg_h_name').value = h.name || '';
+  if (document.getElementById('cfg_h_addr')) document.getElementById('cfg_h_addr').value = h.address || '';
+  if (document.getElementById('cfg_h_hotline')) document.getElementById('cfg_h_hotline').value = h.hotline || '1900 6868';
+  if (document.getElementById('cfg_h_radius')) document.getElementById('cfg_h_radius').value = h.checkin_radius_meters ?? 500;
+  if (document.getElementById('cfg_h_lat')) document.getElementById('cfg_h_lat').value = h.latitude ?? 10.9805;
+  if (document.getElementById('cfg_h_lng')) document.getElementById('cfg_h_lng').value = h.longitude ?? 106.6745;
+  if (document.getElementById('cfg_h_start')) document.getElementById('cfg_h_start').value = h.work_start || '08:00';
+  if (document.getElementById('cfg_h_end')) document.getElementById('cfg_h_end').value = h.work_end || '17:00';
+  if (document.getElementById('cfg_h_grace')) document.getElementById('cfg_h_grace').value = h.late_grace_minutes ?? 15;
+  if (document.getElementById('cfg_h_enforce_gps')) document.getElementById('cfg_h_enforce_gps').checked = !!h.enforce_location_check;
+  renderEnrolledFaces();
+}
+
+async function saveHospitalConfig() {
+  const payload = {
+    name: document.getElementById('cfg_h_name')?.value?.trim() || '',
+    address: document.getElementById('cfg_h_addr')?.value?.trim() || '',
+    hotline: document.getElementById('cfg_h_hotline')?.value?.trim() || '1900 6868',
+    checkin_radius_meters: Number(document.getElementById('cfg_h_radius')?.value || 500),
+    latitude: Number(document.getElementById('cfg_h_lat')?.value || 10.9805),
+    longitude: Number(document.getElementById('cfg_h_lng')?.value || 106.6745),
+    work_start: document.getElementById('cfg_h_start')?.value || '08:00',
+    work_end: document.getElementById('cfg_h_end')?.value || '17:00',
+    late_grace_minutes: Number(document.getElementById('cfg_h_grace')?.value ?? 15),
+    enforce_location_check: !!document.getElementById('cfg_h_enforce_gps')?.checked,
+  };
+  const r = await api('/admin/cau-hinh-benh-vien', 'PUT', payload);
+  toast(r.message || (r.success ? 'Đã lưu cấu hình' : 'Lỗi lưu cấu hình'), r.success);
+}
+
+function renderEnrolledFaces() {
+  const box = document.getElementById('admEnrolledFacesList');
+  if (!box) return;
+  const all = window._adminEnrolledFaces || [];
+  const q = normVi(document.getElementById('cfg_face_q')?.value || '');
+  const rows = all.filter(r => !q || normVi([r.HoTen, r.email, r.sdt, r.VaiTro, ROLE_LABELS[r.VaiTro] || ''].join(' ')).includes(q));
+  box.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Chưa có nhân viên nào đăng ký khuôn mặt chuẩn.</p>'
+    : rows.map(r => `
+      <div class="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${r.anh_chuan_url ? `<img src="${escHtml(r.anh_chuan_url)}" class="w-10 h-10 rounded-lg object-cover border" alt="face">` : '<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">👤</div>'}
+          <div class="min-w-0">
+            <div class="font-bold text-slate-900 truncate">${escHtml(r.HoTen || r.email)}</div>
+            <div class="text-[11px] text-slate-500">${escHtml(ROLE_LABELS[r.VaiTro] || r.VaiTro)}${r.la_truong_khoa ? ' (Trưởng khoa)' : ''} • ĐK: ${escHtml(String(r.dang_ky_luc || '').slice(0, 16))}</div>
+          </div>
+        </div>
+        <button onclick="resetStaffFaceAdmin(${r.MaTaiKhoan}, '${escHtml(r.HoTen || r.email)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold shrink-0">Đặt lại mặt</button>
+      </div>`).join('');
+}
+
+async function resetStaffFaceAdmin(maTaiKhoan, name) {
+  if (!confirm(`Xác nhận xóa khuôn mặt chuẩn của ${name} để đăng ký lại?`)) return;
+  const r = await api(`/admin/khuon-mat/${maTaiKhoan}`, 'DELETE');
+  toast(r.message || (r.success ? 'Đã đặt lại khuôn mặt' : 'Lỗi đặt lại'), r.success);
+  if (r.success) loadHospitalConfig();
+}
+
+async function loadAdminPackages() {
+  const res = await api('/admin/goi-kham');
+  const pkgs = res?.data?.packages || [];
+  const bookings = res?.data?.bookings || [];
+  window._adminPackagesCache = pkgs;
+  const pBox = document.getElementById('admPackagesList');
+  if (pBox) {
+    pBox.innerHTML = pkgs.length === 0
+      ? '<p class="text-slate-500">Chưa có gói khám nào.</p>'
+      : pkgs.map(p => `
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-sky-50 text-[#0F4C81] font-bold">${escHtml(p.ma_goi)}</span>
+              <strong class="text-slate-900">${escHtml(p.ten_goi)}</strong>
+              <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${p.kich_hoat ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'}">${p.kich_hoat ? 'Đang mở' : 'Tạm ẩn'}</span>
+            </div>
+            <div class="text-slate-600">${escHtml(p.mo_ta || '')}</div>
+            <div class="font-extrabold text-[#0F4C81]">${fmtMoney(p.gia_goi)} ${p.gia_goc > p.gia_goi ? `<span class="line-through text-slate-400 font-normal ml-1">${fmtMoney(p.gia_goc)}</span>` : ''} <span class="text-slate-500 font-normal ml-2">• ${p.so_luot_dang_ky || 0} lượt ĐK</span></div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="editAdminPackage(${p.id})" class="px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[#0F4C81] font-semibold">Sửa</button>
+            <button onclick="toggleAdminPackage(${p.id})" class="px-2.5 py-1.5 rounded-lg border font-semibold ${p.kich_hoat ? 'border-amber-300 text-amber-800 bg-amber-50' : 'border-emerald-300 text-emerald-700 bg-emerald-50'}">${p.kich_hoat ? 'Tạm ẩn' : 'Mở lại'}</button>
+          </div>
+        </div>`).join('');
+  }
+  const bBox = document.getElementById('admPackageBookingsList');
+  if (bBox) {
+    bBox.innerHTML = bookings.length === 0
+      ? '<p class="text-slate-400">Chưa có bệnh nhân đăng ký gói nào.</p>'
+      : bookings.map(b => `
+        <div class="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <div><strong>#${b.id} • ${escHtml(b.TenBenhNhan || '-')}</strong> (${escHtml(b.SdtBenhNhan || '-')}) — <span class="text-[#0F4C81] font-semibold">${escHtml(b.ten_goi)}</span> • Ngày khám: ${escHtml(fmtDateVi(b.ngay_kham_du_kien))}</div>
+          <div class="flex items-center gap-2"><strong class="text-slate-800">${fmtMoney(b.tong_tien)}</strong><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${b.trang_thai === 'da_thanh_toan' ? 'bg-emerald-50 text-emerald-700' : b.trang_thai === 'da_huy' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}">${escHtml(({da_thanh_toan:'Đã thanh toán',cho_thanh_toan:'Chờ thanh toán',da_huy:'Đã hủy',hoan_thanh:'Hoàn thành'}[b.trang_thai] || b.trang_thai))}</span></div>
+        </div>`).join('');
+  }
+}
+
+async function createAdminPackage() {
+  const ma_goi = document.getElementById('pkg_ma')?.value?.trim() || '';
+  const ten_goi = document.getElementById('pkg_ten')?.value?.trim() || '';
+  const gia_goi = Number(document.getElementById('pkg_gia')?.value || 0);
+  const gia_goc = Number(document.getElementById('pkg_gia_goc')?.value || gia_goi);
+  const mo_ta = document.getElementById('pkg_mota')?.value?.trim() || '';
+  if (!ma_goi || !ten_goi) return toast('Nhập Mã gói và Tên gói khám', false);
+  const r = await api('/admin/goi-kham', 'POST', { ma_goi, ten_goi, gia_goi, gia_goc, mo_ta, kich_hoat: true });
+  toast(r.message || (r.success ? 'Đã thêm gói khám' : 'Lỗi tạo gói'), r.success);
+  if (r.success) {
+    ['pkg_ma', 'pkg_ten', 'pkg_gia', 'pkg_gia_goc', 'pkg_mota'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    loadAdminPackages();
+  }
+}
+
+async function toggleAdminPackage(id) {
+  const r = await api(`/admin/goi-kham/${id}/toggle`, 'PATCH');
+  toast(r.message, r.success);
+  if (r.success) loadAdminPackages();
+}
+
+async function loadAdminBanners() {
+  const res = await api('/admin/banners');
+  const rows = res?.data || [];
+  const box = document.getElementById('admBannersList');
+  if (!box) return;
+  box.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500">Chưa có banner nào.</p>'
+    : rows.map(b => `
+      <div class="p-3.5 rounded-xl border border-slate-200 bg-white flex items-start justify-between gap-3">
+        <div class="space-y-1">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded text-white font-bold text-[10px]" style="background:${escHtml(b.mau_nen || '#0F4C81')}">${escHtml(b.tag || 'ƯU ĐÃI')}</span>
+            <strong class="text-slate-900">${escHtml(b.tieu_de || '')}</strong>
+          </div>
+          <div class="text-slate-600">${escHtml(b.mo_ta || '')}</div>
+          <div class="text-[11px] text-slate-400">Hành động: ${escHtml(({dat_lich:'Đặt lịch khám',bang_gia:'Bảng giá dịch vụ',ai_tu_van:'Trợ lý AI',goi_kham:'Gói khám sức khỏe',none:'Chỉ hiển thị'}[b.hanh_dong] || b.hanh_dong || 'Đặt lịch khám'))} • Thứ tự: ${b.thu_tu ?? 1}</div>
+        </div>
+        <button onclick="deleteAdminBanner(${b.id})" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold shrink-0">Xóa</button>
+      </div>`).join('');
+}
+
+async function createAdminBanner() {
+  const tag = document.getElementById('bn_tag')?.value?.trim() || 'ƯU ĐÃI';
+  const tieu_de = document.getElementById('bn_title')?.value?.trim() || '';
+  const mo_ta = document.getElementById('bn_desc')?.value?.trim() || '';
+  const mau_nen = document.getElementById('bn_color')?.value || '#0F4C81';
+  const hanh_dong = document.getElementById('bn_action')?.value || 'dat_lich';
+  const fileEl = document.getElementById('bn_file');
+  if (!tieu_de) return toast('Nhập tiêu đề banner', false);
+  let r;
+  if (fileEl && fileEl.files && fileEl.files[0]) {
+    const fd = new FormData();
+    fd.append('tag', tag);
+    fd.append('tieu_de', tieu_de);
+    fd.append('mo_ta', mo_ta);
+    fd.append('mau_nen', mau_nen);
+    fd.append('hanh_dong', hanh_dong);
+    fd.append('trang_thai', '1');
+    fd.append('image_file', fileEl.files[0]);
+    const tok = localStorage.getItem('medicore_token') || '';
+    const resp = await fetch('/admin/banners', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/json' },
+      body: fd,
+    });
+    r = await resp.json().catch(() => ({ success: false, message: 'Lỗi upload banner' }));
+  } else {
+    r = await api('/admin/banners', 'POST', { tag, tieu_de, mo_ta, mau_nen, hanh_dong, trang_thai: true });
+  }
+  toast(r.message || (r.success ? 'Đã thêm banner' : 'Lỗi tạo banner'), r.success);
+  if (r.success) {
+    ['bn_tag', 'bn_title', 'bn_desc'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    if (fileEl) fileEl.value = '';
+    loadAdminBanners();
+  }
+}
+
+function editAdminPackage(id) {
+  const pkg = (window._adminPackagesCache || []).find(x => Number(x.id) === Number(id));
+  if (!pkg) return;
+  document.getElementById('edit_pkg_id').value = pkg.id;
+  document.getElementById('edit_pkg_ten').value = pkg.ten_goi || '';
+  document.getElementById('edit_pkg_gia').value = Math.round(Number(pkg.gia_goi || 0));
+  document.getElementById('edit_pkg_gia_goc').value = Math.round(Number(pkg.gia_goc || pkg.gia_goi || 0));
+  document.getElementById('edit_pkg_mota').value = pkg.mo_ta || '';
+  document.getElementById('editPkgModal')?.classList.remove('hidden');
+}
+function closeEditPkgModal() {
+  document.getElementById('editPkgModal')?.classList.add('hidden');
+}
+async function saveEditPkgModal() {
+  const id = document.getElementById('edit_pkg_id')?.value;
+  const ten_goi = document.getElementById('edit_pkg_ten')?.value?.trim() || '';
+  const gia_goi = Number(document.getElementById('edit_pkg_gia')?.value || 0);
+  const gia_goc = Number(document.getElementById('edit_pkg_gia_goc')?.value || gia_goi);
+  const mo_ta = document.getElementById('edit_pkg_mota')?.value?.trim() || '';
+  if (!id || !ten_goi) return toast('Nhập tên gói khám hợp lệ', false);
+  const r = await api(`/admin/goi-kham/${id}`, 'PUT', { ten_goi, gia_goi, gia_goc, mo_ta });
+  toast(r.message || (r.success ? 'Đã cập nhật gói khám' : 'Lỗi cập nhật'), r.success);
+  if (r.success) {
+    closeEditPkgModal();
+    loadAdminPackages();
+  }
+}
+
+// ==================== NHÓM 2: XUẤT EXCEL/CSV, DOANH THU CHI TIẾT, DUYỆT BHYT, REVOKE TOKEN & LỌC AUDIT ====================
+function exportCsvVi(filename, headers, rows) {
+  const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.map(escCsv).join(','), ...rows.map(r => r.map(escCsv).join(','))];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 300);
+  toast(`Đã xuất file ${filename} (${rows.length} dòng)`, true);
+}
+
+function exportHrAttendanceCsv() {
+  const rows = window._adminAttRows || window._adminAttAllRows || [];
+  if (!rows.length) return toast('Không có dữ liệu chấm công để xuất', false);
+  exportCsvVi(
+    `cham_cong_${isoDate(new Date())}.csv`,
+    ['Ngày', 'Họ tên', 'Vai trò', 'Trưởng khoa', 'Giờ vào', 'Giờ ra', 'Tình trạng', 'Trạng thái duyệt', 'Người duyệt', 'Khoảng cách (m)'],
+    rows.map(r => [
+      fmtDateVi(r.ngay), r.HoTen || r.email, ROLE_LABELS[r.VaiTro] || r.VaiTro,
+      r.la_truong_khoa ? 'Có' : 'Không', r.gio_checkin || '', r.gio_checkout || '',
+      r.trang_thai || '', r.trang_thai_duyet || 'cho_duyet', r.nguoi_duyet_ten || '', Math.round(Number(r.khoang_cach_m ?? 0)),
+    ])
+  );
+}
+
+function exportPayrollCsv() {
+  const rows = window._adminPayrollAllRows || [];
+  if (!rows.length) return toast('Chưa có bảng lương để xuất', false);
+  const m = document.getElementById('hr_month')?.value || (new Date().getMonth() + 1);
+  const y = document.getElementById('hr_year')?.value || new Date().getFullYear();
+  exportCsvVi(
+    `bang_luong_T${m}_${y}.csv`,
+    ['Nhân viên', 'Vai trò', 'Ngày công', 'Ca trực', 'Ca khám', 'CLS', 'Lương CB', 'Phụ cấp', 'Thù lao KPI', 'Tổng thu nhập', 'Trạng thái'],
+    rows.map(r => [
+      r.HoTen, ROLE_LABELS[r.VaiTro] || r.VaiTro, r.so_ngay_cong,
+      Number(r.so_ca_truc_thuong || 0) + Number(r.so_ca_truc_cuoi_tuan || 0) + Number(r.so_ca_truc_le || 0),
+      r.so_ca_kham_hoan_thanh, r.so_phieu_cls, r.luong_co_ban, r.tong_phu_cap, r.thu_lao_kpi, r.tong_thu_nhap, r.trang_thai,
+    ])
+  );
+}
+
+function exportInvoicesCsv() {
+  const rows = window._adminInvoicesAll || [];
+  if (!rows.length) return toast('Không có hóa đơn để xuất', false);
+  exportCsvVi(
+    `hoa_don_toan_vien_${isoDate(new Date())}.csv`,
+    ['Mã HĐ', 'Bệnh nhân', 'SĐT', 'Loại', 'Tổng tiền', 'Giảm BHYT', 'Phải thu', 'Trạng thái', 'Ngày tạo'],
+    rows.map(r => [r.MaHoaDon, r.TenBenhNhan || '', r.SdtBenhNhan || '', r.LoaiHoaDon || '', r.TongTien, r.GiamBHYT, r.SoTienPhaiTra, r.TrangThai, r.NgayTao])
+  );
+}
+
+async function loadAdminRevenueBreakdown() {
+  const from = document.getElementById('fin_inv_from')?.value || '';
+  const to = document.getElementById('fin_inv_to')?.value || '';
+  const qs = new URLSearchParams();
+  if (from) qs.set('tu_ngay', from);
+  if (to) qs.set('den_ngay', to);
+  const res = await api('/admin/tai-chinh/doanh-thu-chi-tiet' + (qs.toString() ? '?' + qs.toString() : ''));
+  const d = res?.data || {};
+  const mLabels = { tien_mat: 'Tiền mặt', chuyen_khoan: 'Chuyển khoản / VietQR', payos: 'PayOS VietQR', vnpay: 'VNPay', bhyt: 'BHYT', the: 'Thẻ ngân hàng' };
+  const mBox = document.getElementById('revByMethodBox');
+  if (mBox) {
+    const arr = d.by_method || [];
+    mBox.innerHTML = arr.length === 0 ? '<p class="text-slate-400">Chưa có giao dịch.</p>' : arr.map(x => `
+      <div class="p-2 rounded-lg bg-white border flex items-center justify-between">
+        <div><strong>${escHtml(mLabels[x.phuong_thuc] || x.phuong_thuc)}</strong> <span class="text-slate-400">(${x.so_giao_dich} GD)</span></div>
+        <strong class="text-[#0F4C81]">${fmtMoney(x.tong_tien)}</strong>
+      </div>`).join('');
+  }
+  const dBox = document.getElementById('revByDeptBox');
+  if (dBox) {
+    const arr = d.by_department || [];
+    dBox.innerHTML = arr.length === 0 ? '<p class="text-slate-400">Chưa có dữ liệu.</p>' : arr.map(x => `
+      <div class="p-2 rounded-lg bg-white border flex items-center justify-between gap-2">
+        <div class="truncate"><strong>${escHtml(x.ten_khoa)}</strong> <span class="text-slate-400">(${x.so_hoa_don} HĐ)</span></div>
+        <strong class="text-teal-700 shrink-0">${fmtMoney(x.doanh_thu)}</strong>
+      </div>`).join('');
+  }
+  const docBox = document.getElementById('revByDoctorBox');
+  if (docBox) {
+    const arr = d.by_doctor || [];
+    docBox.innerHTML = arr.length === 0 ? '<p class="text-slate-400">Chưa có dữ liệu.</p>' : arr.map(x => `
+      <div class="p-2 rounded-lg bg-white border flex items-center justify-between gap-2">
+        <div class="truncate"><strong>BS. ${escHtml(x.ten_bac_si)}</strong> <span class="text-[10px] text-slate-400">(${x.so_hoa_don} HĐ)</span></div>
+        <strong class="text-indigo-700 shrink-0">${fmtMoney(x.doanh_thu)}</strong>
+      </div>`).join('');
+  }
+}
+
+async function loadAdminBhytDocs() {
+  const st = document.getElementById('bhyt_doc_status')?.value || '';
+  const res = await api('/admin/giay-to-bhyt' + (st ? '?trang_thai=' + encodeURIComponent(st) : ''));
+  const rows = res?.data?.rows || res?.data || [];
+  const box = document.getElementById('admBhytDocsList');
+  if (!box) return;
+  box.innerHTML = !Array.isArray(rows) || rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Chưa có hồ sơ giấy tờ BHYT / chuyển tuyến nào.</p>'
+    : rows.map(r => {
+      const badge = r.trang_thai === 'da_duyet'
+        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">✓ Đã duyệt</span>'
+        : r.trang_thai === 'tu_choi'
+          ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold">✕ Từ chối</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold">⏳ Chờ duyệt</span>';
+      return `<div class="p-3 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <strong>#${r.id} • ${escHtml(r.TenBenhNhan || '-')}</strong>
+            <span class="px-2 py-0.5 rounded bg-sky-50 text-[#0F4C81] font-semibold">${escHtml(({the_bhyt:'Thẻ BHYT',cccd:'CCCD / CMND',giay_chuyen_tuyen:'Giấy chuyển tuyến',giay_hen_tai_kham:'Giấy hẹn tái khám'}[r.loai_giay_to] || r.loai_giay_to || 'Thẻ BHYT'))}</span>
+            ${badge}
+          </div>
+          <div class="text-slate-600">Số thẻ/giấy: <strong>${escHtml(r.so_the_hoac_so_giay || r.so_giay_to || r.bn_bhyt || '-')}</strong> • SĐT: ${escHtml(r.sdt || '-')} ${(r.duong_dan_file || r.duong_dan_tep) ? `• <a href="${escHtml(r.duong_dan_file || r.duong_dan_tep)}" target="_blank" class="text-[#0F4C81] underline font-semibold">Xem ảnh giấy tờ</a>` : '• <span class="text-slate-400 italic">Chưa đính kèm ảnh</span>'}</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          ${r.trang_thai === 'cho_duyet' ? `
+            <button onclick="approveAdminBhytDoc(${r.id}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Duyệt</button>
+            <button onclick="approveAdminBhytDoc(${r.id}, 'tu_choi')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold">Từ chối</button>
+          ` : ''}
+        </div>
+      </div>`;
+    }).join('');
+}
+
+async function approveAdminBhytDoc(id, status) {
+  const note = status === 'tu_choi' ? (prompt('Nhập lý do từ chối giấy tờ BHYT:') || 'Ảnh mờ / thông tin chưa khớp') : 'Admin đã xác thực hợp lệ';
+  const r = await api(`/admin/giay-to-bhyt/${id}/duyet`, 'PATCH', { trang_thai: status, ghi_chu_duyet: note });
+  toast(r.message || (r.success ? 'Đã cập nhật giấy tờ BHYT' : 'Lỗi duyệt'), r.success);
+  if (r.success) loadAdminBhytDocs();
+}
+
+async function revokeStaffSessionAdmin(maTaiKhoan, name) {
+  if (!confirm(`Buộc đăng xuất từ xa tài khoản "${name}" trên tất cả thiết bị?`)) return;
+  const r = await api(`/admin/nhan-vien/${maTaiKhoan}/dang-xuat-tu-xa`, 'POST');
+  toast(r.message || (r.success ? 'Đã buộc đăng xuất từ xa' : 'Lỗi thu hồi phiên'), r.success);
+}
+
+function renderAuditLogsList(l) {
+  const box = document.getElementById('auditList');
+  if (!box) return;
+  const actMap = {
+    cap_nhat_cau_hinh_benh_vien: 'Cập nhật cấu hình bệnh viện',
+    duyet_cham_cong: 'Duyệt chấm công',
+    tu_choi_cham_cong: 'Từ chối chấm công',
+    duyet_hoan_tien: 'Duyệt hoàn tiền',
+    tu_choi_hoan_tien: 'Từ chối hoàn tiền',
+    duyet_giay_to_bhyt: 'Duyệt giấy tờ BHYT',
+    reset_face: 'Đặt lại khuôn mặt',
+    force_logout: 'Buộc đăng xuất',
+    buoc_dang_xuat_tu_xa: 'Buộc đăng xuất từ xa',
+    login: 'Đăng nhập',
+    logout: 'Đăng xuất',
+    create: 'Tạo mới',
+    update: 'Cập nhật',
+    delete: 'Xóa dữ liệu',
+    pay: 'Thu tiền hóa đơn',
+    dispense: 'Phát thuốc FEFO',
+  };
+  const tblMap = {
+    hospital_settings: 'Cấu hình bệnh viện',
+    cham_cong_nhan_vien: 'Chấm công nhân sự',
+    taikhoan: 'Tài khoản',
+    hoadon: 'Hóa đơn',
+    thanhtoan: 'Thanh toán',
+    lichkham: 'Lịch khám',
+    goi_kham: 'Gói khám',
+    banner: 'Banner',
+    yeu_cau_hoan_tien: 'Hoàn tiền',
+    ho_so_giay_to_bhyt: 'Giấy tờ BHYT',
+    sinh_hieu: 'Sinh hiệu',
+    y_lenh: 'Y lệnh nội trú',
+  };
+  box.innerHTML = !Array.isArray(l) || l.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Không có nhật ký kiểm toán khớp bộ lọc.</p>'
+    : l.map(a => `<div class="p-2.5 rounded-xl bg-slate-50 border flex flex-wrap justify-between gap-2 text-xs">
+        <div><strong class="text-[#0F4C81]">${escHtml(actMap[a.hanh_dong] || a.hanh_dong)}</strong> • <span>${escHtml(tblMap[a.bang_du_lieu] || a.bang_du_lieu || '-')} #${a.ban_ghi_id ?? '-'}</span> • <span class="text-slate-600">${escHtml(a.email || a.sdt || a.vai_tro || 'Hệ thống')}</span>${a.ip_address ? ` <span class="text-slate-400">(${escHtml(a.ip_address)})</span>` : ''}</div>
+        <span class="text-slate-400">${escHtml(String(a.created_at || '').slice(0, 19))}</span>
+      </div>`).join('');
+}
+
+async function loadAuditLogs() {
+  const q = document.getElementById('audit_q')?.value?.trim() || '';
+  const from = document.getElementById('audit_from')?.value || '';
+  const to = document.getElementById('audit_to')?.value || '';
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  if (from) qs.set('tu_ngay', from);
+  if (to) qs.set('den_ngay', to);
+  qs.set('limit', '80');
+  const res = await api('/admin/audit-logs?' + qs.toString());
+  renderAuditLogsList(res?.data || []);
+}
+
+async function deleteAdminBanner(id) {
+  if (!confirm('Xác nhận xóa banner này?')) return;
+  const r = await api(`/admin/banners/${id}`, 'DELETE');
+  toast(r.message, r.success);
+  if (r.success) loadAdminBanners();
+}
+
 setInterval(() => {
-  const modalOpen = !document.getElementById('doctorPickerModal')?.classList.contains('hidden');
-  if (modalOpen || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token')) return;
+  if (window.isPortalModalOpen?.() || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
   if (!document.getElementById('tab-schedule')?.classList.contains('hidden')) loadWeeklyBoard();
   if (!document.getElementById('tab-clinical')?.classList.contains('hidden')) loadAllAppointments();
 }, 20000);

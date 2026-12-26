@@ -249,6 +249,18 @@ class AiTriageController extends Controller
             $finalResult = $this->ruleBasedTriage($message, $services);
         }
 
+        // 5. Hard safety override: never miss red-flag emergency symptoms even if LLM returns is_emergency=false
+        $matchedRedFlag = $this->detectEmergencyRedFlag($message);
+        if ($matchedRedFlag !== null && empty($finalResult['is_emergency'])) {
+            $finalResult['is_emergency'] = true;
+            $finalResult['recommended_khoa'] = 'Cấp cứu';
+            $finalResult['reply'] = "⚠️ CẢNH BÁO KHẨN CẤP: Triệu chứng bạn mô tả (\"{$matchedRedFlag}\") có thể là dấu hiệu nguy hiểm cần được xử trí y tế ngay lập tức.\n\n"
+                . "• Vui lòng gọi Cấp cứu 115 ngay hoặc đến khoa Cấp cứu gần nhất.\n\n"
+                . ($finalResult['reply'] ?? '');
+        }
+
+        $finalResult = $this->enrichWithSchedulingRecommendations($finalResult, $message);
+
         $this->persistExchange($accountId, $sessionId, $message, $finalResult);
         $finalResult['session_id'] = $sessionId;
 
@@ -284,6 +296,8 @@ Hãy trả về ĐÚNG định dạng JSON sau (không thêm markdown):
 {
   "reply": "Câu trả lời chi tiết, rõ ràng bằng tiếng Việt",
   "recommended_khoa": "Tên chuyên khoa phù hợp nhất hoặc null",
+  "recommended_loai_kham": "moi hoặc tai_kham",
+  "recommended_su_dung_bhyt": false,
   "recommended_service_names": ["Tên dịch vụ khớp chính xác trong danh sách trên"],
   "is_emergency": false
 }
@@ -403,10 +417,185 @@ PROMPT;
         return [
             'reply' => (string) $parsed['reply'],
             'recommended_khoa' => $parsed['recommended_khoa'] ?? null,
+            'recommended_loai_kham' => $parsed['recommended_loai_kham'] ?? null,
+            'recommended_su_dung_bhyt' => $parsed['recommended_su_dung_bhyt'] ?? null,
             'recommended_services' => $this->matchServicesByName($services, $names),
             'is_emergency' => (bool) ($parsed['is_emergency'] ?? false),
             'source' => $source,
         ];
+    }
+
+    private function enrichWithSchedulingRecommendations(array $result, string $message): array
+    {
+        $lower = mb_strtolower($message);
+        $isFollowUp = ($result['recommended_loai_kham'] ?? null) === 'tai_kham'
+            || str_contains($lower, 'tái khám')
+            || str_contains($lower, 'tai kham')
+            || str_contains($lower, 'khám lại')
+            || str_contains($lower, 'đọc kết quả');
+
+        $useBhyt = !empty($result['recommended_su_dung_bhyt'])
+            || str_contains($lower, 'bhyt')
+            || str_contains($lower, 'bảo hiểm');
+
+        $result['recommended_loai_kham'] = $isFollowUp ? 'tai_kham' : 'moi';
+        $result['recommended_su_dung_bhyt'] = $useBhyt;
+        $result['recommended_schedule'] = null;
+
+        if (empty($result['is_emergency']) && !empty($result['recommended_khoa'])) {
+            $result['recommended_schedule'] = $this->findBestAutoSchedule((string) $result['recommended_khoa']);
+        }
+
+        return $result;
+    }
+
+    private function findBestAutoSchedule(string $recommendedKhoa): ?array
+    {
+        try {
+            \App\Services\SlotService::cleanupExpiredSlots();
+
+            $khoa = DB::table('khoa')
+                ->where('TenKhoa', $recommendedKhoa)
+                ->orWhere('TenKhoa', 'like', '%' . $recommendedKhoa . '%')
+                ->first();
+
+            $today = now()->toDateString();
+            $currentTime = now()->format('H:i:s');
+
+            $query = DB::table('lichlamviec as llv')
+                ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+                ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
+                ->leftJoin('khoa as k', 'bs.MaKhoa', '=', 'k.MaKhoa')
+                ->where(function ($q) {
+                    $q->whereNull('llv.trang_thai')->orWhere('llv.trang_thai', '!=', 'da_huy');
+                })
+                ->whereDate('llv.Ngay', '>=', $today)
+                ->where(function ($q) {
+                    $q->whereNull('ck.TrangThai')->orWhere('ck.TrangThai', '!=', 'inactive');
+                })
+                ->select(
+                    'llv.MaLichLamViec',
+                    'llv.Ngay',
+                    'llv.MaBacSi',
+                    'llv.MaPhong',
+                    'bs.ho',
+                    'bs.ten',
+                    'bs.BangCap',
+                    'bs.MaKhoa',
+                    'bs.ChuyenKhoa',
+                    'bs.la_truong_khoa',
+                    'ck.TenCa',
+                    'ck.GioKetThuc',
+                    'pk.TenPhong',
+                    'k.TenKhoa'
+                );
+
+            if ($khoa) {
+                $query->where(function ($q) use ($khoa, $recommendedKhoa) {
+                    $q->where('bs.MaKhoa', $khoa->MaKhoa)
+                        ->orWhere('bs.ChuyenKhoa', 'like', '%' . $khoa->TenKhoa . '%')
+                        ->orWhere('bs.ChuyenKhoa', 'like', '%' . $recommendedKhoa . '%');
+                });
+            } else {
+                $query->where('bs.ChuyenKhoa', 'like', '%' . $recommendedKhoa . '%');
+            }
+
+            $candidates = $query
+                ->orderBy('llv.Ngay')
+                ->orderBy('ck.GioBatDau')
+                ->orderByDesc('bs.la_truong_khoa')
+                ->limit(15)
+                ->get();
+
+            // Fallback: nếu chuyên khoa gợi ý chưa có ca trống sắp tới, lấy ca trống sớm nhất của bệnh viện
+            if ($candidates->isEmpty()) {
+                $candidates = DB::table('lichlamviec as llv')
+                    ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+                    ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                    ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
+                    ->leftJoin('khoa as k', 'bs.MaKhoa', '=', 'k.MaKhoa')
+                    ->where(function ($q) {
+                        $q->whereNull('llv.trang_thai')->orWhere('llv.trang_thai', '!=', 'da_huy');
+                    })
+                    ->whereDate('llv.Ngay', '>=', $today)
+                    ->where(function ($q) {
+                        $q->whereNull('ck.TrangThai')->orWhere('ck.TrangThai', '!=', 'inactive');
+                    })
+                    ->select(
+                        'llv.MaLichLamViec',
+                        'llv.Ngay',
+                        'llv.MaBacSi',
+                        'llv.MaPhong',
+                        'bs.ho',
+                        'bs.ten',
+                        'bs.BangCap',
+                        'bs.MaKhoa',
+                        'bs.ChuyenKhoa',
+                        'bs.la_truong_khoa',
+                        'ck.TenCa',
+                        'ck.GioKetThuc',
+                        'pk.TenPhong',
+                        'k.TenKhoa'
+                    )
+                    ->orderBy('llv.Ngay')
+                    ->orderBy('ck.GioBatDau')
+                    ->limit(10)
+                    ->get();
+            }
+
+            foreach ($candidates as $llv) {
+                $ngay = substr((string) $llv->Ngay, 0, 10);
+                if ($ngay === $today && !empty($llv->GioKetThuc) && $llv->GioKetThuc <= $currentTime) {
+                    continue;
+                }
+
+                $totalSlots = DB::table('slot_kham')
+                    ->where('MaLichLamViec', $llv->MaLichLamViec)
+                    ->count();
+                if ($totalSlots === 0) {
+                    \App\Services\SlotService::generateForSchedule((int) $llv->MaLichLamViec);
+                }
+
+                $slotQ = DB::table('slot_kham')
+                    ->where('MaLichLamViec', $llv->MaLichLamViec)
+                    ->where('trang_thai', 'trong')
+                    ->where('kenh', 'online');
+                if ($ngay === $today) {
+                    $slotQ->where('gio_bat_dau', '>', $currentTime);
+                }
+                $slot = $slotQ->orderBy('gio_bat_dau')->first();
+
+                if (!$slot) {
+                    continue;
+                }
+
+                $stt = DB::table('slot_kham')
+                    ->where('MaLichLamViec', $llv->MaLichLamViec)
+                    ->where('gio_bat_dau', '<=', $slot->gio_bat_dau)
+                    ->count();
+
+                return [
+                    'MaLichLamViec' => (int) $llv->MaLichLamViec,
+                    'MaKhoa' => $llv->MaKhoa ? (int) $llv->MaKhoa : ($khoa?->MaKhoa ? (int) $khoa->MaKhoa : null),
+                    'TenKhoa' => $llv->TenKhoa ?: ($llv->ChuyenKhoa ?: $recommendedKhoa),
+                    'MaBacSi' => (int) $llv->MaBacSi,
+                    'TenBacSi' => trim(($llv->ho ?? '') . ' ' . ($llv->ten ?? '')),
+                    'BangCap' => $llv->BangCap,
+                    'MaPhong' => $llv->MaPhong ? (int) $llv->MaPhong : null,
+                    'TenPhong' => $llv->TenPhong ?: 'Phòng khám',
+                    'Ngay' => $ngay,
+                    'TenCa' => $llv->TenCa ?: 'Ca khám',
+                    'slot_id' => (int) $slot->id,
+                    'KhungGio' => substr((string) $slot->gio_bat_dau, 0, 5) . ' - ' . substr((string) $slot->gio_ket_thuc, 0, 5),
+                    'STT' => $stt > 0 ? $stt : 1,
+                ];
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return null;
     }
 
     private function matchServicesByName(array $services, array $names): array
@@ -429,28 +618,39 @@ PROMPT;
         return array_slice($matched, 0, 4);
     }
 
-    private function ruleBasedTriage(string $message, array $services): array
+    private function detectEmergencyRedFlag(string $message): ?string
     {
         $q = mb_strtolower($message, 'UTF-8');
-
-        // 1. Red-flag emergency symptoms
         $emergencyKeywords = [
-            'đau ngực dữ dội', 'khó thở', 'ngất', 'co giật', 'yếu liệt',
+            'đau ngực dữ dội', 'đau ngực lan tay trái', 'đau ngực trái', 'tức ngực khó thở',
+            'khó thở', 'ngất', 'co giật', 'yếu liệt', 'liệt nửa người',
             'méo miệng', 'nói ngọng', 'nôn ra máu', 'ho ra máu', 'cấp cứu',
             'tai nạn', 'chảy máu nhiều', 'đau tim',
         ];
         foreach ($emergencyKeywords as $kw) {
             if (mb_strpos($q, $kw) !== false) {
-                return [
-                    'reply' => "⚠️ CẢNH BÁO KHẨN CẤP: Triệu chứng bạn mô tả (\"{$kw}\") có thể là dấu hiệu nguy hiểm cần được xử trí y tế ngay lập tức.\n\n"
-                        . "• Vui lòng nhấn nút Gọi Cấp cứu 115 ngay bên dưới hoặc đến khoa Cấp cứu gần nhất.\n"
-                        . "• Không tự ý lái xe hoặc chờ đợi thêm nếu đang khó thở, đau ngực hoặc choáng váng.",
-                    'recommended_khoa' => 'Cấp cứu',
-                    'recommended_services' => [],
-                    'is_emergency' => true,
-                    'source' => 'free_engine',
-                ];
+                return $kw;
             }
+        }
+        return null;
+    }
+
+    private function ruleBasedTriage(string $message, array $services): array
+    {
+        $q = mb_strtolower($message, 'UTF-8');
+
+        // 1. Red-flag emergency symptoms
+        $kw = $this->detectEmergencyRedFlag($message);
+        if ($kw !== null) {
+            return [
+                'reply' => "⚠️ CẢNH BÁO KHẨN CẤP: Triệu chứng bạn mô tả (\"{$kw}\") có thể là dấu hiệu nguy hiểm cần được xử trí y tế ngay lập tức.\n\n"
+                    . "• Vui lòng nhấn nút Gọi Cấp cứu 115 ngay bên dưới hoặc đến khoa Cấp cứu gần nhất.\n"
+                    . "• Không tự ý lái xe hoặc chờ đợi thêm nếu đang khó thở, đau ngực hoặc choáng váng.",
+                'recommended_khoa' => 'Cấp cứu',
+                'recommended_services' => [],
+                'is_emergency' => true,
+                'source' => 'free_engine',
+            ];
         }
 
         // 2. Cardiology & Blood pressure Q&A

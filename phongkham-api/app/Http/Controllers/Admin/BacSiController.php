@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -24,9 +25,7 @@ class BacSiController extends Controller
             ], 401);
         }
 
-        $taikhoan = DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        $taikhoan = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
 
         if (!$taikhoan) {
             return response()->json([
@@ -57,13 +56,18 @@ class BacSiController extends Controller
             if (!$token) {
                 return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
             }
-            $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
+            $account = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
             if (!$account) {
                 return response()->json(['success' => false, 'message' => 'Tài khoản không tồn tại'], 404);
             }
         }
 
         $isAdmin = strtolower((string) ($account->VaiTro ?? '')) === 'admin';
+
+        $schemaFlags = Cache::remember('schema_bacsi_extra_cols_v1', 3600, fn () => [
+            'hinh_anh' => Schema::hasColumn('bacsi', 'hinh_anh'),
+            'la_truong_khoa' => Schema::hasColumn('bacsi', 'la_truong_khoa'),
+        ]);
 
         $selects = [
             'bs.MaBacSi',
@@ -76,10 +80,10 @@ class BacSiController extends Controller
             'bs.BangCap',
             'bs.KinhNghiem',
             'tk.avatar',
-            Schema::hasColumn('bacsi', 'hinh_anh')
+            $schemaFlags['hinh_anh']
                 ? 'bs.hinh_anh'
                 : DB::raw('NULL as hinh_anh'),
-            Schema::hasColumn('bacsi', 'la_truong_khoa')
+            $schemaFlags['la_truong_khoa']
                 ? 'bs.la_truong_khoa'
                 : DB::raw('0 as la_truong_khoa'),
         ];
@@ -209,7 +213,7 @@ class BacSiController extends Controller
                 'email' => $request->email,
                 'MatKhau' => Hash::make($request->MatKhau),
                 'VaiTro' => 'bacsi',
-                'AccessToken' => $token,
+                'AccessToken' => \App\Services\TokenSecurityService::hash($token),
                 'trangthaihoatdong' => 'active',
                 'ngaytao' => now(),
             ]);
@@ -227,6 +231,8 @@ class BacSiController extends Controller
             ]);
 
             DB::commit();
+
+            Cache::forget('catalog_doctors_public_v1');
 
             return response()->json([
                 'success' => true,
@@ -306,6 +312,7 @@ class BacSiController extends Controller
             }
 
             DB::commit();
+            Cache::forget('catalog_doctors_public_v1');
 
             return response()->json([
                 'success' => true,
@@ -353,6 +360,7 @@ class BacSiController extends Controller
             DB::table('taikhoan')->where('MaTaiKhoan', $bacsi->MaTaiKhoan)->delete();
 
             DB::commit();
+            Cache::forget('catalog_doctors_public_v1');
 
             return response()->json([
                 'success' => true,
@@ -392,6 +400,7 @@ class BacSiController extends Controller
         DB::table('taikhoan')
             ->where('MaTaiKhoan', $bacsi->MaTaiKhoan)
             ->update(['trangthaihoatdong' => $request->trangthaihoatdong]);
+        Cache::forget('catalog_doctors_public_v1');
 
         return response()->json([
             'success' => true,
@@ -417,6 +426,7 @@ class BacSiController extends Controller
 
         $next = !((bool) ($bs->la_truong_khoa ?? false));
         DB::table('bacsi')->where('MaBacSi', $id)->update(['la_truong_khoa' => $next]);
+        Cache::forget('catalog_doctors_public_v1');
 
         return response()->json([
             'success' => true,

@@ -34,9 +34,7 @@ class AuditLogger
             $account = $req?->attributes->get('auth_account');
 
             if (!$account && $req?->bearerToken()) {
-                $account = DB::table('taikhoan')
-                    ->where('AccessToken', $req->bearerToken())
-                    ->first();
+                $account = \App\Services\TokenSecurityService::findAccountByAccessToken($req->bearerToken());
             }
 
             DB::table('audit_log')->insert([

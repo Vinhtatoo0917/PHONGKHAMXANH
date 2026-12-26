@@ -36,8 +36,25 @@ class AuditLogController extends Controller
         if ($request->filled('ma_tai_khoan')) {
             $query->where('al.ma_tai_khoan', (int) $request->input('ma_tai_khoan'));
         }
+        if ($request->filled('tu_ngay')) {
+            $query->whereDate('al.created_at', '>=', $request->string('tu_ngay')->toString());
+        }
+        if ($request->filled('den_ngay')) {
+            $query->whereDate('al.created_at', '<=', $request->string('den_ngay')->toString());
+        }
+        if ($request->filled('q')) {
+            $q = trim($request->string('q')->toString());
+            $query->where(function ($sub) use ($q) {
+                $sub->where('tk.email', 'like', "%{$q}%")
+                    ->orWhere('tk.sdt', 'like', "%{$q}%")
+                    ->orWhere('al.hanh_dong', 'like', "%{$q}%")
+                    ->orWhere('al.bang_du_lieu', 'like', "%{$q}%")
+                    ->orWhere('al.vai_tro', 'like', "%{$q}%")
+                    ->orWhere('al.ip_address', 'like', "%{$q}%");
+            });
+        }
 
-        $limit = min(max((int) $request->input('limit', 50), 1), 200);
+        $limit = min(max((int) $request->input('limit', 80), 1), 200);
         $logs = $query->orderByDesc('al.id')->limit($limit)->get()->map(function ($row) {
             $row->du_lieu_cu = $row->du_lieu_cu ? json_decode($row->du_lieu_cu, true) : null;
             $row->du_lieu_moi = $row->du_lieu_moi ? json_decode($row->du_lieu_moi, true) : null;

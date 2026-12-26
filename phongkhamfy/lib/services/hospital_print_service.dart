@@ -48,6 +48,18 @@ class HospitalPrintService {
 
     // Chỉ hỗ trợ in trên Website (kIsWeb)
     if (!kIsWeb) return;
-    printHtmlDocument(title, htmlBody);
+    final ok = printHtmlDocument(_esc(title), htmlBody);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Đã chuẩn bị bản in (mở tab mới hoặc tải file HTML).'
+                : 'Không thể mở bản in trên trình duyệt.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 }

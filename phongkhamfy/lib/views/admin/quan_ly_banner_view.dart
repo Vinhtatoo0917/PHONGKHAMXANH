@@ -64,6 +64,8 @@ class _QuanLyBannerViewState extends State<QuanLyBannerView> {
     return Image.network(
       _resolveUrl(p),
       fit: BoxFit.cover,
+      cacheWidth: 960,
+      gaplessPlayback: true,
       errorBuilder: (_, _, _) => Container(
         color: fallbackColor,
         alignment: Alignment.center,

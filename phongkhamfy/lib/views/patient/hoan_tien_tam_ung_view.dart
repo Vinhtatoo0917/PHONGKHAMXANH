@@ -142,8 +142,10 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
 
   String _methodLabel(String? raw) {
     switch ((raw ?? '').toLowerCase()) {
+      case 'payos':
+        return 'PayOS';
       case 'vnpay':
-        return 'VNPay';
+        return 'VNPay / PayOS';
       case 'vietqr':
         return 'VietQR';
       case 'tien_mat':
@@ -170,22 +172,33 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
       final aRes = results[1];
       final sRes = results[2];
 
-      final rData = Map<String, dynamic>.from((rRes['data'] as Map?) ?? {});
+      if (rRes['success'] != true && aRes['success'] != true && sRes['success'] != true) {
+        throw Exception(
+          rRes['message']?.toString() ??
+              aRes['message']?.toString() ??
+              sRes['message']?.toString() ??
+              'Không tải được dữ liệu hoàn tiền / tạm ứng',
+        );
+      }
+
+      final rData = rRes['data'] is Map
+          ? Map<String, dynamic>.from(rRes['data'] as Map)
+          : <String, dynamic>{};
       if (!mounted) return;
       setState(() {
-        _eligible = (rData['eligible_appointments'] as List? ?? [])
+        _eligible = (rData['eligible_appointments'] is List ? rData['eligible_appointments'] as List : [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        _requests = (rData['requests'] as List? ?? [])
+        _requests = (rData['requests'] is List ? rData['requests'] as List : [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        _advances = (aRes['data'] as List? ?? [])
+        _advances = (aRes['data'] is List ? aRes['data'] as List : [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        _stays = (sRes['data'] as List? ?? [])
+        _stays = (sRes['data'] is List ? sRes['data'] as List : [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
@@ -481,6 +494,12 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
         ),
       ),
     );
+    Future.delayed(const Duration(milliseconds: 350), () {
+      bankCtrl.dispose();
+      accNoCtrl.dispose();
+      accNameCtrl.dispose();
+      reasonCtrl.dispose();
+    });
   }
 
   Future<void> _openAdvanceSheet(Map<String, dynamic> stay) async {
@@ -630,12 +649,12 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                             const SizedBox(width: 10),
                             Expanded(
                               child: _methodCard(
-                                title: 'VNPay',
-                                subtitle: 'Cổng thanh toán',
+                                title: 'PayOS',
+                                subtitle: 'VietQR / PayOS',
                                 icon: Icons.payment_rounded,
-                                selected: method == 'vnpay',
+                                selected: method == 'payos',
                                 onTap: () =>
-                                    setModalState(() => method = 'vnpay'),
+                                    setModalState(() => method = 'payos'),
                               ),
                             ),
                           ],
@@ -703,33 +722,32 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                                             },
                                           );
                                           if (!ctx.mounted) return;
-                                          Navigator.pop(ctx);
-                                          if (!mounted) return;
                                           if (res['success'] == true &&
                                               res['data'] is Map &&
                                               res['data']['payment'] is Map) {
+                                            Navigator.pop(ctx);
+                                            if (!mounted) return;
                                             final p = Map<String, dynamic>.from(
                                                 res['data']['payment'] as Map);
-                                            if (method == 'vnpay') {
+                                            if (method == 'payos' || method == 'vnpay') {
                                               final url = p['payment_url']
                                                       ?.toString() ??
                                                   '';
-                                              final maHd = p['MaHoaDon']
+                                              final maHd = (p['MaHoaDon'] ?? res['data']?['advance']?['MaHoaDon'])
                                                       ?.toString() ??
                                                   '';
+                                              final orderCode = p['orderCode']?.toString();
+                                              final qrCode = p['qrCode']?.toString();
                                               if (url.isNotEmpty) {
-                                                await Navigator.push<bool>(
+                                                await showPayosQrModal(
                                                   context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        VNPayPaymentView(
-                                                      paymentUrl: url,
-                                                      maHoaDon: maHd,
-                                                      soTien: amount,
-                                                      loaiHoaDon:
-                                                          'Tạm ứng Nội trú #$maNhapVien',
-                                                    ),
-                                                  ),
+                                                  paymentUrl: url,
+                                                  maHoaDon: maHd,
+                                                  orderCode: orderCode,
+                                                  qrCode: qrCode,
+                                                  soTien: amount,
+                                                  loaiHoaDon:
+                                                      'Tạm ứng Nội trú #$maNhapVien',
                                                 );
                                               }
                                             } else {
@@ -741,17 +759,12 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                                             }
                                             _load();
                                           } else {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  res['message']?.toString() ??
-                                                      'Không tạo được phiếu tạm ứng',
-                                                ),
-                                                backgroundColor:
-                                                    const Color(0xFFDC2626),
-                                              ),
-                                            );
+                                            setModalState(() {
+                                              submitting = false;
+                                              formError = res['message']
+                                                      ?.toString() ??
+                                                  'Không tạo được phiếu tạm ứng';
+                                            });
                                           }
                                         } catch (e) {
                                           if (!ctx.mounted) return;
@@ -810,6 +823,10 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
         ),
       ),
     );
+    Future.delayed(const Duration(milliseconds: 350), () {
+      amountCtrl.dispose();
+      noteCtrl.dispose();
+    });
   }
 
   Widget _methodCard({
@@ -931,6 +948,21 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
                                 height: 210,
                                 width: 210,
                                 fit: BoxFit.contain,
+                                cacheWidth: 480,
+                                gaplessPlayback: true,
+                                loadingBuilder: (_, child, progress) {
+                                  if (progress == null) return child;
+                                  return const SizedBox(
+                                    height: 210,
+                                    width: 210,
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: _brandBlue,
+                                      ),
+                                    ),
+                                  );
+                                },
                                 errorBuilder: (_, _, _) => qrPayload.isNotEmpty
                                     ? QrCodeBox(data: qrPayload, size: 190)
                                     : const SizedBox(
@@ -991,7 +1023,7 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
     if (maHd <= 0) return;
     try {
       final res = await HospitalApiService.post('/benhnhan/vietqr/tao-ma', {
-        'MaHoaDon': maHd,
+        'ma_hoa_don': maHd,
       });
       if (!mounted) return;
       if (res['success'] == true && res['data'] is Map) {
@@ -1000,8 +1032,23 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
           title: 'VietQR Phiếu tạm ứng #HD$maHd',
         );
         _load();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'Không mở lại được mã VietQR'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
       }
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lỗi VietQR: ${e.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
   }
 
   Widget _copyRow(
@@ -1056,13 +1103,17 @@ class _HoanTienTamUngViewState extends State<HoanTienTamUngView>
       padding: const EdgeInsets.only(left: 2, bottom: 10),
       child: Row(
         children: [
-          Text(
-            title.toUpperCase(),
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w800,
-              color: _muted,
-              letterSpacing: 0.6,
+          Flexible(
+            child: Text(
+              title.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: _muted,
+                letterSpacing: 0.6,
+              ),
             ),
           ),
           if (count != null) ...[

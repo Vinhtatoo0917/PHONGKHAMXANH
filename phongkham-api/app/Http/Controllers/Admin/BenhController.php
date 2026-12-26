@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class BenhController extends Controller
@@ -15,16 +16,24 @@ class BenhController extends Controller
     public function index(Request $request)
     {
         try {
-            $search = $request->query('search');
-            
-            $query = DB::table('benh');
-            
-            if ($search) {
-                $query->where('TenBenh', 'like', "%$search%")
-                    ->orWhere('MaBenh', 'like', "%$search%");
+            $search = trim((string) $request->query('search', ''));
+
+            if ($search === '') {
+                $benhList = Cache::remember('catalog_benh_all_v1', 300, function () {
+                    return DB::table('benh')
+                        ->get()
+                        ->map(fn ($r) => (array) $r)
+                        ->all();
+                });
+            } else {
+                $benhList = DB::table('benh')
+                    ->where(function ($q) use ($search) {
+                        $q->where('TenBenh', 'like', "%$search%")
+                            ->orWhere('mabenhly', 'like', "%$search%")
+                            ->orWhere('MaBenh', 'like', "%$search%");
+                    })
+                    ->get();
             }
-            
-            $benhList = $query->get();
             
             return response()->json([
                 'success' => true,
@@ -106,6 +115,8 @@ class BenhController extends Controller
             $benh = DB::table('benh')
                 ->where('MaBenh', $nextMaBenh)
                 ->first();
+
+            Cache::forget('catalog_benh_all_v1');
             
             return response()->json([
                 'success' => true,
@@ -159,6 +170,8 @@ class BenhController extends Controller
             $updatedBenh = DB::table('benh')
                 ->where('MaBenh', $maBenh)
                 ->first();
+
+            Cache::forget('catalog_benh_all_v1');
             
             return response()->json([
                 'success' => true,
@@ -218,6 +231,8 @@ class BenhController extends Controller
             DB::table('benh')
                 ->where('MaBenh', $maBenh)
                 ->delete();
+
+            Cache::forget('catalog_benh_all_v1');
             
             return response()->json([
                 'success' => true,

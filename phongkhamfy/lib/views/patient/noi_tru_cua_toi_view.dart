@@ -245,7 +245,18 @@ class _NoiTruCuaToiViewState extends State<NoiTruCuaToiView> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                     decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(7)),
-                                    child: Text('${o['loai_y_lenh'] ?? 'Y lệnh'}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _brandBlue)),
+                                    child: Text(
+                                      switch ((o['loai_y_lenh']?.toString() ?? '').toLowerCase()) {
+                                        'thuoc' => 'Thuốc',
+                                        'xet_nghiem' => 'Xét nghiệm',
+                                        'cdha' => 'CĐHA',
+                                        'cham_soc' => 'Chăm sóc',
+                                        'truyen_dich' => 'Truyền dịch',
+                                        final v when v.isNotEmpty => v,
+                                        _ => 'Y lệnh',
+                                      },
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _brandBlue),
+                                    ),
                                   ),
                                   const Spacer(),
                                   Container(
@@ -509,8 +520,15 @@ class _NoiTruCuaToiViewState extends State<NoiTruCuaToiView> {
               children: [
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
                 const SizedBox(width: 7),
-                Text('$statusLabel • #${s['MaNhapVien']}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: statusColor)),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                    '$statusLabel • #${s['MaNhapVien']}',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: statusColor),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),

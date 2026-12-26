@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng cần truy cập Camera để quét khuôn mặt chuẩn và xác thực chấm công vào/ra ca.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Ứng dụng cần truy cập vị trí GPS để xác thực khoảng cách tại bệnh viện khi chấm công.</string>
 </dict>
 </plist>

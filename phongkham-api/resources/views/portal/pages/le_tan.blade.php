@@ -1,25 +1,25 @@
 @extends('portal.layout')
 @section('title', 'Lễ tân - Bệnh viện MediCore')
 @section('role_label', 'Lễ tân & Tiếp nhận')
-@section('page_title', 'Trang Lễ tân: Tiếp nhận · Check-in · Nhập viện · Cấp cứu')
+@section('page_title', 'Trang Lễ tân: Tiếp nhận · Điều phối STT · Nhập viện · Cấp cứu')
 
 @section('content')
 <section id="sec-dashboard" class="role-panel space-y-6">
   <div class="bg-gradient-to-r from-[#0F4C81] to-[#2563EB] rounded-2xl p-5 text-white shadow-sm flex flex-wrap items-center justify-between gap-4">
     <div>
       <div class="text-xs uppercase tracking-wider text-white/75 font-semibold">Dashboard Lễ tân</div>
-      <h2 class="text-xl font-extrabold mt-0.5">Tổng quan Tiếp nhận &amp; Check-in hôm nay</h2>
-      <p class="text-xs text-white/85 mt-1">Theo dõi lượng bệnh nhân đến khám, số giường trống và điều phối qua menu bên trái.</p>
+      <h2 class="text-xl font-extrabold mt-0.5">Tổng quan Tiếp nhận &amp; Điều phối STT hôm nay</h2>
+      <p class="text-xs text-white/85 mt-1">Theo dõi bệnh nhân đã cấp STT trực tiếp, số giường trống và điều phối phòng khám qua menu bên trái.</p>
     </div>
     <div class="flex flex-wrap gap-2">
       <button onclick="openLobbyTvMode()" class="px-4 py-2 rounded-xl bg-amber-400 text-slate-900 text-xs font-extrabold hover:bg-amber-300 shadow-sm">Mở Màn hình TV Sảnh chờ</button>
-      <button onclick="navRoleSection('sec-lt-checkin')" class="px-4 py-2 rounded-xl bg-white text-[#0F4C81] text-xs font-bold hover:bg-slate-100">Mở Check-in ngay</button>
+      <button onclick="navRoleSection('sec-lt-checkin')" class="px-4 py-2 rounded-xl bg-white text-[#0F4C81] text-xs font-bold hover:bg-slate-100">Mở Tiếp nhận &amp; STT</button>
     </div>
   </div>
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Lịch khám hôm nay</div><div id="lt_kpi_total" class="text-2xl font-extrabold text-[#0F4C81] mt-1">0</div></div>
-    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Chờ Check-in</div><div id="lt_kpi_wait" class="text-2xl font-extrabold text-amber-600 mt-1">0</div></div>
-    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Đã Check-in</div><div id="lt_kpi_ci" class="text-2xl font-extrabold text-teal-600 mt-1">0</div></div>
+    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Chờ khám (Đã cấp STT)</div><div id="lt_kpi_wait" class="text-2xl font-extrabold text-amber-600 mt-1">0</div></div>
+    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Đã tiếp nhận / Khám</div><div id="lt_kpi_ci" class="text-2xl font-extrabold text-teal-600 mt-1">0</div></div>
     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm"><div class="text-xs text-slate-500 font-medium">Giường trống nội trú</div><div id="lt_kpi_bed" class="text-2xl font-extrabold text-sky-700 mt-1">0</div></div>
   </div>
 </section>
@@ -28,12 +28,11 @@
   <div class="mb-4 pb-4 border-b border-slate-100">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="font-bold text-base text-[#0F4C81]">Tra cứu &amp; Đối chiếu Check-in (Bệnh nhân đã đặt trên App)</h2>
-        <p class="text-xs text-slate-500">Tìm lịch đặt bằng SĐT, CCCD, #Mã lịch khám hoặc bật Camera quét mã QR để đối chiếu trước khi cấp STT.</p>
+        <h2 class="font-bold text-base text-[#0F4C81]">Tra cứu &amp; Xác nhận đến khám (Bệnh nhân đặt trên App / Tại quầy)</h2>
+        <p class="text-xs text-slate-500">Tìm lịch đặt bằng SĐT, CCCD hoặc #Mã lịch khám (bệnh nhân đặt online đã được cấp sẵn STT &amp; giờ dự kiến).</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <input id="qr_input" placeholder="Nhập SĐT, CCCD, #Mã LK hoặc mã QR..." class="px-3 py-2 rounded-xl border text-xs w-64" onkeydown="if(event.key==='Enter') lookupCheckInPortal()">
-        <button onclick="openQrCameraModal()" class="px-3.5 py-2 rounded-xl border border-indigo-300 text-indigo-700 bg-indigo-50 text-xs font-bold hover:bg-indigo-100">Bật Camera quét QR</button>
+        <input id="qr_input" placeholder="Nhập SĐT, CCCD hoặc #Mã lịch khám..." class="px-3 py-2 rounded-xl border text-xs w-64" onkeydown="if(event.key==='Enter') lookupCheckInPortal()">
         <button onclick="lookupCheckInPortal()" class="px-4 py-2 rounded-xl bg-[#0F4C81] text-white text-xs font-bold hover:bg-blue-900">Tìm lịch đặt</button>
       </div>
     </div>
@@ -42,8 +41,8 @@
 
   <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
     <div>
-      <h2 class="font-bold text-base text-slate-800">1. Danh sách ca khám &amp; Check-in theo Phòng / Ca</h2>
-      <p class="text-[11px] text-slate-500">Hiển thị rõ từng Phòng · Ca khám, đang khám tới STT bao nhiêu, vị trí chờ của từng bệnh nhân và trạng thái Đã / Chưa check-in.</p>
+      <h2 class="font-bold text-base text-slate-800">1. Danh sách ca khám &amp; Điều phối STT theo Phòng / Ca</h2>
+      <p class="text-[11px] text-slate-500">Hiển thị rõ từng Phòng · Ca khám, đang khám tới STT bao nhiêu, vị trí chờ của từng bệnh nhân và trạng thái tiếp nhận.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <input id="lt_date" type="date" onchange="init()" class="px-2.5 py-1.5 rounded-xl border bg-white" title="Chọn ngày khám">
@@ -56,13 +55,14 @@
       </select>
       <select id="lt_filter" onchange="renderTodayTable()" class="px-2.5 py-1.5 rounded-xl border bg-white">
         <option value="all">Tất cả trạng thái</option>
-        <option value="wait">Chưa check-in</option>
-        <option value="ci">Đã check-in • Chờ khám</option>
+        <option value="wait">Đã cấp STT • Chờ khám</option>
+        <option value="ci">Đã tiếp nhận • Chờ khám</option>
         <option value="examining">Đang khám / Chờ CLS</option>
         <option value="completed">Hoàn thành</option>
         <option value="priority">Đối tượng ưu tiên</option>
         <option value="vang_mat">Vắng mặt</option>
       </select>
+      <button onclick="exportLtAppointmentsCsv()" class="px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 font-bold hover:bg-emerald-100 whitespace-nowrap" title="Xuất danh sách tiếp nhận ra file Excel (CSV)">Xuất Excel (CSV)</button>
     </div>
   </div>
   <div id="ltSummaryBar" class="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3 text-xs"></div>
@@ -251,7 +251,10 @@
   <!-- BƯỚC 3: CHỈ ĐỊNH PHÒNG KHÁM, BÁC SĨ, CA KHÁM & XÁC NHẬN -->
   <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="font-bold text-slate-800">BƯỚC 3: CHỌN PHÒNG KHÁM, BÁC SĨ, CA KHÁM &amp; XÁC NHẬN</div>
+      <div>
+        <div class="font-bold text-slate-800">BƯỚC 3: CHỌN PHÒNG KHÁM, BÁC SĨ, CA KHÁM &amp; XÁC NHẬN</div>
+        <div class="text-[11px] text-slate-500">Chỉ dùng cho khách vãng lai chưa đặt lịch. Khách đã đặt trên App giữ nguyên bác sĩ đã chọn ở mục Check-in.</div>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
         <input id="wk_date" type="date" onchange="loadWalkinSchedules()" class="px-2.5 py-1.5 rounded-xl border bg-white">
         <select id="wk_shift_filter" onchange="filterWalkinSchedules()" class="px-2.5 py-1.5 rounded-xl border bg-white">
@@ -279,7 +282,7 @@
       </select>
       <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white border cursor-pointer">
         <input id="wk_auto_checkin" type="checkbox" checked onchange="renderWalkinSummary()">
-        <span class="font-semibold text-slate-700">Check-in &amp; Cấp Số Thứ Tự ngay tại quầy</span>
+        <span class="font-semibold text-slate-700">Xác nhận bệnh nhân đã có mặt tại quầy (Check-in ngay)</span>
       </label>
     </div>
 
@@ -376,12 +379,14 @@
         </div>
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Tạm ứng ban đầu gửi Thu ngân (VNĐ)</label>
-          <select id="nv_advance" onchange="renderAdmitSummary()" class="w-full px-3 py-2 rounded-xl border bg-white">
-            <option value="0">Chưa yêu cầu tạm ứng (0đ)</option>
-            <option value="3000000">3.000.000đ (Nội trú tiêu chuẩn)</option>
-            <option value="5000000">5.000.000đ (Nội trú dịch vụ / Theo dõi)</option>
-            <option value="10000000">10.000.000đ (Hồi sức ICU / Phẫu thuật)</option>
-          </select>
+          <input id="nv_advance" type="number" min="0" step="100000" value="0" oninput="renderAdmitSummary()" class="w-full px-3 py-2 rounded-xl border bg-white" placeholder="Nhập số tiền tạm ứng...">
+          <div class="flex flex-wrap gap-1 mt-1 text-[10.5px]">
+            <button type="button" onclick="document.getElementById('nv_advance').value=0;renderAdmitSummary()" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold">0đ</button>
+            <button type="button" onclick="document.getElementById('nv_advance').value=500000;renderAdmitSummary()" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold">500k</button>
+            <button type="button" onclick="document.getElementById('nv_advance').value=3000000;renderAdmitSummary()" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold">3tr</button>
+            <button type="button" onclick="document.getElementById('nv_advance').value=5000000;renderAdmitSummary()" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold">5tr</button>
+            <button type="button" onclick="document.getElementById('nv_advance').value=10000000;renderAdmitSummary()" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold">10tr</button>
+          </div>
         </div>
       </div>
       <div>
@@ -844,23 +849,6 @@
   </div>
 </div>
 
-<!-- Modal Camera Quét mã QR trên trình duyệt -->
-<div id="qrCameraModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
-    <div class="flex items-center justify-between">
-      <h3 class="font-bold text-base text-[#0F4C81]">Quét mã QR bằng Camera</h3>
-      <button onclick="closeQrCameraModal()" class="px-2.5 py-1 rounded-lg border text-xs font-semibold">Đóng</button>
-    </div>
-    <div class="relative rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-      <video id="qrVideo" class="w-full h-full object-cover" autoplay playsinline muted></video>
-      <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div class="w-44 h-44 border-2 border-emerald-400 rounded-xl"></div>
-      </div>
-    </div>
-    <div id="qrCamStatus" class="text-xs text-slate-600 text-center">Đưa mã QR lịch khám (MEDICORE:LK:...) hoặc QR CCCD vào khung ngắm...</div>
-  </div>
-</div>
-
 <!-- Màn hình TV Sảnh chờ Toàn màn hình -->
 <div id="lobbyTvOverlay" class="hidden fixed inset-0 z-50 bg-[#0B2545] text-white p-6 flex flex-col gap-5 overflow-y-auto">
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/20 pb-4">
@@ -888,9 +876,13 @@
 
 @section('scripts')
 <script>
+function localDateStr(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 async function init() {
   const dateEl = document.getElementById('lt_date');
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateStr(0);
   if (dateEl && !dateEl.value) dateEl.value = todayStr;
   const selDate = dateEl?.value || todayStr;
   const lkUrl = selDate === todayStr ? '/admin/lich-kham-hom-nay' : `/admin/lich-kham-hom-nay?ngay=${selDate}`;
@@ -948,8 +940,8 @@ function visitStatusMeta(st, checkedIn) {
   switch (st) {
     case 'pending': return { label: 'Chờ xác nhận', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
     case 'confirmed': return checkedIn
-      ? { label: 'Đã check-in • Chờ khám', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
-      : { label: 'Đã đặt • Chờ check-in', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+      ? { label: 'Đã tiếp nhận • Chờ khám', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+      : { label: 'Đã cấp STT • Chờ khám', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
     case 'examining': return { label: 'Đang khám', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
     case 'cho_ket_qua_xn': return { label: 'Chờ kết quả CLS', cls: 'bg-purple-50 text-purple-700 border-purple-200' };
     case 'completed': return { label: 'Hoàn thành', cls: 'bg-teal-50 text-teal-800 border-teal-200' };
@@ -999,8 +991,8 @@ function renderTodayTable() {
   if (bar) {
     bar.innerHTML = `
       <div class="p-2 rounded-xl bg-slate-50 border text-center"><div class="text-[11px] text-slate-500">Tổng ca</div><div class="font-extrabold text-sm text-[#0F4C81]">${raw.length}</div></div>
-      <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-center"><div class="text-[11px] text-amber-700">Chưa check-in</div><div class="font-extrabold text-sm text-amber-700">${cntWait}</div></div>
-      <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center"><div class="text-[11px] text-emerald-700">Đã check-in • Chờ</div><div class="font-extrabold text-sm text-emerald-700">${cntCi}</div></div>
+      <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-center"><div class="text-[11px] text-amber-700">Đã cấp STT • Chờ</div><div class="font-extrabold text-sm text-amber-700">${cntWait}</div></div>
+      <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center"><div class="text-[11px] text-emerald-700">Đã tiếp nhận</div><div class="font-extrabold text-sm text-emerald-700">${cntCi}</div></div>
       <div class="p-2 rounded-xl bg-blue-50 border border-blue-200 text-center"><div class="text-[11px] text-blue-700">Đang khám / CLS</div><div class="font-extrabold text-sm text-blue-700">${cntEx}</div></div>
       <div class="p-2 rounded-xl bg-teal-50 border border-teal-200 text-center"><div class="text-[11px] text-teal-700">Hoàn thành</div><div class="font-extrabold text-sm text-teal-700">${cntDone}</div></div>
       <div class="p-2 rounded-xl bg-orange-50 border border-orange-200 text-center"><div class="text-[11px] text-orange-700">Ưu tiên</div><div class="font-extrabold text-sm text-orange-700">${cntPrio}</div></div>`;
@@ -1030,7 +1022,7 @@ function renderTodayTable() {
   for (const g of roomMetaMap.values()) {
     const examining = g.items.find(x => x.TrangThai === 'examining');
     const waitingCi = g.items
-      .filter(x => !!x.ThoiDiemCheckIn && x.TrangThai === 'confirmed' && x.SoThuTu != null)
+      .filter(x => x.SoThuTu != null && (x.TrangThai === 'confirmed' || x.TrangThai === 'pending'))
       .sort((a, b) => (a.SoThuTu || 9999) - (b.SoThuTu || 9999));
     const completedStts = g.items
       .filter(x => x.TrangThai === 'completed' && x.SoThuTu != null)
@@ -1146,7 +1138,7 @@ function renderTodayTable() {
 
       // Tính vị trí chờ thực tế của bệnh nhân trong hàng đợi của phòng này
       let queuePosHtml = '';
-      if (!isCheckedIn) {
+      if (i.SoThuTu == null && !isCheckedIn) {
         queuePosHtml = `<div class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold">CHƯA CHECK-IN</div>
           <div class="text-[10px] text-amber-700 mt-0.5">Chưa cấp STT</div>`;
       } else if (i.TrangThai === 'examining') {
@@ -1200,16 +1192,16 @@ function renderTodayTable() {
             : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">Dịch vụ</span>'}
         </td>
         <td class="p-2 whitespace-nowrap">
-          <div class="text-[11px] font-bold ${isCheckedIn ? 'text-emerald-700' : 'text-amber-700'}">
-            ${isCheckedIn ? '✓ Đã check-in: ' + ciTime : '○ Chưa check-in'}
+          <div class="text-[11px] font-bold ${isCheckedIn ? 'text-emerald-700' : 'text-sky-700'}">
+            ${isCheckedIn ? '✓ Đã tiếp nhận: ' + ciTime : '✓ Đã cấp STT trực tiếp'}
           </div>
-          ${coTime ? `<div class="text-[11px] text-slate-500">Check-out: ${coTime}</div>` : ''}
+          ${coTime ? `<div class="text-[11px] text-slate-500">Hoàn tất: ${coTime}</div>` : ''}
           <div class="text-[10px] text-slate-500 mt-0.5">${g.tenCa} (${g.gio})</div>
         </td>
         <td class="p-2 max-w-[180px]">
-          <div class="text-slate-800 line-clamp-2" title="${i.ly_do_kham || ''}">${i.ly_do_kham || '<span class="text-slate-400">Chưa ghi nhận</span>'}</div>
+          <div class="text-slate-800 line-clamp-2" title="${escHtml(i.ly_do_kham || '')}">${i.ly_do_kham ? escHtml(i.ly_do_kham) : '<span class="text-slate-400">Chưa ghi nhận</span>'}</div>
           <div class="mt-1 flex flex-wrap gap-1 items-center text-[10px]">
-            ${i.loai_kham === 'video_call' ? '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">Video Call</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Trực tiếp</span>'}
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Trực tiếp</span>
             ${payLabel}
           </div>
           ${Number(i.TongTien || 0) > 0 ? `<div class="text-[11px] font-bold text-slate-700 mt-0.5">Phí: ${Number(i.TongTien).toLocaleString('vi-VN')}đ</div>` : ''}
@@ -1220,11 +1212,9 @@ function renderTodayTable() {
         <td class="p-2">
           <div class="flex flex-wrap gap-1">
             <button onclick="openVisitDetail(${i.MaLichKham})" class="px-2 py-1 rounded border border-slate-300 text-slate-700 text-[11px] font-semibold hover:bg-slate-100">Chi tiết</button>
-            ${!isCheckedIn && i.TrangThai !== 'completed' ? `<button onclick="ci(${i.MaLichKham})" class="px-2.5 py-1 rounded bg-[#0F4C81] text-white text-[11px] font-bold">Check-in</button>` : ''}
-            ${isCheckedIn && i.TrangThai !== 'completed' ? `<button onclick="late(${i.MaLichKham})" class="px-2 py-1 rounded border text-[11px]">${i.TrangThai === 'vang_mat' ? 'Xếp lại' : 'Đến trễ'}</button>` : ''}
-            ${isCheckedIn && !i.ThoiDiemCheckOut && i.TrangThai !== 'completed' ? `<button onclick="co(${i.MaLichKham})" class="px-2 py-1 rounded bg-emerald-600 text-white text-[11px]">Check-out</button>` : ''}
+            <button onclick="printSlip(${i.MaLichKham})" class="px-2.5 py-1 rounded bg-[#0F4C81] text-white text-[11px] font-bold hover:bg-blue-900">In phiếu STT</button>
+            ${i.TrangThai !== 'completed' && i.TrangThai !== 'cancelled' ? `<button onclick="late(${i.MaLichKham})" class="px-2 py-1 rounded border text-[11px]">${i.TrangThai === 'vang_mat' ? 'Xếp lại' : 'Đến trễ'}</button>` : ''}
             <button onclick="togglePriority(${i.MaLichKham}, ${i.la_uu_tien == 1 ? 1 : 0})" class="px-2 py-1 rounded border border-orange-300 text-orange-700 text-[11px]">${i.la_uu_tien == 1 ? 'Bỏ ƯT' : 'Ưu tiên'}</button>
-            <button onclick="printSlip(${i.MaLichKham})" class="px-2 py-1 rounded border text-[11px]">In</button>
             ${(i.TrangThai !== 'completed' && i.TrangThai !== 'cancelled') ? `<button onclick="rescheduleDesk(${i.MaLichKham})" class="px-2 py-1 rounded border border-sky-300 text-sky-700 text-[11px]">Đổi</button><button onclick="cancelDesk(${i.MaLichKham})" class="px-2 py-1 rounded border border-red-200 text-red-700 text-[11px]">Hủy</button>` : ''}
             <button onclick="selectAdmitLk(${i.MaLichKham})" class="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">Nhập viện</button>
           </div>
@@ -1243,7 +1233,7 @@ function renderTodayTable() {
         <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
           ${nowBanner}
           ${nextBanner}
-          <span class="px-2 py-1 rounded-lg bg-white border text-slate-700">Đã check-in: <b class="text-emerald-700">${g.checkedInCount}</b> / Chưa: <b class="text-amber-700">${g.notCheckedInCount}</b></span>
+          <span class="px-2 py-1 rounded-lg bg-white border text-slate-700">Tổng ca: <b class="text-[#0F4C81]">${g.items.length}</b> • Đã tiếp nhận: <b class="text-emerald-700">${g.checkedInCount}</b></span>
         </div>
       </div>
       <div class="overflow-x-auto">
@@ -1253,7 +1243,7 @@ function renderTodayTable() {
               <th class="p-2 border-b">STT &amp; Vị trí chờ</th>
               <th class="p-2 border-b">Bệnh nhân &amp; Định danh</th>
               <th class="p-2 border-b">BHYT / Đối tượng</th>
-              <th class="p-2 border-b">Check-in &amp; Ca</th>
+              <th class="p-2 border-b">Tiếp nhận &amp; Ca</th>
               <th class="p-2 border-b">Lý do &amp; Tài chính</th>
               <th class="p-2 border-b">Trạng thái</th>
               <th class="p-2 border-b">Thao tác</th>
@@ -1302,12 +1292,11 @@ function openVisitDetail(maLk) {
       <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1">
         <div class="font-bold text-amber-900 mb-1">4. LÝ DO KHÁM, TÀI CHÍNH &amp; TRẠNG THÁI</div>
         <div><b>Trạng thái:</b> <span class="px-2 py-0.5 rounded-full border font-bold ${meta.cls}">${meta.label}</span></div>
-        <div><b>Hình thức:</b> ${i.loai_kham === 'video_call' ? 'Khám Video Call' : 'Khám trực tiếp'}</div>
-        <div><b>Lý do khám:</b> ${i.ly_do_kham || 'Chưa ghi nhận'}</div>
+        <div><b>Hình thức:</b> Khám trực tiếp</div>
+        <div><b>Lý do khám:</b> ${escHtml(i.ly_do_kham || 'Chưa ghi nhận')}</div>
         <div><b>Thanh toán:</b> ${i.TrangThaiThanhToan === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}</div>
         <div><b>Tiền cọc:</b> ${Number(i.tien_coc || 0).toLocaleString('vi-VN')}đ (${i.trang_thai_coc || 'chua_thu'})</div>
         <div><b>Tổng phí dự kiến:</b> ${Number(i.TongTien || 0).toLocaleString('vi-VN')}đ</div>
-        <div><b>Mã QR:</b> <code>${i.MaQR || '-'}</code></div>
       </div>
     </div>
     <div class="flex justify-end gap-2 pt-2 border-t">
@@ -1419,7 +1408,7 @@ function renderBhytDocsTable() {
         </td>
         <td class="p-2 max-w-[210px]">
           <div>${stBadge}</div>
-          ${d.ghi_chu_duyet ? `<div class="text-[11px] text-slate-600 mt-1">${d.ghi_chu_duyet}</div>` : ''}
+          ${d.ghi_chu_duyet ? `<div class="text-[11px] text-slate-600 mt-1">${escHtml(d.ghi_chu_duyet)}</div>` : ''}
         </td>
         <td class="p-2 whitespace-nowrap">
           ${d.trang_thai === 'cho_duyet'
@@ -1613,52 +1602,10 @@ function selectAdmitLk(maLk) {
   toast(`Đã chọn lịch khám #${maLk} để làm thủ tục nhập viện`, true);
 }
 
-let _qrStream = null;
-let _qrScanTimer = null;
-
-async function openQrCameraModal() {
-  const modal = document.getElementById('qrCameraModal');
-  const video = document.getElementById('qrVideo');
-  const status = document.getElementById('qrCamStatus');
-  modal.classList.remove('hidden');
-  status.textContent = 'Đang khởi động camera...';
-  try {
-    _qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    video.srcObject = _qrStream;
-    await video.play();
-    if ('BarcodeDetector' in window) {
-      const detector = new BarcodeDetector({ formats: ['qr_code'] });
-      status.textContent = 'Đưa mã QR lịch khám hoặc CCCD vào khung ngắm...';
-      _qrScanTimer = setInterval(async () => {
-        try {
-          const codes = await detector.detect(video);
-          if (codes.length > 0 && codes[0].rawValue) {
-            let val = codes[0].rawValue.trim();
-            if (val.includes('|') && !val.startsWith('MEDICORE:')) val = val.split('|')[0].trim();
-            closeQrCameraModal();
-            document.getElementById('qr_input').value = val;
-            lookupCheckInPortal();
-          }
-        } catch (_) {}
-      }, 350);
-    } else {
-      status.textContent = 'Trình duyệt không hỗ trợ BarcodeDetector tự động. Hãy nhập SĐT/CCCD hoặc dán mã QR vào ô tìm kiếm.';
-    }
-  } catch (e) {
-    status.textContent = 'Không thể mở camera (' + e.message + '). Vui lòng cấp quyền camera hoặc tìm bằng SĐT / CCCD.';
-  }
-}
-
-function closeQrCameraModal() {
-  if (_qrScanTimer) { clearInterval(_qrScanTimer); _qrScanTimer = null; }
-  if (_qrStream) { _qrStream.getTracks().forEach(t => t.stop()); _qrStream = null; }
-  document.getElementById('qrCameraModal')?.classList.add('hidden');
-}
-
 async function lookupCheckInPortal() {
   const q = document.getElementById('qr_input').value.trim();
   const box = document.getElementById('checkinLookupBox');
-  if (!q) return toast('Nhập SĐT, CCCD, #Mã LK hoặc quét mã QR', false);
+  if (!q) return toast('Nhập SĐT, CCCD hoặc #Mã LK', false);
   const r = await api('/le-tan/tra-cuu-check-in?q=' + encodeURIComponent(q));
   const list = r?.data || [];
   box.classList.remove('hidden');
@@ -1666,23 +1613,20 @@ async function lookupCheckInPortal() {
     box.innerHTML = `<div class="text-amber-800 font-semibold">${r.message || 'Không tìm thấy lịch đặt phù hợp.'} — Nếu là bệnh nhân vãng lai chưa đặt trước, hãy chuyển sang mục <strong>1b. Đặt lịch tại quầy</strong>.</div>`;
     return;
   }
-  box.innerHTML = `<div class="font-bold text-[#0F4C81] mb-2">Tìm thấy ${list.length} lịch đặt — Đối chiếu thông tin trước khi Check-in:</div>` +
+  box.innerHTML = `<div class="font-bold text-[#0F4C81] mb-2">Tìm thấy ${list.length} lịch đặt — Bệnh nhân đã được cấp STT trực tiếp, có thể vào thẳng phòng khám:</div>` +
     list.map(item => `
       <div class="p-3 rounded-xl bg-white border border-blue-200 mb-2">
         ${!item.is_today ? `<div class="mb-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold">Lưu ý: Lịch này thuộc ngày ${item.Ngay}, không phải hôm nay!</div>` : ''}
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div class="font-bold text-sm text-slate-900">${item.TenBenhNhan || ''} <span class="text-xs font-normal text-slate-500">(#LK ${item.MaLichKham})</span></div>
+            <div class="font-bold text-sm text-slate-900">${item.TenBenhNhan || ''} <span class="text-xs font-normal text-slate-500">(#LK ${item.MaLichKham})</span> ${item.SoThuTu != null ? `<span class="ml-1 px-2.5 py-0.5 rounded-lg bg-[#0F4C81] text-white font-extrabold text-xs">STT #${item.SoThuTu}</span>` : ''}</div>
             <div class="text-slate-600">SĐT: <b>${item.sdt || '-'}</b> • CCCD: <b>${item.cccd || 'Chưa có'}</b> • BHYT: <b>${item.BHYT || 'Không'}</b> ${item.co_giay_chuyen_tuyen ? '<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold">Chuyển tuyến</span>' : ''}</div>
             <div class="text-slate-700">Phòng: <b>${item.TenPhong || 'Chờ phòng'}</b> • BS. <b>${item.TenBacSi || ''}</b> (${item.ChuyenKhoa || ''}) • Ca: <b>${item.TenCa || ''}</b> (${item.Ngay || ''})</div>
-            <div class="text-slate-600">Lý do: ${item.ly_do_kham || '-'} • Thanh toán: <b>${item.TrangThaiThanhToan === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}</b>${item.trang_thai_coc === 'da_thu' ? ' (Đã cọc ' + Number(item.tien_coc || 0).toLocaleString('vi-VN') + 'đ)' : ''}</div>
+            <div class="text-slate-600">Lý do: ${escHtml(item.ly_do_kham || '-')} • Thanh toán: <b>${item.TrangThaiThanhToan === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}</b>${item.trang_thai_coc === 'da_thu' ? ' (Đã cọc ' + Number(item.tien_coc || 0).toLocaleString('vi-VN') + 'đ)' : ''}</div>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            ${!item.ThoiDiemCheckIn
-              ? `<button onclick="confirmLookupCheckIn(${item.MaLichKham})" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">Xác nhận Check-in &amp; Cấp STT</button>`
-              : `<span class="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 font-bold">Đã Check-in • STT #${item.SoThuTu ?? '-'}</span>`}
+          <div class="flex flex-wrap gap-1.5 items-center">
+            <button onclick="printSlip(${item.MaLichKham})" class="px-4 py-2 rounded-xl bg-[#0F4C81] hover:bg-blue-900 text-white font-bold">In phiếu STT</button>
             <button onclick="printFullMedicalBook(${item.MaBenhNhan})" class="px-3 py-2 rounded-xl border border-teal-400 text-teal-700 font-semibold hover:bg-teal-50">In Sổ khám</button>
-            <button onclick="printSlip(${item.MaLichKham})" class="px-3 py-2 rounded-xl border font-semibold">In phiếu STT</button>
           </div>
         </div>
       </div>`).join('');
@@ -2538,7 +2482,7 @@ async function searchErPatient() {
   if (!q) return toast('Nhập SĐT, CCCD, Tên hoặc Mã BN để tìm', false);
   box.classList.remove('hidden');
   box.innerHTML = '<div class="p-2.5 text-slate-400">Đang tìm kiếm...</div>';
-  const r = await api('/le-tan/benh-nhan/tim-kiem?q=' + encodeURIComponent(q));
+  const r = await api('/le-tan/benh-nhan?q=' + encodeURIComponent(q));
   const list = r?.data || [];
   if (!list.length) {
     box.innerHTML = '<div class="p-2.5 text-amber-700">Không tìm thấy bệnh nhân. Bạn có thể chuyển sang tab <strong>Tạo nhanh BN mới</strong> hoặc <strong>Chưa rõ danh tính</strong>.</div>';
@@ -2548,8 +2492,8 @@ async function searchErPatient() {
   box.innerHTML = list.slice(0, 20).map((p, idx) => `
     <div onclick="selectErPatient(${idx})" class="p-2.5 hover:bg-red-50 cursor-pointer flex items-center justify-between gap-2">
       <div>
-        <div class="font-bold text-slate-800">${p.HoTen || ((p.ho || '') + ' ' + (p.ten || '')).trim()} <span class="text-slate-400 font-normal">(#BN ${p.MaBenhNhan}${p.ma_so_kham ? ' • ' + p.ma_so_kham : ''})</span></div>
-        <div class="text-[11px] text-slate-500">SĐT: ${p.sdt || '-'} • CCCD: ${p.cccd || '-'} • BHYT: ${p.BHYT || 'Không'}</div>
+        <div class="font-bold text-slate-800">${escHtml(p.HoTen || ((p.ho || '') + ' ' + (p.ten || '')).trim())} <span class="text-slate-400 font-normal">(#BN ${escHtml(p.MaBenhNhan)}${p.ma_so_kham ? ' • ' + escHtml(p.ma_so_kham) : ''})</span></div>
+        <div class="text-[11px] text-slate-500">SĐT: ${escHtml(p.sdt || '-')} • CCCD: ${escHtml(p.cccd || '-')} • BHYT: ${escHtml(p.BHYT || 'Không')}</div>
       </div>
       <span class="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold shrink-0">Chọn</span>
     </div>`).join('');
@@ -2832,7 +2776,7 @@ function renderEmergencyList() {
               <div class="text-[11px] font-semibold mt-0.5 ${(c.diem_glasgow && c.diem_glasgow <= 8) ? 'text-red-700' : 'text-slate-600'}">${c.diem_glasgow ? `Glasgow: ${c.diem_glasgow}/15 (E${c.glasgow_mo_mat}V${c.glasgow_loi_noi}M${c.glasgow_van_dong})` : ''}</div>
             </td>
             <td class="px-3 py-2.5 max-w-[230px]">
-              <div class="text-slate-800">${c.mo_ta_ban_dau || '-'}</div>
+              <div class="text-slate-800">${escHtml(c.mo_ta_ban_dau || '-')}</div>
               ${c.xu_tri_ban_dau ? `<div class="text-[11px] text-teal-700 mt-0.5 whitespace-pre-line">Xử trí: ${c.xu_tri_ban_dau}</div>` : ''}
               ${c.ket_qua_dieu_tri === 'chuyen_vien' && c.benh_vien_chuyen_den ? `<div class="text-[11px] text-purple-800 font-semibold mt-1 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">→ Chuyển viện: ${c.benh_vien_chuyen_den}${c.phuong_tien_van_chuyen ? ' (' + c.phuong_tien_van_chuyen + ')' : ''}</div>` : ''}
             </td>
@@ -3067,7 +3011,7 @@ function renderLobbyTv() {
   if (clockEl) clockEl.textContent = new Date().toLocaleString('vi-VN');
   const list = window._todayAppointments || [];
   const examining = list.filter(x => x.TrangThai === 'examining');
-  const waiting = list.filter(x => x.TrangThai === 'confirmed' && !!x.ThoiDiemCheckIn).sort((a, b) => (a.SoThuTu || 999) - (b.SoThuTu || 999));
+  const waiting = list.filter(x => x.SoThuTu != null && (x.TrangThai === 'confirmed' || x.TrangThai === 'pending')).sort((a, b) => (a.SoThuTu || 999) - (b.SoThuTu || 999));
 
   const exBox = document.getElementById('tvExaminingList');
   if (exBox) {
@@ -3099,13 +3043,9 @@ function renderLobbyTv() {
 function speakCurrentCalling() {
   const examining = (window._todayAppointments || []).filter(x => x.TrangThai === 'examining');
   if (examining.length === 0) return toast('Hiện chưa có số nào đang gọi', false);
-  const text = examining.slice(0, 3).map(i => `Mời bệnh nhân ${i.TenBenhNhan || ''}, số thứ tự ${i.SoThuTu || ''}, vào phòng khám của bác sĩ ${i.TenBacSi || ''}`).join('. ');
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'vi-VN';
-    u.rate = 0.95;
-    window.speechSynthesis.speak(u);
+  const text = examining.slice(0, 3).map(i => `Xin mời bệnh nhân ${i.TenBenhNhan || ''}, số thứ tự ${i.SoThuTu || ''}, vào phòng khám của bác sĩ ${i.TenBacSi || ''}`).join('. ');
+  if (typeof window.mediCoreSpeakVi === 'function') {
+    window.mediCoreSpeakVi(text, { rate: 1.0 });
   } else {
     toast('Trình duyệt không hỗ trợ đọc giọng nói', false);
   }
@@ -3116,9 +3056,47 @@ setInterval(() => {
     clockEl.textContent = new Date().toLocaleString('vi-VN');
   }
 }, 1000);
+function exportLtAppointmentsCsv() {
+  const rows = window._todayAppointments || [];
+  if (!rows.length) return toast('Chưa có lịch khám nào để xuất Excel', false);
+  const dateStr = document.getElementById('lt_date')?.value || new Date().toISOString().slice(0, 10);
+  const headers = ['MaLK', 'STT', 'HoTen', 'SDT', 'CCCD', 'BHYT', 'PhongKham', 'BacSi', 'ChuyenKhoa', 'CaKham', 'UuTien', 'TrangThai', 'LyDoKham', 'TongTien'];
+  const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [headers.join(',')];
+  for (const r of rows) {
+    lines.push([
+      r.MaLichKham,
+      r.SoThuTu ?? '',
+      r.TenBenhNhan ?? '',
+      r.sdt ?? '',
+      r.cccd ?? '',
+      r.BHYT ?? 'Dịch vụ',
+      r.TenPhong ?? '',
+      r.TenBacSi ?? '',
+      r.ChuyenKhoa ?? '',
+      r.TenCa ?? '',
+      (r.la_uu_tien == 1 || r.la_uu_tien === true) ? 'Có' : 'Không',
+      visitStatusMeta(r.TrangThai, !!r.ThoiDiemCheckIn).label,
+      r.ly_do_kham ?? '',
+      Number(r.TongTien || 0),
+    ].map(csvEsc).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `danh_sach_tiep_nhan_${dateStr}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`Đã xuất ${rows.length} ca khám ra file CSV`, true);
+}
+
 init();
 setInterval(() => {
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
   if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) init();
-}, 5000);
+}, 15000);
 </script>
 @endsection

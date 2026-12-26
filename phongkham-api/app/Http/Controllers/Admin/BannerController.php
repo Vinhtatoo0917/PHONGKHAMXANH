@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -11,11 +12,15 @@ class BannerController extends Controller
 {
     public function publicIndex()
     {
-        $rows = DB::table('banners')
-            ->where('trang_thai', 1)
-            ->orderBy('thu_tu')
-            ->orderByDesc('id')
-            ->get();
+        $rows = Cache::remember('catalog_banners_public_v2', 120, function () {
+            return DB::table('banners')
+                ->where('trang_thai', 1)
+                ->orderBy('thu_tu')
+                ->orderByDesc('id')
+                ->get()
+                ->map(fn ($r) => (array) $r)
+                ->all();
+        });
 
         return response()->json([
             'success' => true,
@@ -71,6 +76,8 @@ class BannerController extends Controller
             'updated_at' => now(),
         ]);
 
+        Cache::forget('catalog_banners_public_v2');
+
         return response()->json([
             'success' => true,
             'message' => 'Đã tạo banner quảng cáo mới.',
@@ -117,6 +124,8 @@ class BannerController extends Controller
             'updated_at' => now(),
         ]);
 
+        Cache::forget('catalog_banners_public_v2');
+
         return response()->json([
             'success' => true,
             'message' => 'Đã cập nhật banner.',
@@ -134,6 +143,8 @@ class BannerController extends Controller
             ], 404);
         }
 
+        Cache::forget('catalog_banners_public_v2');
+
         return response()->json([
             'success' => true,
             'message' => 'Đã xóa banner.',
@@ -142,32 +153,31 @@ class BannerController extends Controller
 
     private function saveUploadedImage($file): string
     {
-        $dir = public_path('images/banners');
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
-        }
-        $ext = $file->getClientOriginalExtension() ?: 'png';
-        $name = 'banner_' . time() . '_' . Str::random(6) . '.' . $ext;
-        $file->move($dir, $name);
-        return '/banners/file/' . $name;
+        return \App\Services\SecureImageService::storeUploadedFile($file, 'banners', 'banner');
     }
 
     public function serveFile(string $filename)
     {
         $safe = basename($filename);
-        $path = public_path('images/banners/' . $safe);
-        if (!is_file($path)) {
+        $baseDir = realpath(public_path('images/banners'));
+        $path = $baseDir ? realpath($baseDir . DIRECTORY_SEPARATOR . $safe) : false;
+        if (!$path || !$baseDir || !str_starts_with($path, $baseDir . DIRECTORY_SEPARATOR) || !is_file($path)) {
             abort(404);
         }
         $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         $mime = match ($ext) {
             'png' => 'image/png',
             'webp' => 'image/webp',
-            'svg' => 'image/svg+xml',
-            default => 'image/jpeg',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            default => null,
         };
-        return response(file_get_contents($path), 200, [
+        if (!$mime) {
+            abort(403);
+        }
+        return response()->file($path, [
             'Content-Type' => $mime,
+            'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'public, max-age=86400',
             'Access-Control-Allow-Origin' => '*',
         ]);

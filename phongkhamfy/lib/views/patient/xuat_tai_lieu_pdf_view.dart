@@ -153,8 +153,12 @@ class _XuatTaiLieuPdfViewState extends State<XuatTaiLieuPdfView> {
       final data = Map<String, dynamic>.from(res['data'] as Map);
       final title = data['title']?.toString() ?? 'Tài liệu y tế';
       final patientName = data['patient_name']?.toString() ?? '';
-      final meta = Map<String, dynamic>.from((data['meta'] as Map?) ?? {});
-      final columns = List<String>.from((data['columns'] as List? ?? []).map((e) => e.toString()));
+      final meta = data['meta'] is Map
+          ? Map<String, dynamic>.from(data['meta'] as Map)
+          : <String, dynamic>{};
+      final columns = data['columns'] is List
+          ? List<String>.from((data['columns'] as List).map((e) => e?.toString() ?? ''))
+          : <String>[];
       final rows = (data['rows'] as List? ?? [])
           .whereType<List>()
           .map((r) => r.map((c) => c?.toString() ?? '').toList())
@@ -214,7 +218,15 @@ class _XuatTaiLieuPdfViewState extends State<XuatTaiLieuPdfView> {
                                             SizedBox(width: 120, child: Text(e.key, style: const TextStyle(fontSize: 12, color: _inkMuted))),
                                             Expanded(
                                               child: Text(
-                                                '${e.value}',
+                                                switch ('${e.value}'.trim().toLowerCase()) {
+                                                  'completed' => 'Hoàn tất',
+                                                  'pending' => 'Đang chờ',
+                                                  'processing' => 'Đang thực hiện',
+                                                  'paid' => 'Đã thanh toán',
+                                                  'unpaid' => 'Chưa thanh toán',
+                                                  'cancelled' => 'Đã hủy',
+                                                  _ => '${e.value}',
+                                                },
                                                 textAlign: TextAlign.right,
                                                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkPrimary),
                                               ),

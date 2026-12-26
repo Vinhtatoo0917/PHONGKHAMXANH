@@ -288,6 +288,11 @@ class NhanVienController extends Controller
             'trangthaihoatdong' => 'required|in:active,inactive',
         ]);
 
+        $auth = $request->attributes->get('auth_account');
+        if ($auth && (int) $auth->MaTaiKhoan === (int) $maTaiKhoan && $v['trangthaihoatdong'] === 'inactive') {
+            return response()->json(['success' => false, 'message' => 'Không thể tự khóa tài khoản đang đăng nhập'], 422);
+        }
+
         $tk = DB::table('taikhoan')->where('MaTaiKhoan', $maTaiKhoan)->first();
         if (!$tk) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy tài khoản'], 404);

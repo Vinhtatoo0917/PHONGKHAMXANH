@@ -63,6 +63,26 @@ class LichKham extends Model
         return $this->hasOne(KetLuanKham::class, 'MaLichKham', 'MaLichKham');
     }
 
+    /**
+     * Cấp số thứ tự kế tiếp riêng cho từng ca khám (MaLichLamViec),
+     * bỏ qua lịch đã hủy hoặc đã xóa mềm.
+     */
+    public static function nextQueueNumber(int $maLichLamViec, ?int $excludeMaLichKham = null): int
+    {
+        $query = static::query()
+            ->where('MaLichLamViec', $maLichLamViec)
+            ->whereNotNull('SoThuTu')
+            ->whereNotIn('TrangThai', ['cancelled', 'huy']);
+
+        if ($excludeMaLichKham !== null) {
+            $query->where('MaLichKham', '!=', $excludeMaLichKham);
+        }
+
+        $maxStt = $query->lockForUpdate()->max('SoThuTu');
+
+        return ((int) $maxStt) + 1;
+    }
+
     public function donThuoc()
     {
         return $this->hasOne(DonThuoc::class, 'MaLichKham', 'MaLichKham');

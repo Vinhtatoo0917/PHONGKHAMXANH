@@ -68,7 +68,7 @@ class LichKhamController extends Controller
             'ly_do_kham' => $lich->ly_do_kham ?? null,
             'la_uu_tien' => (bool) ($lich->la_uu_tien ?? false),
             'doi_tuong_uu_tien' => $lich->doi_tuong_uu_tien ?? null,
-            'MaQR' => 'MEDICORE:LK:' . $lich->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $lich->MaLichKham . '-' . $lich->MaBenhNhan), 0, 8)),
+            'MaQR' => null,
             'BenhNhan' => $benhNhan ? [
                 'MaBenhNhan' => $benhNhan->MaBenhNhan,
                 'HoTen' => trim($benhNhan->ho . ' ' . $benhNhan->ten),

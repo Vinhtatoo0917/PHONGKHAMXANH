@@ -29,6 +29,8 @@ class SessionManager {
     await prefs.setString(_keyToken, token);
     if (refreshToken != null && refreshToken.isNotEmpty) {
       await prefs.setString(_keyRefreshToken, refreshToken);
+    } else {
+      await prefs.remove(_keyRefreshToken);
     }
     await prefs.setString(_keyUserInfo, jsonEncode(userInfo));
   }
@@ -70,7 +72,12 @@ class SessionManager {
     final userInfoString = prefs.getString(_keyUserInfo);
 
     if (userInfoString != null) {
-      return jsonDecode(userInfoString);
+      try {
+        final decoded = jsonDecode(userInfoString);
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
     }
     return null;
   }
@@ -89,6 +96,7 @@ class SessionManager {
   Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyToken);
+    await prefs.remove('token');
     await prefs.remove(_keyRefreshToken);
     await prefs.remove(_keyUserInfo);
   }

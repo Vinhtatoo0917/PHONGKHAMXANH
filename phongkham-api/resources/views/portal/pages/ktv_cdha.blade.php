@@ -16,6 +16,7 @@
       <button type="button" onclick="openCdhaWalkinModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs">➕ Nhận BN CĐHA riêng</button>
       <button type="button" onclick="navRoleSection('sec-cd-pending')" class="px-3.5 py-2 rounded-xl bg-white text-[#0E7490] text-xs font-extrabold hover:bg-cyan-50 shadow-xs">Hàng đợi chờ (<span id="cd_btn_pending">0</span>)</button>
       <button type="button" onclick="navRoleSection('sec-cd-upload')" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">Upload phim CĐHA</button>
+      <button type="button" onclick="navRoleSection('sec-cd-schedule'); loadMyCdhaSchedule();" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">📅 Lịch làm việc (<span id="cd_btn_sched">0</span>)</button>
       <button type="button" onclick="loadPendingCdha()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">Làm mới</button>
     </div>
   </div>
@@ -124,6 +125,7 @@
     <div class="flex flex-wrap gap-2">
       <button type="button" onclick="openCdhaWalkinModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs">➕ Nhận BN CĐHA riêng</button>
       <button type="button" onclick="navRoleSection('sec-cd-upload')" class="px-3.5 py-2 rounded-xl bg-white text-teal-800 text-xs font-extrabold hover:bg-teal-50">Upload phim CĐHA →</button>
+      <button type="button" onclick="navRoleSection('sec-cd-schedule'); loadMyCdhaSchedule();" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">📅 Lịch làm việc (<span id="cd_btn_sched_pending">0</span>)</button>
       <button type="button" onclick="loadPendingCdha()" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/30">Làm mới</button>
     </div>
   </div>
@@ -199,7 +201,7 @@
 
     <div class="border border-slate-200 rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs min-w-[960px]">
+        <table class="w-full border-collapse text-xs">
           <thead>
             <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
               <th class="p-2.5 text-left w-[142px]">Ca khám · Phiếu · Nguồn</th>
@@ -415,7 +417,7 @@
 
     <div class="border border-slate-200 rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs min-w-[940px]">
+        <table class="w-full border-collapse text-xs">
           <thead>
             <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
               <th class="p-2.5 text-left w-[140px]">Ca khám · Phiếu · Lúc</th>
@@ -433,6 +435,24 @@
         </table>
       </div>
     </div>
+  </div>
+</section>
+
+<!-- ==================== 4. LỊCH LÀM VIỆC CỦA TÔI (ADMIN PHÂN CÔNG) ==================== -->
+<section id="sec-cd-schedule" class="role-panel hidden space-y-4 text-xs">
+  <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div>
+        <h3 class="font-extrabold text-sm text-[#0E7490]">Lịch làm việc &amp; Ca trực của tôi (KTV CĐHA)</h3>
+        <p class="text-[11px] text-slate-500">Ca làm việc do Quản trị viên (Admin) phân công. Vui lòng bấm xác nhận nhận ca trước khi vào ca.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="cd_sched_date" type="date" onchange="loadMyCdhaSchedule()" class="px-3 py-1.5 rounded-xl border border-slate-300">
+        <button type="button" onclick="document.getElementById('cd_sched_date').value=''; loadMyCdhaSchedule();" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tất cả</button>
+      </div>
+    </div>
+    <div id="cdSchedStats" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+    <div id="cdSchedList" class="space-y-2">Đang tải lịch làm việc...</div>
   </div>
 </section>
 
@@ -873,13 +893,8 @@ async function callPatientCdha(id) {
   const r = (window._cdPendingRows || []).find(x => Number(x.MaChiTietPhieu) === Number(id));
   const res = await api(`/can-lam-sang/cdha/${id}/goi-benh-nhan`, 'POST');
   toast(res.message || 'Đã gọi bệnh nhân vào phòng chụp', !!res.success);
-  if (res.success && r && 'speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(`Mời bệnh nhân ${r.TenBenhNhan} vào phòng ${r.may_xet_nghiem || 'chẩn đoán hình ảnh'}`);
-      u.lang = 'vi-VN';
-      window.speechSynthesis.speak(u);
-    } catch (_) {}
+  if (res.success && r && typeof window.mediCoreSpeakVi === 'function') {
+    window.mediCoreSpeakVi(`Xin mời bệnh nhân ${r.TenBenhNhan} vào phòng ${r.may_xet_nghiem || 'chẩn đoán hình ảnh'}.`, { rate: 1.0 });
   }
 }
 
@@ -1175,7 +1190,7 @@ function renderHistoryTableCdha() {
       </td>
       <td class="p-2.5 align-top">
         <div class="font-medium text-slate-800">${r.TenBacSi ? 'CĐ: BS. ' + escCd(r.TenBacSi) : '—'}</div>
-        ${r.BacSiDocPhim ? `<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">Đọc: BS. ${escCd(r.BacSiDocPhim)}</div>` : '<div class="text-[10px] text-amber-700 mt-0.5">⏳ Chờ BS đọc phim</div>'}
+        ${r.BacSiDocPhim ? `<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">Đọc: BS. ${escCd(r.BacSiDocPhim)}</div>` : (isSigned ? '<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">✓ Đã ký kết luận</div>' : '<div class="text-[10px] text-amber-700 mt-0.5">⏳ Chờ BS đọc phim</div>')}
       </td>
       <td class="p-2.5 align-top">
         ${r.nhan_xet_bs_cdha ? `<div class="font-semibold text-slate-800 line-clamp-2">${escCd(r.nhan_xet_bs_cdha)}</div>` : (r.mo_ta_cdha ? `<div class="text-slate-600 line-clamp-2">KTV: ${escCd(r.mo_ta_cdha)}</div>` : '<span class="text-slate-400">—</span>')}
@@ -1346,7 +1361,25 @@ async function submitCdhaWalkin() {
   }
 }
 
+async function loadMyCdhaSchedule() {
+  if (typeof window.loadMyShiftSchedule === 'function') {
+    await window.loadMyShiftSchedule({
+      listElId: 'cdSchedList',
+      statsElId: 'cdSchedStats',
+      dateInputId: 'cd_sched_date',
+      badgeElId: 'cd_btn_sched',
+    });
+    const mainBadge = document.getElementById('cd_btn_sched');
+    const pendingBadge = document.getElementById('cd_btn_sched_pending');
+    if (mainBadge && pendingBadge) pendingBadge.textContent = mainBadge.textContent;
+  }
+}
+
 loadPendingCdha();
-setInterval(() => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) loadPendingCdha(); }, 8000);
+loadMyCdhaSchedule();
+setInterval(() => {
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
+  if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) loadPendingCdha();
+}, 15000);
 </script>
 @endsection

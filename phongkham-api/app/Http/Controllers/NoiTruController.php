@@ -147,7 +147,7 @@ class NoiTruController extends Controller
                 // Nhập viện đột xuất không cần lịch khám trước -> tự tạo hồ sơ lượt khám trực tiếp
                 $today = now()->toDateString();
                 $llvId = DB::table('lichlamviec')
-                    ->whereDate('Ngay', $today)
+                    ->where('Ngay', $today)
                     ->where('trang_thai', '!=', 'da_huy')
                     ->orderBy('MaLichLamViec')
                     ->value('MaLichLamViec')
@@ -382,8 +382,8 @@ class NoiTruController extends Controller
         if (!$nhapVien) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy hồ sơ nhập viện'], 404);
         }
-        if ($nhapVien->TrangThai === 'da_xuat_vien') {
-            return response()->json(['success' => false, 'message' => 'Bệnh nhân đã xuất viện trước đó'], 422);
+        if (in_array($nhapVien->TrangThai, ['da_xuat_vien', 'cho_quyet_toan'], true)) {
+            return response()->json(['success' => false, 'message' => 'Bệnh nhân đã được cho xuất viện hoặc đang chờ quyết toán'], 422);
         }
 
         // Ràng buộc nghiệp vụ: Không cho xuất viện khi còn phiếu XN/CĐHA chưa có kết quả (trừ chuyển viện / tự xin ra)
@@ -419,6 +419,12 @@ class NoiTruController extends Controller
             DB::table('nhapvien')
                 ->where('MaNhapVien', $maNhapVien)
                 ->update(['TrangThai' => 'cho_quyet_toan']);
+
+            if (!empty($nhapVien->MaGiuong)) {
+                DB::table('giuongbenh')
+                    ->where('MaGiuong', $nhapVien->MaGiuong)
+                    ->update(['TrangThai' => 'bao_tri']);
+            }
 
             DB::table('lich_su_chuyen_giuong')
                 ->where('MaNhapVien', $maNhapVien)
@@ -574,7 +580,7 @@ class NoiTruController extends Controller
         }
 
         if ($request->filled('ngay')) {
-            $query->whereDate('pct.ngay', $request->string('ngay')->toString());
+            $query->where('pct.ngay', $request->string('ngay')->toString());
         }
         if ($request->filled('tu_ngay') && $request->filled('den_ngay')) {
             $query->whereBetween('pct.ngay', [
@@ -587,6 +593,9 @@ class NoiTruController extends Controller
         }
         if ($request->filled('loai_truc')) {
             $query->where('pct.loai_truc', $request->string('loai_truc')->toString());
+        }
+        if ($request->filled('vai_tro')) {
+            $query->where('tk.VaiTro', $request->string('vai_tro')->toString());
         }
 
         $rows = $query->limit(150)->get();
@@ -651,7 +660,7 @@ class NoiTruController extends Controller
             )));
             $monthDuties = empty($deptAccIds) ? collect() : DB::table('phan_cong_truc')
                 ->whereIn('MaTaiKhoan', $deptAccIds)
-                ->whereDate('ngay', '>=', $monthStart)
+                ->where('ngay', '>=', $monthStart)
                 ->get()
                 ->groupBy('MaTaiKhoan');
 
@@ -730,15 +739,37 @@ class NoiTruController extends Controller
             'loai_truc' => 'nullable|in:thuong,cuoi_tuan,ngay_le',
         ]);
 
-        DB::table('phan_cong_truc')->updateOrInsert(
-            ['MaTaiKhoan' => $v['MaTaiKhoan'], 'ngay' => $v['ngay'], 'MaCa' => $v['MaCa']],
-            [
-                'MaKhoa' => $v['MaKhoa'] ?? null,
-                'loai_truc' => $v['loai_truc'] ?? 'thuong',
-                'updated_at' => now(),
-                'created_at' => now(),
-            ]
-        );
+        $onApprovedLeave = DB::table('don_xin_nghi_doi_ca')
+            ->where('MaTaiKhoan', $v['MaTaiKhoan'])
+            ->where('loai', 'nghi_phep')
+            ->where('trang_thai', 'da_duyet')
+            ->where('tu_ngay', '<=', $v['ngay'])
+            ->where('den_ngay', '>=', $v['ngay'])
+            ->exists();
+        if ($onApprovedLeave) {
+            return response()->json(['success' => false, 'message' => 'Nhân sự đang có đơn nghỉ phép đã duyệt trong ngày này'], 422);
+        }
+
+        $dupDuty = DB::table('phan_cong_truc')
+            ->where('MaTaiKhoan', $v['MaTaiKhoan'])
+            ->where('ngay', $v['ngay'])
+            ->where('MaCa', $v['MaCa'])
+            ->exists();
+        if ($dupDuty) {
+            return response()->json(['success' => false, 'message' => 'Nhân sự này đã được phân công trực ca này trong ngày rồi'], 422);
+        }
+
+        DB::table('phan_cong_truc')->insert([
+            'MaTaiKhoan' => $v['MaTaiKhoan'],
+            'ngay' => $v['ngay'],
+            'MaCa' => $v['MaCa'],
+            'MaKhoa' => $v['MaKhoa'] ?? null,
+            'loai_truc' => $v['loai_truc'] ?? 'thuong',
+            'da_xac_nhan' => 0,
+            'xac_nhan_luc' => null,
+            'updated_at' => now(),
+            'created_at' => now(),
+        ]);
 
         return response()->json(['success' => true, 'message' => 'Đã phân công lịch trực thành công'], 201);
     }
@@ -749,15 +780,21 @@ class NoiTruController extends Controller
      */
     public function confirmDuty(Request $request, $id)
     {
-        $updated = DB::table('phan_cong_truc')->where('id', $id)->update([
+        $account = $request->attributes->get('auth_account');
+        $row = DB::table('phan_cong_truc')->where('id', $id)->first();
+        if (!$row) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy ca trực'], 404);
+        }
+        if ($account && (int) $row->MaTaiKhoan !== (int) $account->MaTaiKhoan && $account->VaiTro !== 'admin') {
+            return response()->json(['success' => false, 'message' => 'Bạn chỉ có thể xác nhận ca làm việc của chính mình'], 403);
+        }
+
+        DB::table('phan_cong_truc')->where('id', $id)->update([
             'da_xac_nhan' => true,
             'xac_nhan_luc' => now(),
             'updated_at' => now(),
         ]);
-        if (!$updated) {
-            return response()->json(['success' => false, 'message' => 'Không tìm thấy ca trực'], 404);
-        }
-        return response()->json(['success' => true, 'message' => 'Đã xác nhận ca trực']);
+        return response()->json(['success' => true, 'message' => 'Đã xác nhận nhận ca làm việc']);
     }
 
     /**
@@ -1160,7 +1197,7 @@ class NoiTruController extends Controller
             ->leftJoin('phongbenh as pb', 'gb.MaPhong', '=', 'pb.MaPhong')
             ->leftJoin('xuatvien as xv', 'nv.MaNhapVien', '=', 'xv.MaNhapVien')
             ->where('nv.MaNhapVien', $maNhapVien)
-            ->select('nv.*', 'lk.MaBenhNhan', 'bn.MaTaiKhoan as PatientAccountId', 'pb.GiaPhong', 'pb.duoc_bhyt_chi_tra', 'xv.NgayXuatVien')
+            ->select('nv.*', 'lk.MaBenhNhan', 'bn.BHYT', 'bn.MaTaiKhoan as PatientAccountId', 'pb.GiaPhong', 'pb.duoc_bhyt_chi_tra', 'xv.NgayXuatVien')
             ->first();
 
         if (!$nv) {
@@ -1181,10 +1218,12 @@ class NoiTruController extends Controller
                 ->first();
 
             $bhyt = 0.0;
-            if ($hd && !empty($hd->he_so_tuyen)) {
-                $mucHuong = DB::table('bhyt')->where('MaBenhNhan', $nv->MaBenhNhan)->orderByDesc('MaBHYT')->value('MucHuong') ?? 80;
+            $bhytCard = DB::table('bhyt')->where('MaBenhNhan', $nv->MaBenhNhan)->orderByDesc('MaBHYT')->first();
+            $hasBhyt = !empty($bhytCard) || !empty($nv->BHYT);
+            if ($hasBhyt && $hd && !empty($hd->he_so_tuyen)) {
+                $mucHuong = $bhytCard->MucHuong ?? 80;
                 $bhyt = round($bd['chi_phi_trong_bhyt'] * ($mucHuong / 100.0) * (float) $hd->he_so_tuyen, 2);
-            } elseif ($hd) {
+            } elseif ($hasBhyt && $hd) {
                 $bhyt = min((float) ($hd->GiamBHYT ?? 0), $bd['chi_phi_trong_bhyt']);
             }
 

@@ -315,12 +315,16 @@ class BlockerRemediationSupTest extends TestCase
         $email = $acc['email'];
         $emailNorm = strtolower(trim($email));
 
-        // 1) Gửi OTP quên mật khẩu -> 200, không lộ OTP trong response
+        // 1) Gửi OTP quên mật khẩu -> 200, không lộ OTP trong response, lưu dạng SHA-256 trong DB
         $res1 = $this->postJson('/forgot-password', ['email' => $email])->assertStatus(200);
-        $otp1 = (string) DB::table('taikhoan')->where('MaTaiKhoan', $acc['id'])->value('otp_reset_code');
+        Mail::assertSent(OtpResetPasswordMail::class);
+        $otp1 = Mail::sent(OtpResetPasswordMail::class)->last()->otpCode;
         $this->assertMatchesRegularExpression('/^\d{6}$/', $otp1);
         $this->assertStringNotContainsString($otp1, (string) $res1->getContent());
-        Mail::assertSent(OtpResetPasswordMail::class);
+        $this->assertEquals(
+            hash('sha256', $otp1),
+            (string) DB::table('taikhoan')->where('MaTaiKhoan', $acc['id'])->value('otp_reset_code')
+        );
 
         // 2) Cooldown gửi lại trong 60s -> 429
         $this->postJson('/forgot-password', ['email' => $email])->assertStatus(429);
@@ -351,10 +355,10 @@ class BlockerRemediationSupTest extends TestCase
         // 4) OTP mới vô hiệu OTP cũ
         Cache::forget('reset_otp_cooldown_' . sha1($emailNorm));
         $this->postJson('/forgot-password', ['email' => $email])->assertStatus(200);
-        $otp2 = (string) DB::table('taikhoan')->where('MaTaiKhoan', $acc['id'])->value('otp_reset_code');
+        $otp2 = Mail::sent(OtpResetPasswordMail::class)->last()->otpCode;
         Cache::forget('reset_otp_cooldown_' . sha1($emailNorm));
         $this->postJson('/forgot-password', ['email' => $email])->assertStatus(200);
-        $otp3 = (string) DB::table('taikhoan')->where('MaTaiKhoan', $acc['id'])->value('otp_reset_code');
+        $otp3 = Mail::sent(OtpResetPasswordMail::class)->last()->otpCode;
         if ($otp2 !== $otp3) {
             $this->postJson('/reset-password', [
                 'email' => $email,

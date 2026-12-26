@@ -871,6 +871,21 @@ class BacSiFeatureController extends Controller
             return response()->json(['success' => false, 'message' => 'Không tìm thấy đơn'], 404);
         }
 
+        if ($v['trang_thai'] === 'da_duyet' && $row->loai === 'doi_ca' && $row->phan_cong_truc_id && $row->nguoi_nhan_thay_id) {
+            $duty = DB::table('phan_cong_truc')->where('id', $row->phan_cong_truc_id)->first();
+            if ($duty) {
+                $dupDuty = DB::table('phan_cong_truc')
+                    ->where('MaTaiKhoan', $row->nguoi_nhan_thay_id)
+                    ->whereDate('ngay', $duty->ngay)
+                    ->where('MaCa', $duty->MaCa)
+                    ->where('id', '!=', $duty->id)
+                    ->exists();
+                if ($dupDuty) {
+                    return response()->json(['success' => false, 'message' => 'Nhân sự nhận thay đã có ca trực trùng trong ngày/ca này'], 422);
+                }
+            }
+        }
+
         DB::transaction(function () use ($row, $v, $account, $id) {
             DB::table('don_xin_nghi_doi_ca')->where('id', $id)->update([
                 'trang_thai' => $v['trang_thai'],

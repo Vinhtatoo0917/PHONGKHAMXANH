@@ -125,7 +125,8 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
     return _visits.where((v) {
       final st = v['TrangThai']?.toString() ?? '';
       if (_visitFilter == 'completed' && st != 'completed') return false;
-      if (_visitFilter == 'active' && (st == 'completed' || st == 'cancelled' || st == 'rejected')) return false;
+      if (_visitFilter == 'active' && (st == 'completed' || st == 'cancelled' || st == 'rejected' || st == 'vang_mat' || st == 'no-show')) return false;
+      if (_visitFilter == 'cancelled' && st != 'cancelled' && st != 'rejected' && st != 'vang_mat' && st != 'no-show') return false;
 
       if (q.isNotEmpty) {
         final bs = (v['TenBacSi']?.toString() ?? '').toLowerCase();
@@ -444,6 +445,11 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
             child: Column(
               children: [
                 _buildHeader(),
+                if (_profiles.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                    child: _buildProfileSwitcher(),
+                  ),
                 Expanded(
                   child: _loading
                       ? const Center(child: CircularProgressIndicator(color: _brandBlue))
@@ -467,9 +473,8 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
                                   color: _brandBlue,
                                   onRefresh: _loadBook,
                                   child: ListView(
-                                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                                     children: [
-                                      if (_profiles.length > 1) _buildProfileSwitcher(),
                                       _buildHealthIdCard(),
                                       const SizedBox(height: 14),
                                       _buildMedicalBackgroundCard(),
@@ -549,7 +554,7 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
 
   Widget _buildProfileSwitcher() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 4),
       child: SizedBox(
         height: 36,
         child: ListView.separated(
@@ -751,10 +756,11 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
 
   Widget _buildHistoryHeader() {
     final completedCount = _visits.where((v) => v['TrangThai'] == 'completed').length;
-    final activeCount = _visits.where((v) {
+    final cancelledCount = _visits.where((v) {
       final s = v['TrangThai']?.toString() ?? '';
-      return s != 'completed' && s != 'cancelled' && s != 'rejected';
+      return s == 'cancelled' || s == 'rejected' || s == 'vang_mat' || s == 'no-show';
     }).length;
+    final activeCount = _visits.length - completedCount - cancelledCount;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -784,14 +790,21 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            _visitFilterPill('all', 'Tất cả (${_visits.length})'),
-            const SizedBox(width: 7),
-            _visitFilterPill('completed', 'Hoàn tất ($completedCount)'),
-            const SizedBox(width: 7),
-            _visitFilterPill('active', 'Đang xử lý ($activeCount)'),
-          ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _visitFilterPill('all', 'Tất cả (${_visits.length})'),
+              const SizedBox(width: 7),
+              _visitFilterPill('completed', 'Hoàn tất ($completedCount)'),
+              const SizedBox(width: 7),
+              _visitFilterPill('active', 'Đang xử lý ($activeCount)'),
+              if (cancelledCount > 0) ...[
+                const SizedBox(width: 7),
+                _visitFilterPill('cancelled', 'Đã hủy ($cancelledCount)'),
+              ],
+            ],
+          ),
         ),
       ],
     );
@@ -819,8 +832,14 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
     final isDone = st == 'completed';
     final statusColor = isDone ? _emerald : (st == 'cancelled' ? const Color(0xFFDC2626) : _brandBlue);
     final statusLabel = isDone ? 'Hoàn tất' : (st == 'examining' ? 'Đang khám' : (st == 'cancelled' ? 'Đã hủy' : 'Đang xử lý'));
-    final drugs = List<Map<String, dynamic>>.from(v['don_thuoc'] ?? []);
-    final labs = List<Map<String, dynamic>>.from(v['can_lam_sang'] ?? []);
+    final drugs = (v['don_thuoc'] is List ? v['don_thuoc'] as List : [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final labs = (v['can_lam_sang'] is List ? v['can_lam_sang'] as List : [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
     final hasVitals = v['nhiet_do'] != null || v['huyet_ap_tam_thu'] != null || v['spo2'] != null;
 
     return Container(

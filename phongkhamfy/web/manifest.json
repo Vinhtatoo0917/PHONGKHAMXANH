@@ -3,9 +3,9 @@
     "short_name": "MediCore",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#072E54",
+    "theme_color": "#0A4D7C",
+    "description": "Ứng dụng Bệnh viện MediCore",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

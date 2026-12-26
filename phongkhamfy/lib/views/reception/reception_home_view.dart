@@ -37,7 +37,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
     super.initState();
     _loadToday();
     _rtTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(seconds: 12),
       (_) => _loadToday(silent: true),
     );
   }
@@ -55,7 +55,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
       case 'pending':
         return 'Chờ xác nhận';
       case 'confirmed':
-        return checkedIn ? 'Đã check-in • Chờ khám' : 'Đã đặt • Chờ check-in';
+        return checkedIn ? 'Đã tiếp nhận • Chờ khám' : 'Đã cấp STT • Chờ khám';
       case 'examining':
         return 'Đang khám';
       case 'cho_ket_qua_xn':
@@ -92,31 +92,12 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
     }
   }
 
-  Future<void> _scanQrForLookup() async {
-    final scanned = await QrCameraScannerDialog.scan(
-      context,
-      title: 'Quét mã QR Check-in / CCCD',
-      hintText: 'Đưa mã QR lịch khám (MEDICORE:LK:...) hoặc QR CCCD vào khung ngắm',
-    );
-    if (scanned == null || scanned.trim().isEmpty || !mounted) return;
-    var query = scanned.trim();
-    // Nếu quét trúng QR CCCD gắn chip (079...|...|Tên|...) -> lấy số CCCD để tra cứu
-    if (query.contains('|') && !query.startsWith('MEDICORE:')) {
-      final parts = query.split('|');
-      if (parts.isNotEmpty && parts.first.trim().isNotEmpty) {
-        query = parts.first.trim();
-      }
-    }
-    _lookupCtrl.text = query;
-    await _lookupAndOpenCheckIn();
-  }
-
   Future<void> _lookupAndOpenCheckIn() async {
     final q = _lookupCtrl.text.trim();
     if (q.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Vui lòng nhập SĐT, CCCD, Mã lịch khám hoặc quét mã QR để tìm kiếm.'),
+          content: Text('Vui lòng nhập SĐT, CCCD hoặc Mã lịch khám để tìm kiếm.'),
         ),
       );
       return;
@@ -283,7 +264,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                                 : 'Không có BHYT (Khám dịch vụ)',
                           ),
                           const Divider(height: 14),
-                          _infoLine('Mã lịch khám', '#${selected['MaLichKham']} (${selected['MaQR'] ?? ''})'),
+                          _infoLine('Mã lịch khám', '#${selected['MaLichKham']}'),
                           _infoLine('Bác sĩ / Khoa', 'BS. ${selected['TenBacSi'] ?? '-'} (${selected['ChuyenKhoa'] ?? '-'})'),
                           _infoLine('Phòng / Ca khám', '${selected['TenPhong'] ?? 'Chờ xếp phòng'} • ${selected['TenCa'] ?? '-'} (${selected['Ngay'] ?? ''})'),
                           _infoLine('Lý do khám', '${selected['ly_do_kham'] ?? 'Chưa ghi nhận'}'),
@@ -327,7 +308,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          'Bệnh nhân đã check-in lúc ${selected['ThoiDiemCheckIn']} • STT #${selected['SoThuTu'] ?? '-'}',
+                          'Bệnh nhân đã tiếp nhận lúc ${selected['ThoiDiemCheckIn']} • STT #${selected['SoThuTu'] ?? '-'}',
                           style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.green),
                         ),
                       ),
@@ -375,7 +356,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                             if (!mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text(res['message']?.toString() ?? 'Check-in thành công'),
+                                content: Text(res['message']?.toString() ?? 'Tiếp nhận thành công'),
                                 backgroundColor: res['success'] == true ? AppColors.success : AppColors.danger,
                               ),
                             );
@@ -392,13 +373,13 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                             if (ctx.mounted) setDlg(() => submitting = false);
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Lỗi check-in: $e'), backgroundColor: AppColors.danger),
+                                SnackBar(content: Text('Lỗi tiếp nhận: $e'), backgroundColor: AppColors.danger),
                               );
                             }
                           }
                         },
                   icon: const Icon(Icons.how_to_reg_rounded, size: 18),
-                  label: Text(submitting ? 'Đang xử lý...' : 'Xác nhận Check-in & Cấp STT'),
+                  label: Text(submitting ? 'Đang xử lý...' : 'Xác nhận tiếp nhận'),
                 ),
             ],
           );
@@ -467,7 +448,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
         ('Dịch vụ đăng ký', item['TenDichVu'].toString()),
       ('Đối tượng', isPriority ? '${item['doi_tuong_uu_tien'] ?? 'Ưu tiên'}' : 'Thường'),
       ('BHYT', (item['BHYT']?.toString() ?? '').isNotEmpty ? item['BHYT'].toString() : 'Không (Dịch vụ)'),
-      ('Trạng thái', checkedIn ? 'Đã check-in (${item['ThoiDiemCheckIn']})' : 'Chờ check-in'),
+      ('Trạng thái', checkedIn ? 'Đã tiếp nhận (${item['ThoiDiemCheckIn']})' : 'Đã cấp STT trực tiếp'),
     ];
     const footer = 'Vui lòng đi theo đúng lộ trình 6 bước trên. Giữ phiếu này đến khi hoàn tất nhận thuốc.';
 
@@ -546,8 +527,10 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
   }
 
   Future<void> _openCreatePatientDialog() async {
-    final createdSdt = await showDialog<String>(
+    final createdSdt = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => const _CreatePatientDialog(),
     );
     if (createdSdt != null && createdSdt.isNotEmpty && mounted) {
@@ -766,15 +749,20 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
   }
 
   Future<void> _openWalkInDialog({String initialQuery = ''}) async {
-    final booked = await showDialog<bool>(
+    final booked = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
       builder: (_) => _WalkInReceptionDialog(
         initialQuery: initialQuery,
         onPrintTicket: _printSttTicket,
         onCreateNewPatient: () async {
-          final sdt = await showDialog<String>(
+          final sdt = await showModalBottomSheet<String>(
             context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
             builder: (_) => const _CreatePatientDialog(),
           );
           return sdt;
@@ -1090,6 +1078,51 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
     }
   }
 
+  Widget _quickActionPill(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFDCE4EE)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: const Color(0xFF0A4D7C)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF102A43)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String key) {
+    final selected = _filter == key;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: selected ? Colors.white : const Color(0xFF102A43),
+        ),
+      ),
+      selected: selected,
+      selectedColor: const Color(0xFF0A4D7C),
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? Colors.transparent : const Color(0xFFDCE4EE)),
+      onSelected: (_) => setState(() => _filter = key),
+    );
+  }
+
   Widget _buildCheckInTab() {
     final checkedInCount = _todayList
         .where((e) =>
@@ -1138,82 +1171,104 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
       return true;
     }).toList();
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 16),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: MediCoreResponsiveStats(
-            children: [
-              MediCoreStatCard(
-                label: 'Tổng lịch',
-                value: '${_todayList.length}',
-                icon: Icons.calendar_today_rounded,
-                color: AppColors.primary,
-              ),
-              MediCoreStatCard(
-                label: 'Chưa check-in',
-                value: '$waitingCount',
-                icon: Icons.schedule_rounded,
-                color: AppColors.warning,
-              ),
-              MediCoreStatCard(
-                label: 'Đã check-in',
-                value: '$checkedInCount',
-                icon: Icons.how_to_reg_rounded,
-                color: AppColors.success,
-              ),
-              MediCoreStatCard(
-                label: 'Đang khám / Xong',
-                value: '${examiningCount + completedCount}',
-                icon: Icons.medical_services_rounded,
-                color: Colors.indigo,
-              ),
-            ],
+    return RefreshIndicator(
+      onRefresh: _loadToday,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: MediCoreResponsiveStats(
+              children: [
+                MediCoreStatCard(
+                  label: 'Tổng lịch',
+                  value: '${_todayList.length}',
+                  icon: Icons.calendar_today_rounded,
+                  color: const Color(0xFF0A4D7C),
+                ),
+                MediCoreStatCard(
+                  label: 'Chờ khám (STT)',
+                  value: '$waitingCount',
+                  icon: Icons.schedule_rounded,
+                  color: const Color(0xFFD97706),
+                ),
+                MediCoreStatCard(
+                  label: 'Đã tiếp nhận',
+                  value: '$checkedInCount',
+                  icon: Icons.how_to_reg_rounded,
+                  color: const Color(0xFF0F766E),
+                ),
+                MediCoreStatCard(
+                  label: 'Đang khám',
+                  value: '${examiningCount + completedCount}',
+                  icon: Icons.medical_services_rounded,
+                  color: const Color(0xFF2563EB),
+                ),
+              ],
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                color: Colors.indigo.withValues(alpha: 0.04),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: AppDecor.card,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Tra cứu & Đối chiếu Check-in (SĐT / CCCD / Mã QR / Mã LK)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      const Row(
+                        children: [
+                          Icon(Icons.search_rounded, size: 18, color: Color(0xFF0A4D7C)),
+                          SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              'Tra cứu & Đối chiếu Check-in',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF102A43)),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final isNarrow = constraints.maxWidth < 520;
                           final inputField = TextField(
                             controller: _lookupCtrl,
                             onSubmitted: (_) => _lookupAndOpenCheckIn(),
-                            decoration: const InputDecoration(
-                              hintText: 'Nhập SĐT, số CCCD, #Mã LK hoặc mã QR...',
-                              prefixIcon: Icon(Icons.person_search_rounded),
+                            decoration: InputDecoration(
+                              hintText: 'Nhập SĐT, CCCD hoặc #Mã lịch khám...',
+                              hintStyle: const TextStyle(color: Color(0xFF9FB3C8), fontSize: 13.5),
+                              prefixIcon: const Icon(Icons.person_search_rounded, color: Color(0xFF0A4D7C), size: 20),
                               isDense: true,
                               filled: true,
-                              fillColor: Colors.white,
-                              border: OutlineInputBorder(),
+                              fillColor: const Color(0xFFF6F8FB),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(color: Color(0xFFDCE4EE)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(color: Color(0xFFDCE4EE)),
+                              ),
                             ),
                           );
-                          final qrBtn = OutlinedButton.icon(
-                            onPressed: _lookingUp ? null : _scanQrForLookup,
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                            label: const Text('Quét QR Camera'),
-                          );
-                          final searchBtn = ElevatedButton.icon(
+                          final searchBtn = FilledButton.icon(
                             onPressed: _lookingUp ? null : _lookupAndOpenCheckIn,
-                            icon: const Icon(Icons.search_rounded, size: 18),
-                            label: Text(_lookingUp ? 'Đang tìm...' : 'Tìm lịch đặt'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF0A4D7C),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.search_rounded, size: 17),
+                            label: Text(
+                              _lookingUp ? 'Đang tìm...' : 'Tìm lịch',
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                            ),
                           );
                           if (isNarrow) {
                             return Column(
@@ -1221,19 +1276,13 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                               children: [
                                 inputField,
                                 const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [qrBtn, searchBtn],
-                                ),
+                                searchBtn,
                               ],
                             );
                           }
                           return Row(
                             children: [
                               Expanded(child: inputField),
-                              const SizedBox(width: 8),
-                              qrBtn,
                               const SizedBox(width: 8),
                               searchBtn,
                             ],
@@ -1243,134 +1292,109 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                     ],
                   ),
                 ),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _openWalkInDialog(),
-                    icon: const Icon(Icons.event_available_rounded, size: 18),
-                    label: const Text('Đặt lịch quầy'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _openCreatePatientDialog,
-                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                    label: const Text('Tạo BN mới'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _openEditIdentityDialog,
-                    icon: const Icon(Icons.badge_outlined, size: 18),
-                    label: const Text('Sửa CCCD'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _openProvisionAccountDialog,
-                    icon: const Icon(Icons.phonelink_setup_rounded, size: 18),
-                    label: const Text('Cấp TK App'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.date_range_rounded, size: 18),
-                    label: Text('Ngày: $_selectedDate'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _quickActionPill(Icons.event_available_rounded, 'Đặt lịch quầy', () => _openWalkInDialog()),
+                    _quickActionPill(Icons.person_add_alt_1_rounded, 'Tạo BN mới', _openCreatePatientDialog),
+                    _quickActionPill(Icons.badge_outlined, 'Sửa CCCD', _openEditIdentityDialog),
+                    _quickActionPill(Icons.phonelink_setup_rounded, 'Cấp TK App', _openProvisionAccountDialog),
+                    _quickActionPill(Icons.date_range_rounded, 'Ngày: $_selectedDate', _pickDate),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow = constraints.maxWidth < 520;
+                    final searchBox = TextField(
                       controller: _searchCtrl,
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        hintText: 'Lọc nhanh tên BN, SĐT, CCCD, bác sĩ, STT, mã lịch...',
-                        prefixIcon: const Icon(Icons.search_rounded),
+                        hintText: 'Lọc tên, SĐT, CCCD, STT, mã lịch...',
+                        hintStyle: const TextStyle(color: Color(0xFF9FB3C8), fontSize: 13),
+                        prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF627D98), size: 20),
                         isDense: true,
                         filled: true,
                         fillColor: Colors.white,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                         ),
                       ),
-                    ),
-                  ),
-                  if (doctorsMap.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<int?>(
-                        initialValue: doctorsMap.containsKey(_selectedDoctorId) ? _selectedDoctorId : null,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          filled: true,
-                          fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        items: [
-                          const DropdownMenuItem<int?>(value: null, child: Text('Tất cả bác sĩ')),
-                          ...doctorsMap.entries.map(
-                            (e) => DropdownMenuItem<int?>(
-                              value: e.key,
-                              child: Text('BS. ${e.value}', overflow: TextOverflow.ellipsis),
+                    );
+                    final doctorBox = doctorsMap.isEmpty
+                        ? null
+                        : DropdownButtonFormField<int?>(
+                            initialValue: doctorsMap.containsKey(_selectedDoctorId) ? _selectedDoctorId : null,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: true,
+                              fillColor: Colors.white,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
                             ),
-                          ),
+                            items: [
+                              const DropdownMenuItem<int?>(value: null, child: Text('Tất cả bác sĩ')),
+                              ...doctorsMap.entries.map(
+                                (e) => DropdownMenuItem<int?>(
+                                  value: e.key,
+                                  child: Text('BS. ${e.value}', overflow: TextOverflow.ellipsis),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) => setState(() => _selectedDoctorId = v),
+                          );
+                    if (isNarrow || doctorBox == null) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          searchBox,
+                          if (doctorBox != null) ...[
+                            const SizedBox(height: 8),
+                            doctorBox,
+                          ],
                         ],
-                        onChanged: (v) => setState(() => _selectedDoctorId = v),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(flex: 3, child: searchBox),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 2, child: doctorBox),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    ChoiceChip(
-                      label: Text('Tất cả (${_todayList.length})'),
-                      selected: _filter == 'all',
-                      onSelected: (_) => setState(() => _filter = 'all'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: Text('Chưa đến ($waitingCount)'),
-                      selected: _filter == 'waiting',
-                      onSelected: (_) => setState(() => _filter = 'waiting'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: Text('Đã check-in ($checkedInCount)'),
-                      selected: _filter == 'checked_in',
-                      onSelected: (_) => setState(() => _filter = 'checked_in'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: Text('Đang khám ($examiningCount)'),
-                      selected: _filter == 'examining',
-                      onSelected: (_) => setState(() => _filter = 'examining'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: Text('Hoàn tất ($completedCount)'),
-                      selected: _filter == 'completed',
-                      onSelected: (_) => setState(() => _filter = 'completed'),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: Text('Ưu tiên ($priorityCount)'),
-                      selected: _filter == 'priority',
-                      onSelected: (_) => setState(() => _filter = 'priority'),
-                    ),
+                    _filterChip('Tất cả (${_todayList.length})', 'all'),
+                    _filterChip('Chưa đến ($waitingCount)', 'waiting'),
+                    _filterChip('Đã tiếp nhận ($checkedInCount)', 'checked_in'),
+                    _filterChip('Đang khám ($examiningCount)', 'examining'),
+                    _filterChip('Hoàn tất ($completedCount)', 'completed'),
+                    _filterChip('Ưu tiên ($priorityCount)', 'priority'),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         _loading
             ? const Padding(
                 padding: EdgeInsets.all(32),
@@ -1423,7 +1447,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '#${item['MaLichKham']} • ${item['TenPhong'] ?? 'Chờ phòng'} • Ca: ${item['TenCa'] ?? '-'} • ${checkedIn ? "Check-in: ${item['ThoiDiemCheckIn']}" : "Chưa check-in"}',
+                                            '#${item['MaLichKham']} • ${item['TenPhong'] ?? 'Chờ phòng'} • Ca: ${item['TenCa'] ?? '-'} • ${checkedIn ? "Tiếp nhận: ${item['ThoiDiemCheckIn']}" : "Đã cấp STT"}',
                                             style: AppText.caption,
                                           ),
                                           if ((item['sdt'] ?? '').toString().isNotEmpty ||
@@ -1449,7 +1473,6 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                                 if (isPriority ||
                                     hasBhyt ||
                                     hasReferral ||
-                                    item['loai_kham'] == 'video_call' ||
                                     (item['quan_he'] != null && item['quan_he'] != 'ban_than') ||
                                     st == 'vang_mat') ...[
                                   const SizedBox(height: 6),
@@ -1471,11 +1494,6 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                                         const MediCoreBadge(
                                           text: 'CHUYỂN TUYẾN',
                                           color: Colors.blue,
-                                        ),
-                                      if (item['loai_kham'] == 'video_call')
-                                        const MediCoreBadge(
-                                          text: 'VIDEO CALL',
-                                          color: Colors.purple,
                                         ),
                                       if (item['quan_he'] != null && item['quan_he'] != 'ban_than')
                                         MediCoreBadge(
@@ -1554,6 +1572,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                       },
                     ),
       ],
+      ),
     );
   }
 
@@ -1801,22 +1820,68 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Tổng quan Lễ tân hôm nay',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF072E54), Color(0xFF0A4D7C), Color(0xFF0E7C94)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF072E54).withValues(alpha: 0.18),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _pickDate,
-                icon: const Icon(Icons.date_range_rounded, size: 17),
-                label: Text(_selectedDate),
-              ),
-            ],
+              ],
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tổng quan Lễ tân',
+                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Điều phối tiếp nhận & check-in tại quầy',
+                        style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: _pickDate,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.date_range_rounded, size: 15, color: Colors.white),
+                        const SizedBox(width: 5),
+                        Text(
+                          _selectedDate,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           MediCoreResponsiveStats(
             children: [
               MediCoreStatCard(
@@ -1826,13 +1891,13 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                 color: AppColors.primary,
               ),
               MediCoreStatCard(
-                label: 'Chờ check-in',
+                label: 'Chờ khám (STT)',
                 value: '$waiting',
                 icon: Icons.schedule_rounded,
                 color: AppColors.warning,
               ),
               MediCoreStatCard(
-                label: 'Đã check-in',
+                label: 'Đã tiếp nhận',
                 value: '$checkedIn',
                 icon: Icons.how_to_reg_rounded,
                 color: AppColors.success,
@@ -1870,12 +1935,7 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      ElevatedButton.icon(
-                        onPressed: _scanQrForLookup,
-                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                        label: const Text('Quét QR Check-in'),
-                      ),
-                      OutlinedButton.icon(
+                      FilledButton.icon(
                         onPressed: () => _openWalkInDialog(),
                         icon: const Icon(Icons.event_available_rounded, size: 18),
                         label: const Text('Đặt lịch quầy (4 bước)'),
@@ -1957,13 +2017,15 @@ class _ReceptionHomeViewState extends State<ReceptionHomeView> {
     return MediCoreShell(
       title: 'Bệnh viện MediCore',
       roleLabel: 'Lễ tân & Tiếp nhận',
-      accentColor: Colors.indigo,
+      accentColor: const Color(0xFF0A4D7C),
       onRefresh: _loadToday,
       onLogout: _logout,
-      extraActions: [
-        _buildNotificationBell(),
-        const StaffHrActionButton(),
-      ],
+      extraActions: isMobile
+          ? null
+          : [
+              _buildNotificationBell(),
+              const StaffHrActionButton(),
+            ],
       navItems: isMobile
           ? const [
               MediCoreNavItem(icon: Icons.how_to_reg_rounded, label: 'Check-in'),
@@ -2879,6 +2941,8 @@ class _ReceptionBhytAndAdvanceTabState extends State<_ReceptionBhytAndAdvanceTab
                                       child: Image.network(
                                         url,
                                         fit: BoxFit.contain,
+                                        cacheWidth: 1080,
+                                        gaplessPlayback: true,
                                         errorBuilder: (_, _, _) => SelectableText('Không tải được ảnh xem trước.\nĐường dẫn: $url'),
                                       ),
                                     ),
@@ -3037,78 +3101,147 @@ class _CreatePatientDialogState extends State<_CreatePatientDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Tạo hồ sơ bệnh nhân mới'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
+    return SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 480,
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          child: Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              MediaQuery.of(context).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _cccdQrCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Dán / Quét QR CCCD gắn chip',
-                        hintText: '079...|...|Họ Tên|DDMMYYYY|Nam|Địa chỉ|...',
-                        isDense: true,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Quét QR CCCD bằng Camera',
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
-                    onPressed: _scanCccdQr,
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Tạo hồ sơ bệnh nhân mới',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF102A43)),
                   ),
-                  OutlinedButton(onPressed: _parseQr, child: const Text('Tách QR')),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _hoCtrl, decoration: const InputDecoration(labelText: 'Họ *'))),
-                  const SizedBox(width: 8),
-                  Expanded(child: TextField(controller: _tenCtrl, decoration: const InputDecoration(labelText: 'Tên *'))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(controller: _sdtCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Số điện thoại *')),
-              const SizedBox(height: 8),
-              TextField(controller: _cccdCtrl, decoration: const InputDecoration(labelText: 'Số CCCD')),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _ngaySinhCtrl, decoration: const InputDecoration(labelText: 'Ngày sinh (YYYY-MM-DD)'))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _gioiTinh,
-                      decoration: const InputDecoration(labelText: 'Giới tính'),
-                      items: const [
-                        DropdownMenuItem(value: 'Nam', child: Text('Nam')),
-                        DropdownMenuItem(value: 'Nữ', child: Text('Nữ')),
-                        DropdownMenuItem(value: 'Khác', child: Text('Khác')),
-                      ],
-                      onChanged: (v) => setState(() => _gioiTinh = v ?? 'Nam'),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _cccdQrCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Dán / Quét QR CCCD gắn chip',
+                      hintText: '079...|...|Họ Tên|DDMMYYYY|Nam|Địa chỉ',
+                      isDense: true,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _scanCccdQr,
+                          icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                          label: const Text('Quét QR CCCD'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _parseQr,
+                          child: const Text('Tách thông tin QR'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: _hoCtrl, decoration: const InputDecoration(labelText: 'Họ *'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: _tenCtrl, decoration: const InputDecoration(labelText: 'Tên *'))),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _sdtCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Số điện thoại *'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: _cccdCtrl, decoration: const InputDecoration(labelText: 'Số CCCD')),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _ngaySinhCtrl,
+                    decoration: const InputDecoration(labelText: 'Ngày sinh (YYYY-MM-DD)'),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: _gioiTinh,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Giới tính'),
+                    items: const [
+                      DropdownMenuItem(value: 'Nam', child: Text('Nam')),
+                      DropdownMenuItem(value: 'Nữ', child: Text('Nữ')),
+                      DropdownMenuItem(value: 'Khác', child: Text('Khác')),
+                    ],
+                    onChanged: (v) => setState(() => _gioiTinh = v ?? 'Nam'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: _bhytCtrl, decoration: const InputDecoration(labelText: 'Số thẻ BHYT (nếu có)')),
+                  const SizedBox(height: 10),
+                  TextField(controller: _diaChiCtrl, decoration: const InputDecoration(labelText: 'Địa chỉ')),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _saving ? null : () => Navigator.pop(context),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('Hủy'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: _saving ? null : _submit,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0A4D7C),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: Text(_saving ? 'Đang tạo...' : 'Tạo & Đặt lịch'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: 8),
-              TextField(controller: _bhytCtrl, decoration: const InputDecoration(labelText: 'Số thẻ BHYT (nếu có)')),
-              const SizedBox(height: 8),
-              TextField(controller: _diaChiCtrl, decoration: const InputDecoration(labelText: 'Địa chỉ')),
-            ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Hủy')),
-        FilledButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'Đang tạo...' : 'Tạo & Đặt lịch')),
-      ],
     );
   }
 }
@@ -3434,31 +3567,31 @@ class _WalkInReceptionDialogState extends State<_WalkInReceptionDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
+        TextField(
+          controller: _qCtrl,
+          onSubmitted: (_) => _searchPatients(),
+          decoration: const InputDecoration(
+            labelText: 'Tìm BN (SĐT / CCCD / Mã BN / Mã Sổ)',
+            isDense: true,
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _qCtrl,
-                onSubmitted: (_) => _searchPatients(),
-                decoration: const InputDecoration(
-                  labelText: 'Tìm BN (SĐT / CCCD / Mã BN / Mã Sổ)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'Quét QR CCCD',
-              icon: const Icon(Icons.qr_code_scanner_rounded),
+            OutlinedButton.icon(
               onPressed: _scanPatientQr,
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+              label: const Text('Quét QR'),
             ),
-            IconButton(
-              tooltip: 'Tìm bệnh nhân',
-              icon: _searchingBn
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.search),
+            FilledButton.icon(
               onPressed: _searchingBn ? null : _searchPatients,
+              icon: _searchingBn
+                  ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.search_rounded, size: 17),
+              label: const Text('Tìm BN'),
             ),
             OutlinedButton.icon(
               onPressed: () async {
@@ -3976,74 +4109,124 @@ class _WalkInReceptionDialogState extends State<_WalkInReceptionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Đặt lịch & Tiếp nhận tại quầy (4 bước)'),
-      content: SizedBox(
-        width: 540,
-        child: _loadingInit
-            ? const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 540,
+            maxHeight: MediaQuery.of(context).size.height * 0.90,
+          ),
+          child: Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              MediaQuery.of(context).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Đặt lịch & Tiếp nhận tại quầy (4 bước)',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF102A43)),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: _loadingInit
+                      ? const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()))
+                      : SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildStepHeader(),
+                              const SizedBox(height: 14),
+                              if (_step == 0) _buildStep1Book(),
+                              if (_step == 1) _buildStep2Service(),
+                              if (_step == 2) _buildStep3RoomAndDoctor(),
+                              if (_step == 3) _buildStep4Result(),
+                            ],
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    _buildStepHeader(),
-                    const SizedBox(height: 14),
-                    if (_step == 0) _buildStep1Book(),
-                    if (_step == 1) _buildStep2Service(),
-                    if (_step == 2) _buildStep3RoomAndDoctor(),
-                    if (_step == 3) _buildStep4Result(),
+                    if (_step < 3) ...[
+                      TextButton(
+                        onPressed: _submitting ? null : () => Navigator.pop(context, false),
+                        child: const Text('Đóng'),
+                      ),
+                      if (_step > 0)
+                        OutlinedButton(
+                          onPressed: _submitting ? null : () => setState(() => _step -= 1),
+                          child: const Text('Quay lại'),
+                        ),
+                      if (_step == 0)
+                        FilledButton(
+                          onPressed: _selectedPatient == null ? null : () => setState(() => _step = 1),
+                          child: const Text('Tiếp tục: Chọn loại khám'),
+                        ),
+                      if (_step == 1)
+                        FilledButton(
+                          onPressed: () {
+                            if (_lyDoCtrl.text.trim().isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Vui lòng nhập lý do khám')),
+                              );
+                              return;
+                            }
+                            setState(() => _step = 2);
+                          },
+                          child: const Text('Tiếp tục: Phòng & BS'),
+                        ),
+                      if (_step == 2)
+                        FilledButton.icon(
+                          onPressed: _submitting || _selectedLlvId == null ? null : _submitBooking,
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: Text(_submitting ? 'Đang đặt lịch...' : 'Xác nhận đặt lịch'),
+                        ),
+                    ] else ...[
+                      OutlinedButton.icon(
+                        onPressed: _bookedResult == null ? null : () => widget.onPrintTicket(_bookedResult!),
+                        icon: const Icon(Icons.print_rounded, size: 18),
+                        label: const Text('In phiếu hướng dẫn'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Hoàn tất'),
+                      ),
+                    ],
                   ],
                 ),
-              ),
+              ],
+            ),
+          ),
+        ),
       ),
-      actions: [
-        if (_step < 3) ...[
-          TextButton(
-            onPressed: _submitting ? null : () => Navigator.pop(context, false),
-            child: const Text('Đóng'),
-          ),
-          if (_step > 0)
-            OutlinedButton(
-              onPressed: _submitting ? null : () => setState(() => _step -= 1),
-              child: const Text('Quay lại'),
-            ),
-          if (_step == 0)
-            ElevatedButton(
-              onPressed: _selectedPatient == null ? null : () => setState(() => _step = 1),
-              child: const Text('Tiếp tục: Chọn loại khám'),
-            ),
-          if (_step == 1)
-            ElevatedButton(
-              onPressed: () {
-                if (_lyDoCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Vui lòng nhập lý do khám')),
-                  );
-                  return;
-                }
-                setState(() => _step = 2);
-              },
-              child: const Text('Tiếp tục: Chọn phòng & BS'),
-            ),
-          if (_step == 2)
-            ElevatedButton.icon(
-              onPressed: _submitting || _selectedLlvId == null ? null : _submitBooking,
-              icon: const Icon(Icons.check_rounded, size: 18),
-              label: Text(_submitting ? 'Đang đặt lịch...' : 'Xác nhận đặt lịch'),
-            ),
-        ] else ...[
-          OutlinedButton.icon(
-            onPressed: _bookedResult == null ? null : () => widget.onPrintTicket(_bookedResult!),
-            icon: const Icon(Icons.print_rounded, size: 18),
-            label: const Text('In phiếu hướng dẫn lộ trình'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Hoàn tất'),
-          ),
-        ],
-      ],
     );
   }
 }

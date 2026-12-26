@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="685" viewBox="0 0 960 685">
+  <rect x="0" y="0" width="960" height="685" fill="#FFFFFF"/>
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+      <path d="M0,1 L9,5 L0,9 Z" fill="#000000"/>
+    </marker>
+  </defs>
+  <text x="480" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" fill="#000000">SƠ ĐỒ HOẠT ĐỘNG — THANH TOÁN VIỆN PHÍ &amp; PAYOS (UC-04, UC-16, UC-17)</text>
+  <text x="480" y="52" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Hệ thống Quản lý Bệnh viện MedicCore</text>
+  <polyline points="480.0,100.0 480.0,129.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="480.0,171.0 480.0,210.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="370.0,238.0 230.0,238.0 230.0,313.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="250.2" y="220.0" width="99.6" height="15" fill="#FFFFFF"/>
+  <text x="300.0" y="232.0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">[PayOS VietQR]</text>
+  <polyline points="230.0,357.0 230.0,394.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="230.0,436.0 230.0,490.0 458.0,490.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="590.0,238.0 730.0,238.0 730.0,353.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="607.0" y="220.0" width="106.0" height="15" fill="#FFFFFF"/>
+  <text x="660.0" y="232.0" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">[Tiền mặt / CK]</text>
+  <polyline points="730.0,397.0 730.0,490.0 502.0,490.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="480.0,507.0 480.0,543.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <polyline points="480.0,587.0 480.0,626.0" fill="none" stroke="#000000" stroke-width="1.5" marker-end="url(#arr)"/>
+  <circle cx="480" cy="88" r="11" fill="#000000" stroke="#000000" stroke-width="1.5"/>
+  <rect x="325.0" y="129.0" width="310" height="42" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="480" y="146" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Tra cứu hóa đơn (hoadon, ct_hoadon)</text>
+  <text x="480" y="162" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Kiểm tra bhyt &amp; tính SoTienPhaiTra</text>
+  <polygon points="480,210.0 590.0,238 480,266.0 370.0,238" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="480" y="242" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="bold" fill="#000000">Phương thức thanh toán?</text>
+  <rect x="105.0" y="313.0" width="250" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="230" y="331" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Gọi PayOS API tạo mã VietQR</text>
+  <text x="230" y="347" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Bệnh nhân quét mã thanh toán</text>
+  <rect x="105.0" y="394.0" width="250" height="42" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="230" y="419" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12.5" fill="#000000">Nhận Webhook đối soát PayOS</text>
+  <rect x="605.0" y="353.0" width="250" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="730" y="371" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Thu ngân kiểm tra &amp; xác nhận</text>
+  <text x="730" y="387" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">thu tiền mặt / chuyển khoản tại quầy</text>
+  <polygon points="480,473.0 502.0,490 480,507.0 458.0,490" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <rect x="325.0" y="543.0" width="310" height="44" rx="12" ry="12" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="480" y="561" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Lưu thanhtoan (khoa_idempotency)</text>
+  <text x="480" y="577" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#000000">Cập nhật Đã thanh toán &amp; xuất biên lai</text>
+  <circle cx="480" cy="640" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+  <circle cx="480" cy="640" r="8" fill="#000000"/>
+</svg>

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use App\Mail\OtpResetPasswordMail;
+use App\Services\TokenSecurityService;
 
 class AuthController extends Controller
 {
@@ -20,6 +21,17 @@ class AuthController extends Controller
 
         // Hỗ trợ cả SĐT có số 0 đầu ('0967...') và dữ liệu cũ mất số 0 ('967...')
         $sdt = trim((string) $request->sdt);
+        $normPhone = ltrim($sdt, '0') ?: $sdt;
+        $lockKey = 'login_lock_' . sha1($normPhone);
+        $failKey = 'login_fail_' . sha1($normPhone);
+
+        if (Cache::has($lockKey)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tài khoản tạm thời bị khóa 5 phút do nhập sai mật khẩu quá nhiều lần.',
+            ], 429);
+        }
+
         $sdtVariants = array_values(array_unique(array_filter([
             $sdt,
             ltrim($sdt, '0'),
@@ -38,24 +50,37 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Kiểm tra mật khẩu (hỗ trợ cả plain text và hash)
+        // Kiểm tra mật khẩu (hỗ trợ cả plain text và hash; tự động nâng cấp sang bcrypt nếu đang plain text)
         $passwordMatch = false;
+        $needsRehash = false;
 
-        // Kiểm tra xem mật khẩu có được hash không
         if (strlen($taikhoan->MatKhau) === 60 && str_starts_with($taikhoan->MatKhau, '$2y$')) {
-            // Mật khẩu đã hash, dùng Hash::check
             $passwordMatch = Hash::check($request->MatKhau, $taikhoan->MatKhau);
         } else {
-            // Mật khẩu chưa hash (plain text), so sánh trực tiếp
-            $passwordMatch = ($request->MatKhau === $taikhoan->MatKhau);
+            $passwordMatch = hash_equals((string) $taikhoan->MatKhau, (string) $request->MatKhau);
+            $needsRehash = $passwordMatch;
         }
 
         if (!$passwordMatch) {
+            $fails = (int) Cache::get($failKey, 0) + 1;
+            if ($fails >= 5) {
+                Cache::put($lockKey, 1, now()->addMinutes(5));
+                Cache::forget($failKey);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Bạn đã nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau 5 phút.',
+                ], 429);
+            }
+            Cache::put($failKey, $fails, now()->addMinutes(10));
+
             return response()->json([
                 'success' => false,
                 'message' => 'Số điện thoại hoặc mật khẩu không đúng'
             ], 401);
         }
+
+        Cache::forget($failKey);
+        Cache::forget($lockKey);
 
         if ($taikhoan->trangthaihoatdong !== 'active') {
             return response()->json([
@@ -69,15 +94,20 @@ class AuthController extends Controller
         $tokenExpiresAt = now()->addMinutes(60);
         $refreshExpiresAt = now()->addDays(30);
 
+        $loginUpdate = [
+            'AccessToken' => TokenSecurityService::hash($token),
+            'token_expires_at' => $tokenExpiresAt,
+            'refresh_token' => TokenSecurityService::hash($refreshToken),
+            'refresh_token_expires_at' => $refreshExpiresAt,
+            'dangnhaplancuoi' => now()
+        ];
+        if ($needsRehash) {
+            $loginUpdate['MatKhau'] = Hash::make($request->MatKhau);
+        }
+
         DB::table('taikhoan')
             ->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)
-            ->update([
-                'AccessToken' => $token,
-                'token_expires_at' => $tokenExpiresAt,
-                'refresh_token' => $refreshToken,
-                'refresh_token_expires_at' => $refreshExpiresAt,
-                'dangnhaplancuoi' => now()
-            ]);
+            ->update($loginUpdate);
 
         $maBenhNhan = DB::table('benhnhan')
             ->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)
@@ -120,15 +150,99 @@ class AuthController extends Controller
     }
 
     /**
-     * Gửi mã OTP xác thực SĐT khi đăng ký (luồng bệnh viện lớn)
+     * Gửi mã OTP xác thực đăng ký (hỗ trợ cả Gmail/Email SMTP miễn phí & SMS).
      */
     public function sendRegisterOtp(Request $request)
     {
-        $request->validate([
-            'sdt' => 'required|string|max:15',
-        ]);
+        $channel = strtolower(trim((string) $request->input('channel', '')));
+        $rawEmail = strtolower(trim((string) $request->input('email', '')));
+        $rawSdt = preg_replace('/[^0-9]/', '', trim((string) $request->input('sdt', ''))) ?? '';
 
-        $sdt = trim((string) $request->sdt);
+        if (!in_array($channel, ['email', 'sms'], true)) {
+            $channel = ($rawEmail !== '' && filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) ? 'email' : 'sms';
+        }
+
+        if ($channel === 'email') {
+            if ($rawEmail === '' || filter_var($rawEmail, FILTER_VALIDATE_EMAIL) === false) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng nhập địa chỉ Gmail/Email hợp lệ để nhận mã OTP.',
+                ], 422);
+            }
+            if (DB::table('taikhoan')->whereRaw('LOWER(email) = ?', [$rawEmail])->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'EMAIL_EXISTS',
+                    'message' => 'Gmail/Email này đã được đăng ký tài khoản. Vui lòng đăng nhập hoặc dùng Quên mật khẩu.',
+                ], 422);
+            }
+
+            $keyHash = sha1($rawEmail);
+            $cooldownKey = 'reg_otp_email_cooldown_' . $keyHash;
+            $hourlyKey = 'reg_otp_email_hourly_' . $keyHash;
+
+            if (Cache::has($cooldownKey)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Vui lòng chờ 60 giây trước khi yêu cầu gửi lại mã OTP.',
+                ], 429);
+            }
+
+            $hourlyCount = (int) Cache::get($hourlyKey, 0);
+            if ($hourlyCount >= 8) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Bạn đã yêu cầu quá nhiều mã OTP. Vui lòng thử lại sau 1 giờ.',
+                ], 429);
+            }
+
+            $otp = (string) random_int(100000, 999999);
+            try {
+                Mail::to($rawEmail)->send(new \App\Mail\OtpRegisterMail($otp));
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Không thể gửi mã OTP qua Gmail lúc này. Vui lòng thử lại sau.',
+                ], 503);
+            }
+
+            Cache::put($cooldownKey, 1, now()->addSeconds(60));
+            Cache::put($hourlyKey, $hourlyCount + 1, now()->addHour());
+            Cache::put('reg_otp_email_' . $keyHash, $otp, now()->addMinutes(5));
+            Cache::forget('reg_otp_email_attempts_' . $keyHash);
+
+            if (strlen($rawSdt) >= 9 && strlen($rawSdt) <= 11) {
+                $normSdt = ltrim($rawSdt, '0');
+                Cache::put('reg_otp_' . $normSdt, $otp, now()->addMinutes(5));
+                Cache::forget('reg_otp_attempts_' . $normSdt);
+            }
+
+            $mailer = strtolower((string) config('mail.default', 'log'));
+            $payload = [
+                'expires_in' => 300,
+                'cooldown' => 60,
+                'channel' => 'email',
+                'delivery_channel' => $mailer === 'log' ? 'email_log' : 'gmail_smtp',
+            ];
+            if ($mailer === 'log' && app()->environment('local', 'testing')) {
+                $payload['otp_preview'] = $otp;
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Đã gửi mã OTP 6 số tới hộp thư Gmail/Email của bạn. Vui lòng kiểm tra hộp thư (kể cả mục Spam).',
+                'data' => $payload,
+            ]);
+        }
+
+        // Kênh SMS
+        $sdt = $rawSdt;
+        if (strlen($sdt) < 9 || strlen($sdt) > 11) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Số điện thoại không hợp lệ (cần 9–11 chữ số).',
+            ], 422);
+        }
         $normSdt = ltrim($sdt, '0');
         $cooldownKey = 'reg_otp_cooldown_' . $normSdt;
         $hourlyKey = 'reg_otp_hourly_' . $normSdt;
@@ -141,7 +255,7 @@ class AuthController extends Controller
         }
 
         $hourlyCount = (int) Cache::get($hourlyKey, 0);
-        if ($hourlyCount >= 5) {
+        if ($hourlyCount >= 8) {
             return response()->json([
                 'success' => false,
                 'message' => 'Bạn đã yêu cầu quá nhiều mã OTP. Vui lòng thử lại sau 1 giờ.',
@@ -154,42 +268,46 @@ class AuthController extends Controller
             str_starts_with($sdt, '0') ? $sdt : '0' . $sdt,
         ])));
 
-        Cache::put($cooldownKey, 1, now()->addSeconds(60));
-        Cache::put($hourlyKey, $hourlyCount + 1, now()->addHour());
-
-        // Trả thông báo chung tránh tiết lộ SĐT đã đăng ký hay chưa
         if (DB::table('taikhoan')->whereIn('sdt', $sdtVariants)->exists()) {
             return response()->json([
-                'success' => true,
-                'message' => 'Nếu số điện thoại hợp lệ và chưa đăng ký, mã OTP đã được gửi.',
-                'data' => ['expires_in' => 300],
-            ]);
+                'success' => false,
+                'code' => 'PHONE_EXISTS',
+                'message' => 'Số điện thoại này đã được đăng ký tài khoản. Vui lòng đăng nhập hoặc dùng Quên mật khẩu.',
+            ], 422);
         }
 
         $otp = (string) random_int(100000, 999999);
         $delivery = (new \App\Services\OtpDeliveryService())->sendSmsOtp($sdt, $otp, 300);
         if (empty($delivery['sent'])) {
-            Cache::forget($cooldownKey);
             return response()->json([
                 'success' => false,
                 'message' => $delivery['message'] ?? 'Không thể gửi mã OTP lúc này.',
             ], 503);
         }
 
+        Cache::put($cooldownKey, 1, now()->addSeconds(60));
+        Cache::put($hourlyKey, $hourlyCount + 1, now()->addHour());
+
         $key = 'reg_otp_' . $normSdt;
         Cache::put($key, $otp, now()->addMinutes(5));
         Cache::forget('reg_otp_attempts_' . $normSdt);
 
+        $isLocalPreview = ($delivery['driver'] ?? '') === 'local_testing';
         $payload = [
             'expires_in' => 300,
+            'cooldown' => 60,
+            'channel' => 'sms',
+            'delivery_channel' => $delivery['driver'] ?? 'local_testing',
         ];
-        if (app()->environment('local', 'testing')) {
+        if ($isLocalPreview) {
             $payload['otp_preview'] = $otp;
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Nếu số điện thoại hợp lệ và chưa đăng ký, mã OTP đã được gửi.',
+            'message' => $isLocalPreview
+                ? 'Đã tạo mã OTP xác thực (chế độ thử nghiệm nội bộ).'
+                : 'Đã gửi mã OTP qua tin nhắn SMS đến số điện thoại của bạn.',
             'data' => $payload,
         ]);
     }
@@ -220,32 +338,45 @@ class AuthController extends Controller
             'avatar' => 'nullable|string|max:255',
         ]);
 
-        $sdt = trim((string) $request->sdt);
+        $sdt = preg_replace('/[^0-9]/', '', trim((string) $request->sdt)) ?? '';
         $normSdt = ltrim($sdt, '0');
-        $otpKey = 'reg_otp_' . $normSdt;
-        $attemptsKey = 'reg_otp_attempts_' . $normSdt;
-        $cachedOtp = Cache::get($otpKey);
+        $emailLower = strtolower(trim((string) $request->email));
+        $emailHash = sha1($emailLower);
 
-        if (!$cachedOtp || !hash_equals((string) $cachedOtp, trim((string) $request->otp))) {
-            if ($cachedOtp) {
-                $attempts = (int) Cache::get($attemptsKey, 0) + 1;
+        $otpKeyPhone = 'reg_otp_' . $normSdt;
+        $attemptsKeyPhone = 'reg_otp_attempts_' . $normSdt;
+        $otpKeyEmail = 'reg_otp_email_' . $emailHash;
+        $attemptsKeyEmail = 'reg_otp_email_attempts_' . $emailHash;
+
+        $cachedOtpPhone = Cache::get($otpKeyPhone);
+        $cachedOtpEmail = Cache::get($otpKeyEmail);
+        $submittedOtp = trim((string) $request->otp);
+
+        $matchedPhone = $cachedOtpPhone && hash_equals((string) $cachedOtpPhone, $submittedOtp);
+        $matchedEmail = $cachedOtpEmail && hash_equals((string) $cachedOtpEmail, $submittedOtp);
+
+        if (!$matchedPhone && !$matchedEmail) {
+            $activeOtpKey = $cachedOtpEmail ? $otpKeyEmail : ($cachedOtpPhone ? $otpKeyPhone : null);
+            $activeAttKey = $cachedOtpEmail ? $attemptsKeyEmail : $attemptsKeyPhone;
+            if ($activeOtpKey) {
+                $attempts = (int) Cache::get($activeAttKey, 0) + 1;
                 if ($attempts >= 5) {
-                    Cache::forget($otpKey);
-                    Cache::forget($attemptsKey);
+                    Cache::forget($otpKeyPhone);
+                    Cache::forget($attemptsKeyPhone);
+                    Cache::forget($otpKeyEmail);
+                    Cache::forget($attemptsKeyEmail);
                     return response()->json([
                         'success' => false,
                         'message' => 'Bạn đã nhập sai mã OTP quá 5 lần. Mã OTP hiện tại đã bị hủy, vui lòng yêu cầu mã mới.',
                     ], 429);
                 }
-                Cache::put($attemptsKey, $attempts, now()->addMinutes(5));
+                Cache::put($activeAttKey, $attempts, now()->addMinutes(5));
             }
             return response()->json([
                 'success' => false,
                 'message' => 'Mã OTP không đúng hoặc đã hết hạn',
             ], 422);
         }
-        Cache::forget($otpKey);
-        Cache::forget($attemptsKey);
         $sdtVariants = array_values(array_unique(array_filter([
             $sdt,
             ltrim($sdt, '0'),
@@ -302,9 +433,9 @@ class AuthController extends Controller
                 'email' => $request->email,
                 'MatKhau' => Hash::make($request->MatKhau),
                 'VaiTro' => 'BenhNhan', // Mặc định là Bệnh Nhân
-                'AccessToken' => $token,
+                'AccessToken' => TokenSecurityService::hash($token),
                 'token_expires_at' => $tokenExpiresAt,
-                'refresh_token' => $refreshToken,
+                'refresh_token' => TokenSecurityService::hash($refreshToken),
                 'refresh_token_expires_at' => $refreshExpiresAt,
                 'trangthaihoatdong' => 'active',
                 'ngaytao' => now(),
@@ -399,30 +530,37 @@ class AuthController extends Controller
             ];
         });
 
+        // Chỉ hủy OTP sau khi tạo tài khoản thành công để người dùng sửa lỗi Email/CCCD không bị mất OTP
+        Cache::forget($otpKeyPhone);
+        Cache::forget($attemptsKeyPhone);
+        Cache::forget($otpKeyEmail);
+        Cache::forget($attemptsKeyEmail);
+
         $MaTaiKhoan = $result['maTaiKhoan'];
         $maBenhNhan = $result['maBenhNhan'];
         $maSoKham = $result['maSoKham'];
         $daCoSoKham = $result['daCoSoKham'];
 
-        $avatarDir = public_path('uploads/avatars');
-        if (!is_dir($avatarDir)) {
-            mkdir($avatarDir, 0777, true);
-        }
         $avatarUrl = null;
-        if ($request->hasFile('avatar_file')) {
-            $file = $request->file('avatar_file');
-            $filename = 'avatar_' . $MaTaiKhoan . '_' . time() . '.' . $file->getClientOriginalExtension();
-            $file->move($avatarDir, $filename);
-            $avatarUrl = '/uploads/avatars/' . $filename;
-        } elseif ($request->filled('avatar')) {
-            $avatarUrl = trim((string) $request->input('avatar'));
-        } else {
-            $svgFile = "avatar_{$MaTaiKhoan}.svg";
-            $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="#475569"/><circle cx="64" cy="46" r="20" fill="rgba(255,255,255,0.92)"/><path d="M28 108c0-20 16-32 36-32s36 12 36 32" fill="rgba(255,255,255,0.92)"/><text x="64" y="51" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" font-weight="bold" fill="#475569">BN</text></svg>';
-            file_put_contents($avatarDir . '/' . $svgFile, $svg);
-            $avatarUrl = '/uploads/avatars/' . $svgFile;
+        try {
+            if ($request->hasFile('avatar_file')) {
+                $avatarUrl = \App\Services\SecureImageService::storeUploadedFile(
+                    $request->file('avatar_file'),
+                    'avatars',
+                    'avatar_' . $MaTaiKhoan
+                );
+            } elseif ($request->filled('avatar')) {
+                $avatarUrl = trim((string) $request->input('avatar'));
+            } else {
+                $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="#475569"/><circle cx="64" cy="46" r="20" fill="rgba(255,255,255,0.92)"/><path d="M28 108c0-20 16-32 36-32s36 12 36 32" fill="rgba(255,255,255,0.92)"/><text x="64" y="51" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" font-weight="bold" fill="#475569">BN</text></svg>';
+                $avatarUrl = \App\Services\SecureImageService::storeRawSvg($svg, 'avatars', 'avatar_' . $MaTaiKhoan);
+            }
+            if ($avatarUrl) {
+                DB::table('taikhoan')->where('MaTaiKhoan', $MaTaiKhoan)->update(['avatar' => $avatarUrl]);
+            }
+        } catch (\Throwable $e) {
+            // Không làm lỗi luồng đăng ký nếu ghi ảnh đại diện gặp sự cố
         }
-        DB::table('taikhoan')->where('MaTaiKhoan', $MaTaiKhoan)->update(['avatar' => $avatarUrl]);
 
         $hoTen = trim(trim((string) $request->input('ho', '')) . ' ' . (trim((string) $request->input('ten', '')) ?: $request->sdt));
 
@@ -466,14 +604,17 @@ class AuthController extends Controller
         }
 
         // Xóa token và thu hồi refresh token (MediCore 17.7)
-        DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->update([
-                'AccessToken' => null,
-                'token_expires_at' => null,
-                'refresh_token' => null,
-                'refresh_token_expires_at' => null,
-            ]);
+        $account = TokenSecurityService::findAccountByAccessToken($token);
+        if ($account) {
+            DB::table('taikhoan')
+                ->where('MaTaiKhoan', $account->MaTaiKhoan)
+                ->update([
+                    'AccessToken' => null,
+                    'token_expires_at' => null,
+                    'refresh_token' => null,
+                    'refresh_token_expires_at' => null,
+                ]);
+        }
 
         return response()->json([
             'success' => true,
@@ -490,9 +631,7 @@ class AuthController extends Controller
             'refresh_token' => 'required|string',
         ]);
 
-        $account = DB::table('taikhoan')
-            ->where('refresh_token', $request->refresh_token)
-            ->first();
+        $account = TokenSecurityService::findAccountByRefreshToken($request->refresh_token);
 
         if (!$account) {
             return response()->json([
@@ -521,7 +660,7 @@ class AuthController extends Controller
         DB::table('taikhoan')
             ->where('MaTaiKhoan', $account->MaTaiKhoan)
             ->update([
-                'AccessToken' => $newToken,
+                'AccessToken' => TokenSecurityService::hash($newToken),
                 'token_expires_at' => $newExpiresAt,
             ]);
 
@@ -536,14 +675,55 @@ class AuthController extends Controller
     }
 
     /**
-     * Gửi OTP đặt lại mật khẩu qua email
+     * Tìm tài khoản theo số điện thoại hoặc email (dùng cho quên/đặt lại mật khẩu).
+     */
+    private function findAccountByIdentifier(string $raw): array
+    {
+        $clean = trim($raw);
+        $isEmail = filter_var($clean, FILTER_VALIDATE_EMAIL) !== false;
+        if ($isEmail) {
+            $emailLower = strtolower($clean);
+            $acc = DB::table('taikhoan')->whereRaw('LOWER(email) = ?', [$emailLower])->first();
+            return ['type' => 'email', 'key' => sha1($emailLower), 'value' => $emailLower, 'account' => $acc];
+        }
+
+        $digits = preg_replace('/[^0-9]/', '', $clean) ?? '';
+        $norm = ltrim($digits, '0');
+        $variants = array_values(array_unique(array_filter([
+            $digits,
+            $norm,
+            str_starts_with($digits, '0') ? $digits : '0' . $digits,
+        ])));
+        $acc = empty($variants) ? null : DB::table('taikhoan')->whereIn('sdt', $variants)->first();
+        return ['type' => 'sms', 'key' => sha1('phone_' . $norm), 'value' => $digits, 'account' => $acc];
+    }
+
+    /**
+     * Gửi OTP đặt lại mật khẩu qua Số điện thoại (SMS) hoặc Email/Gmail.
      */
     public function forgotPassword(Request $request)
     {
-        $request->validate(['email' => 'required|email']);
-        $emailNorm = strtolower(trim((string) $request->email));
-        $cooldownKey = 'reset_otp_cooldown_' . sha1($emailNorm);
-        $hourlyKey = 'reset_otp_hourly_' . sha1($emailNorm);
+        $rawIdentifier = trim((string) ($request->input('identifier') ?? $request->input('sdt') ?? $request->input('email') ?? ''));
+        if ($rawIdentifier === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Vui lòng nhập số điện thoại hoặc Gmail/Email đã đăng ký.',
+            ], 422);
+        }
+
+        $lookup = $this->findAccountByIdentifier($rawIdentifier);
+        $requestedChannel = strtolower(trim((string) $request->input('channel', '')));
+        $channel = in_array($requestedChannel, ['sms', 'email'], true) ? $requestedChannel : $lookup['type'];
+
+        if ($lookup['type'] === 'sms' && (strlen($lookup['value']) < 9 || strlen($lookup['value']) > 11)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Số điện thoại không hợp lệ (cần 9–11 chữ số) hoặc Email không đúng định dạng.',
+            ], 422);
+        }
+
+        $cooldownKey = 'reset_otp_cooldown_' . $lookup['key'];
+        $hourlyKey = 'reset_otp_hourly_' . $lookup['key'];
 
         if (Cache::has($cooldownKey)) {
             return response()->json([
@@ -553,66 +733,124 @@ class AuthController extends Controller
         }
 
         $hourlyCount = (int) Cache::get($hourlyKey, 0);
-        if ($hourlyCount >= 5) {
+        if ($hourlyCount >= 8) {
             return response()->json([
                 'success' => false,
                 'message' => 'Bạn đã yêu cầu quá nhiều mã xác nhận. Vui lòng thử lại sau 1 giờ.',
             ], 429);
         }
 
-        Cache::put($cooldownKey, 1, now()->addSeconds(60));
-        Cache::put($hourlyKey, $hourlyCount + 1, now()->addHour());
-
-        $taikhoan = DB::table('taikhoan')->where('email', $request->email)->first();
-
+        $taikhoan = $lookup['account'];
         if (!$taikhoan) {
-            // Thông báo chung tránh tiết lộ email đã đăng ký hay chưa
             return response()->json([
-                'success' => true,
-                'message' => 'Nếu email tồn tại trong hệ thống, mã xác nhận đã được gửi.',
-            ], 200);
+                'success' => false,
+                'message' => $lookup['type'] === 'email'
+                    ? 'Không tìm thấy tài khoản với Gmail/Email này.'
+                    : 'Không tìm thấy tài khoản với số điện thoại này.',
+            ], 404);
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         $expiresAt = now()->addMinutes(10);
 
+        $deliveryChannel = $channel;
+        $otpPreview = null;
+
+        if ($channel === 'sms') {
+            $targetPhone = trim((string) ($taikhoan->sdt ?? ''));
+            if ($targetPhone === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Tài khoản này chưa có số điện thoại để nhận SMS OTP. Vui lòng chọn khôi phục qua Gmail/Email.',
+                ], 422);
+            }
+            $delivery = (new \App\Services\OtpDeliveryService())->sendSmsOtp($targetPhone, $otp, 600);
+            if (empty($delivery['sent'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $delivery['message'] ?? 'Không thể gửi tin nhắn SMS OTP lúc này.',
+                ], 503);
+            }
+            $deliveryChannel = $delivery['driver'] ?? 'sms';
+            if ($deliveryChannel === 'local_testing') {
+                $otpPreview = $otp;
+            }
+        } else {
+            $targetEmail = trim((string) ($taikhoan->email ?? ''));
+            if ($targetEmail === '' || filter_var($targetEmail, FILTER_VALIDATE_EMAIL) === false) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Tài khoản này chưa có Gmail/Email hợp lệ. Vui lòng chọn khôi phục qua Số điện thoại (SMS).',
+                ], 422);
+            }
+            try {
+                Mail::to($targetEmail)->send(new OtpResetPasswordMail($otp));
+            } catch (\Throwable $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Không thể gửi email xác nhận lúc này. Vui lòng thử lại hoặc dùng Số điện thoại (SMS).',
+                ], 503);
+            }
+            $mailer = strtolower((string) config('mail.default', 'log'));
+            $deliveryChannel = $mailer === 'log' ? 'email_log' : 'email';
+            if ($mailer === 'log' && app()->environment('local', 'testing')) {
+                $otpPreview = $otp;
+            }
+        }
+
         DB::table('taikhoan')
             ->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)
             ->update([
-                'otp_reset_code' => $otp,
+                'otp_reset_code' => TokenSecurityService::hash($otp),
                 'otp_reset_expires_at' => $expiresAt,
             ]);
-        Cache::forget('reset_otp_attempts_' . sha1($emailNorm));
 
-        try {
-            Mail::to($request->email)->send(new OtpResetPasswordMail($otp));
-        } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Không thể gửi email xác nhận lúc này. Vui lòng thử lại sau.',
-            ], 503);
+        Cache::put($cooldownKey, 1, now()->addSeconds(60));
+        Cache::put($hourlyKey, $hourlyCount + 1, now()->addHour());
+        Cache::forget('reset_otp_attempts_' . $lookup['key']);
+        Cache::forget('reset_otp_attempts_acc_' . $taikhoan->MaTaiKhoan);
+
+        $data = [
+            'channel' => $channel,
+            'delivery_channel' => $deliveryChannel,
+            'expires_in' => 600,
+            'cooldown' => 60,
+        ];
+        if ($otpPreview !== null) {
+            $data['otp_preview'] = $otpPreview;
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Nếu email tồn tại trong hệ thống, mã xác nhận đã được gửi.',
+            'message' => $channel === 'sms'
+                ? ($otpPreview !== null
+                    ? 'Đã tạo mã OTP khôi phục (chế độ thử nghiệm).'
+                    : 'Đã gửi mã OTP đặt lại mật khẩu qua tin nhắn SMS đến số điện thoại của bạn.')
+                : 'Đã gửi mã OTP đặt lại mật khẩu đến Gmail/Email của bạn.',
+            'data' => $data,
         ]);
     }
 
     /**
-     * Xác nhận OTP và cập nhật mật khẩu mới
+     * Xác nhận OTP (từ SĐT hoặc Gmail/Email) và cập nhật mật khẩu mới.
      */
     public function resetPassword(Request $request)
     {
         $request->validate([
-            'email'    => 'required|email',
             'otp'      => 'required|string|size:6',
             'password' => 'required|string|min:6',
         ]);
 
-        $taikhoan = DB::table('taikhoan')->where('email', $request->email)->first();
+        $rawIdentifier = trim((string) ($request->input('identifier') ?? $request->input('sdt') ?? $request->input('email') ?? ''));
+        if ($rawIdentifier === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Thiếu số điện thoại hoặc Gmail/Email cần khôi phục.',
+            ], 422);
+        }
 
-        $emailKey = 'reset_otp_attempts_' . sha1(strtolower(trim((string) $request->email)));
+        $lookup = $this->findAccountByIdentifier($rawIdentifier);
+        $taikhoan = $lookup['account'];
 
         if (!$taikhoan) {
             return response()->json([
@@ -621,21 +859,27 @@ class AuthController extends Controller
             ], 422);
         }
 
-        if (empty($taikhoan->otp_reset_code) || !hash_equals((string) $taikhoan->otp_reset_code, (string) $request->otp)) {
+        $attemptKey = 'reset_otp_attempts_acc_' . $taikhoan->MaTaiKhoan;
+
+        $otpValid = !empty($taikhoan->otp_reset_code) && (
+            hash_equals((string) $taikhoan->otp_reset_code, TokenSecurityService::hash((string) $request->otp)) ||
+            hash_equals((string) $taikhoan->otp_reset_code, (string) $request->otp)
+        );
+        if (!$otpValid) {
             if (!empty($taikhoan->otp_reset_code)) {
-                $attempts = (int) Cache::get($emailKey, 0) + 1;
+                $attempts = (int) Cache::get($attemptKey, 0) + 1;
                 if ($attempts >= 5) {
                     DB::table('taikhoan')->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)->update([
                         'otp_reset_code' => null,
                         'otp_reset_expires_at' => null,
                     ]);
-                    Cache::forget($emailKey);
+                    Cache::forget($attemptKey);
                     return response()->json([
                         'success' => false,
                         'message' => 'Bạn đã nhập sai mã xác nhận quá 5 lần. Mã đã bị hủy, vui lòng yêu cầu mã mới.',
                     ], 429);
                 }
-                Cache::put($emailKey, $attempts, now()->addMinutes(10));
+                Cache::put($attemptKey, $attempts, now()->addMinutes(10));
             }
             return response()->json([
                 'success' => false,
@@ -650,7 +894,7 @@ class AuthController extends Controller
             ], 422);
         }
 
-        Cache::forget($emailKey);
+        Cache::forget($attemptKey);
 
         DB::table('taikhoan')
             ->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)
@@ -684,9 +928,7 @@ class AuthController extends Controller
             ], 401);
         }
 
-        $taikhoan = DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        $taikhoan = TokenSecurityService::findAccountByAccessToken($token);
 
         if (!$taikhoan) {
             return response()->json([

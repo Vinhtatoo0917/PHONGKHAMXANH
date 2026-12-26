@@ -22,6 +22,7 @@ use App\Http\Controllers\benhnhan\PatientJourneyController;
 use App\Http\Controllers\cashier\HoaDonController;
 use App\Http\Controllers\cashier\BHYTController;
 use App\Http\Controllers\cashier\VNPayController;
+use App\Http\Controllers\cashier\PayOSController;
 use App\Http\Controllers\bacsi\LichKhamController as BacSiLichKhamController;
 use App\Http\Controllers\bacsi\HoSoBenhAnController;
 use App\Http\Controllers\bacsi\BacSiFeatureController;
@@ -35,6 +36,7 @@ use App\Http\Controllers\Admin\NhanVienController;
 use App\Http\Controllers\Admin\ChamCongLuongController;
 use App\Http\Controllers\Admin\PhongBenhController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\AdminOperationsController;
 use App\Http\Controllers\YTa\SinhHieuController;
 use App\Http\Controllers\SlotController;
 use App\Http\Controllers\QueueController;
@@ -43,9 +45,11 @@ use App\Http\Controllers\CanLamSangController;
 use App\Http\Controllers\NoiTruController;
 use App\Http\Controllers\ChinhSachVaTaiKhamController;
 use App\Http\Controllers\ThongBaoController;
+use App\Http\Controllers\MediaController;
 use App\Http\Controllers\CapCuuController;
 use App\Http\Controllers\SoKhamBenhController;
 use App\Http\Controllers\LeTanController;
+use App\Http\Controllers\TtsController;
 
 Route::get('/', function () {
     return redirect('/portal/login');
@@ -84,8 +88,49 @@ Route::get('/dich-vu/bang-gia', [PatientExtrasController::class, 'bangGiaDichVu'
 Route::get('/danh-muc/khoa', [KhoaController::class, 'index']);
 Route::get('/danh-muc/dich-vu', [DichVuController::class, 'index']);
 Route::get('/danh-muc/bac-si', [BacSiController::class, 'index']);
+Route::get('/danh-muc/benh', [BenhController::class, 'index']);
+Route::get('/danh-muc/benh/{id}', [BenhController::class, 'show']);
 Route::get('/banners', [BannerController::class, 'publicIndex']);
 Route::get('/banners/file/{filename}', [BannerController::class, 'serveFile']);
+Route::get('/media/{category}/{filename}', [MediaController::class, 'serve']);
+Route::get('/tts/vi', [TtsController::class, 'speakVi'])->middleware('throttle:30,1');
+
+// ==================== APP AUTO-UPDATE (PUBLIC) ====================
+Route::get('/app/version', function (\Illuminate\Http\Request $request) {
+    $metaPath = storage_path('app/app_version.json');
+    $meta = file_exists($metaPath)
+        ? (json_decode((string) file_get_contents($metaPath), true) ?: [])
+        : [];
+    $proto = $request->header('X-Forwarded-Proto') ?: $request->getScheme();
+    $host = $request->header('X-Forwarded-Host') ?: $request->getHttpHost();
+    $baseUrl = rtrim("{$proto}://{$host}", '/');
+
+    return response()->json([
+        'success' => true,
+        'data' => [
+            'version' => (string) ($meta['version'] ?? '1.0.0'),
+            'build_number' => (int) ($meta['build_number'] ?? 1),
+            'force_update' => (bool) ($meta['force_update'] ?? false),
+            'release_notes' => (string) ($meta['release_notes'] ?? 'Phiên bản cập nhật mới.'),
+            'apk_url' => "{$baseUrl}/app/download-apk",
+        ],
+    ]);
+});
+
+Route::get('/app/download-apk', function () {
+    $candidates = [
+        public_path('downloads/app-release.apk'),
+        base_path('../phongkhamfy/build/app/outputs/flutter-apk/app-release.apk'),
+    ];
+    foreach ($candidates as $path) {
+        if (file_exists($path)) {
+            return response()->download($path, 'BenhVienMediCore.apk', [
+                'Content-Type' => 'application/vnd.android.package-archive',
+            ]);
+        }
+    }
+    return response()->json(['success' => false, 'message' => 'Chưa có file APK trên server'], 404);
+});
 
 // ==================== AUTHENTICATED ROUTES (MỌI VAI TRÒ) ====================
 Route::middleware('auth.token')->group(function () {
@@ -93,6 +138,7 @@ Route::middleware('auth.token')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::get('/portal/me', [PortalProfileController::class, 'me']);
     Route::post('/portal/me/update', [PortalProfileController::class, 'updateMe']);
+    Route::post('/portal/me/avatar', [PortalProfileController::class, 'uploadAvatar']);
     Route::get('/benhnhan/ho-so', [BenhNhanProfileController::class, 'familyProfiles']);
     Route::post('/benhnhan/ho-so', [BenhNhanProfileController::class, 'createFamilyProfile']);
     Route::put('/benhnhan/ho-so/{maBenhNhan}', [BenhNhanProfileController::class, 'updateFamilyProfile']);
@@ -101,6 +147,7 @@ Route::middleware('auth.token')->group(function () {
     Route::patch('/benhnhan/ho-so/{maBenhNhan}/mac-dinh', [BenhNhanProfileController::class, 'setDefaultProfile']);
     Route::post('/change-password', [BenhNhanProfileController::class, 'changePassword'])->middleware('throttle:10,1');
     Route::get('/benhnhan/ket-qua-cls', [PatientExtrasController::class, 'ketQuaCls']);
+    Route::get('/benhnhan/home-summary', [PatientExtrasController::class, 'homeSummary']);
     Route::get('/benhnhan/nhac-uong-thuoc', [PatientExtrasController::class, 'nhacUongThuoc']);
     Route::get('/benhnhan/danh-gia', [PatientExtrasController::class, 'danhGiaIndex']);
     Route::post('/benhnhan/danh-gia', [PatientExtrasController::class, 'danhGiaStore']);
@@ -120,11 +167,12 @@ Route::middleware('auth.token')->group(function () {
     Route::get('/benhnhan/noi-tru-cua-toi', [PatientJourneyController::class, 'myInpatientStays']);
     Route::get('/benhnhan/ho-so/{maLichKham}/giay-to', [PatientJourneyController::class, 'medicalDocuments']);
 
-    // Nghiệp vụ Bệnh viện lớn cho Bệnh nhân (Live Queue, PDF, BHYT Upload, Gói khám, Hoàn tiền, Tạm ứng, Biểu đồ, Giao thuốc, Video Call, VietQR)
+    // Nghiệp vụ Bệnh viện lớn cho Bệnh nhân (Live Queue, PDF, BHYT Upload, Gói khám, Hoàn tiền, Tạm ứng, Biểu đồ, VietQR)
     Route::get('/benhnhan/hang-doi-cua-toi', [PatientHospitalFeaturesController::class, 'myLiveQueue']);
     Route::get('/benhnhan/xuat-tai-lieu/{loai}/{id}', [PatientHospitalFeaturesController::class, 'exportPrintableDocument']);
     Route::get('/benhnhan/giay-to-bhyt', [PatientHospitalFeaturesController::class, 'bhytDocumentsIndex']);
     Route::post('/benhnhan/giay-to-bhyt', [PatientHospitalFeaturesController::class, 'bhytDocumentsStore']);
+    Route::delete('/benhnhan/giay-to-bhyt/{id}', [PatientHospitalFeaturesController::class, 'bhytDocumentsDestroy']);
     Route::get('/goi-kham', [PatientHospitalFeaturesController::class, 'packagesIndex']);
     Route::get('/benhnhan/goi-kham/dang-ky', [PatientHospitalFeaturesController::class, 'myPackageBookings']);
     Route::post('/benhnhan/goi-kham/dang-ky', [PatientHospitalFeaturesController::class, 'registerPackage']);
@@ -134,11 +182,6 @@ Route::middleware('auth.token')->group(function () {
     Route::get('/benhnhan/noi-tru/tam-ung', [PatientHospitalFeaturesController::class, 'inpatientAdvancesIndex']);
     Route::post('/benhnhan/noi-tru/tam-ung', [PatientHospitalFeaturesController::class, 'inpatientAdvanceStore']);
     Route::get('/benhnhan/bieu-do-suc-khoe', [PatientHospitalFeaturesController::class, 'healthTrends']);
-    Route::get('/benhnhan/don-thuoc-giao-nhan', [PatientHospitalFeaturesController::class, 'pharmacyDeliveriesIndex']);
-    Route::post('/benhnhan/don-thuoc-giao-nhan', [PatientHospitalFeaturesController::class, 'pharmacyDeliveryStore']);
-    Route::get('/benhnhan/video-call', [PatientHospitalFeaturesController::class, 'videoCallIndex']);
-    Route::post('/benhnhan/video-call', [PatientHospitalFeaturesController::class, 'videoCallStore']);
-    Route::post('/benhnhan/video-call/{id}/huy', [PatientHospitalFeaturesController::class, 'videoCallCancel']);
     Route::post('/benhnhan/vietqr/tao-ma', [PatientHospitalFeaturesController::class, 'generateVietQr']);
 
     // Lịch khám bệnh nhân
@@ -152,6 +195,7 @@ Route::middleware('auth.token')->group(function () {
     Route::get('/thong-bao', [ThongBaoController::class, 'index']);
     Route::post('/thong-bao/{id}/da-doc', [ThongBaoController::class, 'markRead']);
     Route::post('/thong-bao/da-doc-tat-ca', [ThongBaoController::class, 'markAllRead']);
+    Route::delete('/thong-bao/{id}', [ThongBaoController::class, 'destroy']);
     Route::get('/thong-bao/cai-dat', [ThongBaoController::class, 'getSettings']);
     Route::post('/thong-bao/cai-dat', [ThongBaoController::class, 'updateSetting']);
     Route::get('/so-kham-benh/cua-toi', [SoKhamBenhController::class, 'myBook']);
@@ -185,7 +229,6 @@ Route::middleware('auth.token')->group(function () {
 Route::middleware('auth.token:admin,checkin,yta,nhanvien,receptionist')->group(function () {
     Route::get('/admin/lich-kham-hom-nay', [BenhNhanLichKhamController::class, 'getLichKhamHomNay']);
     Route::get('/le-tan/tra-cuu-check-in', [LeTanController::class, 'lookupForCheckIn']);
-    Route::post('/admin/lich-kham/check-in-qr', [LeTanController::class, 'checkInByQr']);
     Route::post('/admin/lich-kham/{maLichKham}/check-in', [BenhNhanLichKhamController::class, 'checkIn']);
     Route::post('/le-tan/bhyt/luu-the', [BHYTController::class, 'saveCardForPatient']);
     Route::get('/le-tan/benh-nhan', [LeTanController::class, 'searchPatient']);
@@ -315,6 +358,20 @@ Route::prefix('admin')->middleware('auth.token:admin')->group(function () {
     // ==================== THỐNG KÊ BÁO CÁO ====================
     Route::get('/statistics', [StatisticsController::class, 'overview']);
     Route::get('/audit-logs', [AuditLogController::class, 'index']);
+
+    // ==================== VẬN HÀNH ADMIN: TÀI CHÍNH, HOÀN TIỀN, GÓI KHÁM, CẤU HÌNH GPS & KHUÔN MẶT ====================
+    Route::get('/tai-chinh/hoa-don', [AdminOperationsController::class, 'invoices']);
+    Route::get('/tai-chinh/doanh-thu-chi-tiet', [AdminOperationsController::class, 'revenueBreakdown']);
+    Route::get('/tai-chinh/hoan-tien', [AdminOperationsController::class, 'refunds']);
+    Route::post('/tai-chinh/hoan-tien/{id}/duyet', [AdminOperationsController::class, 'approveRefund']);
+    Route::post('/nhan-vien/{maTaiKhoan}/dang-xuat-tu-xa', [AdminOperationsController::class, 'revokeStaffSession']);
+    Route::get('/goi-kham', [AdminOperationsController::class, 'packagesIndex']);
+    Route::post('/goi-kham', [AdminOperationsController::class, 'packageStore']);
+    Route::put('/goi-kham/{id}', [AdminOperationsController::class, 'packageUpdate']);
+    Route::patch('/goi-kham/{id}/toggle', [AdminOperationsController::class, 'packageToggle']);
+    Route::get('/cau-hinh-benh-vien', [AdminOperationsController::class, 'hospitalConfigShow']);
+    Route::put('/cau-hinh-benh-vien', [AdminOperationsController::class, 'hospitalConfigUpdate']);
+    Route::delete('/khuon-mat/{maTaiKhoan}', [AdminOperationsController::class, 'resetStaffFace']);
     Route::post('/chinh-sach-dat-lich', [ChinhSachVaTaiKhamController::class, 'upsertPolicy']);
     Route::post('/thong-bao/phat', [ThongBaoController::class, 'broadcast']);
 
@@ -341,6 +398,7 @@ Route::prefix('admin')->middleware('auth.token:admin')->group(function () {
     // ==================== CHẤM CÔNG & BẢNG LƯƠNG KPI ====================
     Route::get('/cham-cong', [ChamCongLuongController::class, 'adminAttendance']);
     Route::post('/cham-cong/duyet-tat-ca', [ChamCongLuongController::class, 'adminApproveAllAttendance']);
+    Route::post('/cham-cong/{id}/duyet', [ChamCongLuongController::class, 'adminApproveAttendance']);
     Route::get('/luong/cau-hinh', [ChamCongLuongController::class, 'salaryConfigs']);
     Route::put('/luong/cau-hinh/{maTaiKhoan}', [ChamCongLuongController::class, 'updateSalaryConfig']);
     Route::post('/luong/tinh-bang-luong', [ChamCongLuongController::class, 'calculatePayroll']);
@@ -361,6 +419,8 @@ Route::prefix('admin')->middleware('auth.token:admin')->group(function () {
 Route::get('/hospital/location', [ChamCongLuongController::class, 'hospitalLocation']);
 
 Route::prefix('nhan-vien')->middleware('auth.token:admin,bacsi,yta,checkin,duocsi,ktv_xn,ktv_cdha,thungan')->group(function () {
+    Route::get('/khuon-mat/trang-thai', [ChamCongLuongController::class, 'faceStatus']);
+    Route::post('/khuon-mat/dang-ky', [ChamCongLuongController::class, 'enrollFace']);
     Route::post('/cham-cong/check-in', [ChamCongLuongController::class, 'checkIn']);
     Route::post('/cham-cong/check-out', [ChamCongLuongController::class, 'checkOut']);
     Route::get('/cham-cong/hom-nay', [ChamCongLuongController::class, 'myAttendance']);
@@ -459,6 +519,7 @@ Route::prefix('duoc')->group(function () {
     Route::post('/lo-thuoc/{id}/huy-het-han', [KhoDuocController::class, 'huyLoHetHan'])->middleware('auth.token:duocsi');
     Route::get('/canh-bao-ton-kho', [KhoDuocController::class, 'canhBaoTonKho'])->middleware('auth.token:duocsi,admin');
     Route::post('/don-thuoc/{maDonThuoc}/phat-thuoc', [KhoDuocController::class, 'phatThuoc'])->middleware('auth.token:duocsi');
+    Route::post('/don-thuoc/{maDonThuoc}/goi-nhan-thuoc', [KhoDuocController::class, 'goiNhanThuoc'])->middleware('auth.token:duocsi');
     Route::post('/don-thuoc/{maDonThuoc}/phan-hoi-bac-si', [KhoDuocController::class, 'phanHoiBacSi'])->middleware('auth.token:duocsi');
     Route::get('/lich-su-xuat-kho', [KhoDuocController::class, 'lichSuXuatKho'])->middleware('auth.token:duocsi,admin');
     Route::get('/don-thuoc/{maDonThuoc}/chi-tiet', [DepartmentZoneController::class, 'pharmacyPrescriptionDetail'])->middleware('auth.token:duocsi');
@@ -521,11 +582,11 @@ Route::prefix('noi-tru')->group(function () {
     Route::post('/giuong/{maGiuong}/hoan-tat-ve-sinh', [NoiTruController::class, 'markBedReady'])
         ->middleware('auth.token:yta,checkin');
     Route::get('/lich-truc', [NoiTruController::class, 'dutyRoster'])
-        ->middleware('auth.token:admin,bacsi,yta');
+        ->middleware('auth.token:admin,bacsi,yta,ktv_xn,ktv_cdha,duocsi,thungan,checkin');
     Route::post('/lich-truc', [NoiTruController::class, 'assignDuty'])
         ->middleware('auth.token:admin,bacsi');
     Route::post('/lich-truc/{id}/xac-nhan', [NoiTruController::class, 'confirmDuty'])
-        ->middleware('auth.token:bacsi,yta');
+        ->middleware('auth.token:bacsi,yta,ktv_xn,ktv_cdha,duocsi,thungan,checkin');
     Route::delete('/lich-truc/{id}', [NoiTruController::class, 'deleteDuty'])
         ->middleware('auth.token:admin');
     Route::post('/{maNhapVien}/tam-ung', [NoiTruController::class, 'addAdvancePayment'])
@@ -551,6 +612,9 @@ Route::prefix('cap-cuu')->group(function () {
         ->middleware('auth.token:bacsi');
 });
 
+Route::get('/tai-chinh/hoa-don/{maHoaDon}/dong-tien', [AdminOperationsController::class, 'invoiceCashflowDetail'])
+    ->middleware('auth.token:admin,thungan');
+
 Route::prefix('cashier')->middleware('auth.token:thungan')->group(function () {
     Route::get('/unpaid-invoices', [HoaDonController::class, 'getUnpaidInvoices']);
     Route::get('/today-statistics', [HoaDonController::class, 'getTodayStatistics']);
@@ -564,6 +628,9 @@ Route::prefix('cashier')->middleware('auth.token:thungan')->group(function () {
     Route::post('/invoices/{maHoaDon}/ap-dung-bhyt', [BHYTController::class, 'applyToInvoice']);
     Route::get('/bhyt/quyet-toan-preview', [BHYTController::class, 'previewXml']);
     Route::get('/bhyt/quyet-toan-xml', [BHYTController::class, 'exportXml']);
+    Route::get('/hoa-don-lich-su', [AdminOperationsController::class, 'invoices']);
+    Route::get('/hoan-tien', [AdminOperationsController::class, 'refunds']);
+    Route::post('/hoan-tien/{id}/duyet', [AdminOperationsController::class, 'approveRefund']);
 });
 
 Route::prefix('vnpay')->group(function () {
@@ -571,4 +638,14 @@ Route::prefix('vnpay')->group(function () {
     Route::get('/return', [VNPayController::class, 'handleReturn']);
     Route::match(['get', 'post'], '/ipn', [VNPayController::class, 'handleIPN']);
     Route::post('/verify-payment', [VNPayController::class, 'verifyPayment'])->middleware('auth.token');
+});
+
+Route::prefix('payos')->group(function () {
+    Route::post('/create-payment', [PayOSController::class, 'createPayment'])->middleware('auth.token');
+    Route::post('/verify-payment', [PayOSController::class, 'verifyPayment'])->middleware('auth.token');
+    Route::get('/return', [PayOSController::class, 'handleReturn']);
+    Route::get('/cancel', [PayOSController::class, 'handleCancel']);
+    Route::post('/webhook', [PayOSController::class, 'handleWebhook']);
+    Route::get('/sandbox/{orderCode}', [PayOSController::class, 'sandboxCheckout']);
+    Route::post('/sandbox/{orderCode}/confirm', [PayOSController::class, 'sandboxConfirm']);
 });

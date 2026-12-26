@@ -437,7 +437,6 @@ class _BangGiaDichVuViewState extends State<BangGiaDichVuView> {
   }
 
   void _showEstimatorSheet() {
-    final picked = _pickedItems;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -517,7 +516,7 @@ class _BangGiaDichVuViewState extends State<BangGiaDichVuView> {
                       child: FilledButton.icon(
                         onPressed: () {
                           Navigator.pop(ctx);
-                          _proceedToBooking(picked);
+                          _proceedToBooking(currentPicked);
                         },
                         icon: const Icon(Icons.calendar_month_rounded, size: 18),
                         label: const Text('Đặt lịch với các dịch vụ này', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -598,6 +597,7 @@ class _BangGiaDichVuViewState extends State<BangGiaDichVuView> {
                                   color: _brandBlue,
                                   onRefresh: _loadData,
                                   child: ListView.separated(
+                                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                                     itemCount: list.length,
                                     separatorBuilder: (_, _) => const SizedBox(height: 10),

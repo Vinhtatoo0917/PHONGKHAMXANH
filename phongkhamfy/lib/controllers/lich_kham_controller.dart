@@ -11,8 +11,71 @@ import 'package:phongkhamfy/services/session_manager.dart';
 import 'package:phongkhamfy/utils/loading_utils.dart';
 
 class LichKhamController extends GetxController {
-  final Dio _dio = Dio();
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 20),
+      headers: const {'ngrok-skip-browser-warning': 'true'},
+    ),
+  );
   final String _baseUrl = ApiConfig.baseUrl;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onError: (err, handler) async {
+          if (err.response?.statusCode == 401 &&
+              err.requestOptions.extra['retried_401'] != true) {
+            try {
+              final refreshToken = await SessionManager.getRefreshTokenStatic();
+              if (refreshToken != null && refreshToken.isNotEmpty) {
+                final refreshDio = Dio(
+                  BaseOptions(
+                    connectTimeout: const Duration(seconds: 15),
+                    receiveTimeout: const Duration(seconds: 15),
+                  ),
+                );
+                final refRes = await refreshDio.post(
+                  '$_baseUrl/refresh-token',
+                  data: {'refresh_token': refreshToken},
+                  options: Options(
+                    headers: const {
+                      'Accept': 'application/json',
+                      'Content-Type': 'application/json',
+                      'ngrok-skip-browser-warning': 'true',
+                    },
+                  ),
+                );
+                if (refRes.statusCode == 200 &&
+                    refRes.data is Map &&
+                    refRes.data['success'] == true &&
+                    refRes.data['data'] is Map) {
+                  final newToken =
+                      refRes.data['data']['token']?.toString() ?? '';
+                  final newRefresh =
+                      refRes.data['data']['refresh_token']?.toString();
+                  if (newToken.isNotEmpty) {
+                    await SessionManager.updateAccessTokenStatic(
+                      newToken,
+                      refreshToken: newRefresh,
+                    );
+                    final opts = err.requestOptions;
+                    opts.headers['Authorization'] = 'Bearer $newToken';
+                    opts.extra['retried_401'] = true;
+                    final retryRes = await _dio.fetch(opts);
+                    return handler.resolve(retryRes);
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+          return handler.next(err);
+        },
+      ),
+    );
+  }
 
   final availableSchedules = <Map<String, dynamic>>[].obs;
   final isLoadingSchedules = false.obs;
@@ -48,6 +111,7 @@ class LichKhamController extends GetxController {
         'Authorization': 'Bearer $token',
         'Accept': 'application/json',
         'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
       },
     );
   }

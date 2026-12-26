@@ -3,13 +3,15 @@ import '../config/api_config.dart';
 import '../utils/loading_utils.dart';
 
 class ThongTinXacNhanOTP {
-  final String email;
+  final String identifier;
+  final bool isPhone;
   final String maOTP;
   final String matKhauMoi;
   final String xacNhanMatKhau;
 
   ThongTinXacNhanOTP({
-    required this.email,
+    required this.identifier,
+    this.isPhone = false,
     required this.maOTP,
     required this.matKhauMoi,
     required this.xacNhanMatKhau,
@@ -29,7 +31,12 @@ class KetQuaXacNhanOTP {
 }
 
 class DichVuXacNhanOTP {
-  final _dio = Dio();
+  final _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 20),
+    ),
+  );
 
   KetQuaXacNhanOTP kiemTraThongTin(ThongTinXacNhanOTP thongTin) {
     if (thongTin.maOTP.trim().isEmpty) {
@@ -107,15 +114,21 @@ class DichVuXacNhanOTP {
 
     LoadingUtils.showLoading(message: 'Đang xác nhận mã OTP...');
     try {
+      final cleanId = thongTin.identifier.trim();
       final response = await _dio.post(
         ApiConfig.getFullUrl(ApiConfig.resetPassword),
         data: {
-          'email': thongTin.email.trim(),
+          'identifier': cleanId,
+          if (thongTin.isPhone) 'sdt': cleanId else 'email': cleanId,
           'otp': thongTin.maOTP.trim(),
           'password': thongTin.matKhauMoi,
         },
         options: Options(
-          headers: {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'ngrok-skip-browser-warning': 'true',
+          },
           validateStatus: (_) => true,
         ),
       );

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LichKham;
+
 use App\Services\AuditLogger;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -27,10 +29,10 @@ class QueueController extends Controller
             ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
             ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
             ->where('llv.MaBacSi', $maBacSi)
-            ->whereDate('llv.Ngay', $ngay)
-            ->whereNotNull('lk.ThoiDiemCheckIn')
+            ->whereBetween('llv.Ngay', [$ngay, $ngay])
+            ->whereNotNull('lk.SoThuTu')
             ->whereNull('lk.deleted_at')
-            ->whereIn('lk.TrangThai', ['confirmed', 'examining', 'cho_ket_qua_xn', 'completed'])
+            ->whereIn('lk.TrangThai', ['pending', 'confirmed', 'examining', 'cho_ket_qua_xn', 'completed'])
             ->select(
                 'lk.MaLichKham',
                 'lk.SoThuTu',
@@ -69,7 +71,7 @@ class QueueController extends Controller
             $dangKham['TenBenhNhan'] = $maskName($dangKhamRaw->TenBenhNhan ?? '');
             unset($dangKham['doi_tuong_uu_tien']);
         }
-        $dangCho = $appointments->where('TrangThai', 'confirmed')->values();
+        $dangCho = $appointments->whereIn('TrangThai', ['pending', 'confirmed'])->values();
 
         $waitingWithEta = $dangCho->map(function ($item, $idx) use ($avgMinutes, $maskName) {
             $arr = (array) $item;
@@ -124,10 +126,11 @@ class QueueController extends Controller
             $waiting = DB::table('lichkham as lk')
                 ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
                 ->where('llv.MaBacSi', $maBacSi)
-                ->whereDate('llv.Ngay', $ngay)
-                ->where('lk.TrangThai', 'confirmed')
-                ->whereNotNull('lk.ThoiDiemCheckIn')
+                ->whereBetween('llv.Ngay', [$ngay, $ngay])
+                ->whereIn('lk.TrangThai', ['pending', 'confirmed'])
+                ->whereNotNull('lk.SoThuTu')
                 ->whereNull('lk.deleted_at')
+                ->orderByRaw("CASE WHEN lk.ThoiDiemCheckIn IS NOT NULL THEN 0 WHEN lk.TrangThai = 'confirmed' THEN 1 ELSE 2 END ASC")
                 ->orderBy('lk.SoThuTu')
                 ->lockForUpdate()
                 ->select('lk.*')
@@ -166,12 +169,16 @@ class QueueController extends Controller
 
             $selected = $shouldPickPriority ? $priorityQueue->first() : ($normalQueue->first() ?? $priorityQueue->first());
 
+            $callUpdate = [
+                'TrangThai' => 'examining',
+                'bat_dau_kham_luc' => now(),
+            ];
+            if (empty($selected->ThoiDiemCheckIn)) {
+                $callUpdate['ThoiDiemCheckIn'] = now();
+            }
             DB::table('lichkham')
                 ->where('MaLichKham', $selected->MaLichKham)
-                ->update([
-                    'TrangThai' => 'examining',
-                    'bat_dau_kham_luc' => now(),
-                ]);
+                ->update($callUpdate);
 
             return DB::table('lichkham as lk')
                 ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
@@ -241,7 +248,7 @@ class QueueController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if (!$lichKham || !$lichKham->ThoiDiemCheckIn) {
+            if (!$lichKham || ($lichKham->SoThuTu === null && !$lichKham->ThoiDiemCheckIn)) {
                 return null;
             }
 
@@ -250,15 +257,7 @@ class QueueController extends Controller
                 return null;
             }
 
-            $maxStt = DB::table('lichkham as lk')
-                ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
-                ->where('llv.MaBacSi', $llv->MaBacSi)
-                ->whereDate('llv.Ngay', $llv->Ngay)
-                ->whereNotNull('lk.SoThuTu')
-                ->lockForUpdate()
-                ->max('lk.SoThuTu');
-
-            $newStt = ((int) $maxStt) + 1;
+            $newStt = LichKham::nextQueueNumber((int) $lichKham->MaLichLamViec);
 
             DB::table('lichkham')
                 ->where('MaLichKham', $maLichKham)

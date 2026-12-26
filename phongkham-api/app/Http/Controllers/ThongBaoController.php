@@ -11,14 +11,22 @@ class ThongBaoController extends Controller
     public function index(Request $request)
     {
         $account = $request->attributes->get('auth_account');
+        $limit = max(1, min(60, (int) $request->query('limit', 60)));
+
         $items = DB::table('thong_bao')
             ->where('ma_tai_khoan', $account->MaTaiKhoan)
             ->orderByDesc('id')
-            ->limit(50)
+            ->limit($limit)
             ->get();
+
+        $unreadCount = (int) DB::table('thong_bao')
+            ->where('ma_tai_khoan', $account->MaTaiKhoan)
+            ->where('trang_thai', '!=', 'da_doc')
+            ->count();
 
         return response()->json([
             'success' => true,
+            'unread_count' => $unreadCount,
             'data' => $items,
         ]);
     }
@@ -26,19 +34,41 @@ class ThongBaoController extends Controller
     public function markRead(Request $request, $id)
     {
         $account = $request->attributes->get('auth_account');
-        $affected = DB::table('thong_bao')
+        $exists = DB::table('thong_bao')
             ->where('id', $id)
             ->where('ma_tai_khoan', $account->MaTaiKhoan)
-            ->update([
-                'trang_thai' => 'da_doc',
-                'da_doc_luc' => now(),
-            ]);
+            ->first();
 
-        if (!$affected) {
+        if (!$exists) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy thông báo'], 404);
         }
 
+        if ($exists->trang_thai !== 'da_doc') {
+            DB::table('thong_bao')
+                ->where('id', $id)
+                ->where('ma_tai_khoan', $account->MaTaiKhoan)
+                ->update([
+                    'trang_thai' => 'da_doc',
+                    'da_doc_luc' => now(),
+                ]);
+        }
+
         return response()->json(['success' => true, 'message' => 'Đã đánh dấu đã đọc']);
+    }
+
+    public function destroy(Request $request, $id)
+    {
+        $account = $request->attributes->get('auth_account');
+        $deleted = DB::table('thong_bao')
+            ->where('id', $id)
+            ->where('ma_tai_khoan', $account->MaTaiKhoan)
+            ->delete();
+
+        if (!$deleted) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy thông báo'], 404);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Đã xóa thông báo']);
     }
 
     public function markAllRead(Request $request)

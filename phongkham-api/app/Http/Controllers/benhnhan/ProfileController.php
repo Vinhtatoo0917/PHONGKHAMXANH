@@ -16,9 +16,7 @@ class ProfileController extends Controller
         $token = $request->bearerToken();
         if (!$token) return null;
 
-        return DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        return \App\Services\TokenSecurityService::findAccountByAccessToken($token);
     }
 
     public function show(Request $request)
@@ -28,12 +26,22 @@ class ProfileController extends Controller
             return response()->json(['success' => false, 'message' => 'Token khong hop le'], 401);
         }
 
-        $patient = DB::table('benhnhan')
-            ->where('MaTaiKhoan', $account->MaTaiKhoan)
-            ->whereNull('deleted_at')
-            ->whereNull('ngay_go_lien_ket')
-            ->orderByDesc('la_mac_dinh')
-            ->orderBy('MaBenhNhan')
+        $patient = DB::table('benhnhan as bn')
+            ->leftJoin('so_kham_benh as skb', 'bn.MaBenhNhan', '=', 'skb.MaBenhNhan')
+            ->where('bn.MaTaiKhoan', $account->MaTaiKhoan)
+            ->whereNull('bn.deleted_at')
+            ->whereNull('bn.ngay_go_lien_ket')
+            ->select(
+                'bn.*',
+                'skb.ma_so_kham',
+                'skb.nhom_mau',
+                'skb.tien_su_di_ung',
+                'skb.tien_su_benh',
+                'skb.nguoi_lien_he_khan',
+                'skb.sdt_khan_cap'
+            )
+            ->orderByDesc('bn.la_mac_dinh')
+            ->orderBy('bn.MaBenhNhan')
             ->first();
 
         return response()->json([
@@ -50,8 +58,15 @@ class ProfileController extends Controller
                     'ngaysinh' => $patient->ngaysinh,
                     'gioitinh' => $patient->gioitinh,
                     'cccd' => $patient->cccd,
+                    'sdt_lien_he' => $patient->sdt_lien_he,
                     'diachi' => $patient->diachi,
                     'BHYT' => $patient->BHYT,
+                    'ma_so_kham' => $patient->ma_so_kham,
+                    'nhom_mau' => $patient->nhom_mau,
+                    'tien_su_di_ung' => $patient->tien_su_di_ung,
+                    'tien_su_benh' => $patient->tien_su_benh,
+                    'nguoi_lien_he_khan' => $patient->nguoi_lien_he_khan,
+                    'sdt_khan_cap' => $patient->sdt_khan_cap,
                 ] : null
             ]
         ]);
@@ -76,8 +91,13 @@ class ProfileController extends Controller
             'ngaysinh' => 'nullable|date',
             'gioitinh' => 'nullable|string|max:10',
             'cccd' => 'nullable|string|max:20',
+            'sdt_lien_he' => 'nullable|string|max:20',
             'diachi' => 'nullable|string|max:255',
             'BHYT' => 'nullable|string|max:50',
+            'nhom_mau' => 'nullable|string|max:10',
+            'tien_su_di_ung' => 'nullable|string|max:255',
+            'nguoi_lien_he_khan' => 'nullable|string|max:100',
+            'sdt_khan_cap' => 'nullable|string|max:15',
             'current_password' => 'required_with:new_password|nullable|string|min:6',
             'new_password' => 'nullable|string|min:6|confirmed',
         ]);
@@ -145,6 +165,11 @@ class ProfileController extends Controller
                     'diachi' => $validated['diachi'] ?? null,
                     'BHYT' => $validated['BHYT'] ?? null,
                 ];
+                if (array_key_exists('sdt_lien_he', $validated)) {
+                    $bnUpdate['sdt_lien_he'] = !empty(trim((string) ($validated['sdt_lien_he'] ?? '')))
+                        ? trim((string) $validated['sdt_lien_he'])
+                        : $existingBn?->sdt_lien_he;
+                }
 
                 if (!$hasVerifiedCccd) {
                     $newCccd = !empty(trim((string) ($validated['cccd'] ?? ''))) ? trim((string) $validated['cccd']) : null;
@@ -169,12 +194,37 @@ class ProfileController extends Controller
                     DB::table('benhnhan')
                         ->where('MaBenhNhan', $existingBn->MaBenhNhan)
                         ->update($bnUpdate);
+
+                    $skbFields = [];
+                    foreach (['nhom_mau', 'tien_su_di_ung', 'nguoi_lien_he_khan', 'sdt_khan_cap'] as $f) {
+                        if (array_key_exists($f, $validated)) {
+                            $skbFields[$f] = is_string($validated[$f]) && trim($validated[$f]) !== ''
+                                ? trim($validated[$f])
+                                : null;
+                        }
+                    }
+                    if (!empty($skbFields)) {
+                        $hasSkb = DB::table('so_kham_benh')->where('MaBenhNhan', $existingBn->MaBenhNhan)->exists();
+                        if ($hasSkb) {
+                            $skbFields['updated_at'] = now();
+                            DB::table('so_kham_benh')->where('MaBenhNhan', $existingBn->MaBenhNhan)->update($skbFields);
+                        } else {
+                            DB::table('so_kham_benh')->insert(array_merge([
+                                'MaBenhNhan' => (int) $existingBn->MaBenhNhan,
+                                'ma_so_kham' => 'SKB-' . str_pad((string) $existingBn->MaBenhNhan, 6, '0', STR_PAD_LEFT),
+                                'ngay_cap' => now()->toDateString(),
+                                'trang_thai' => 'hoat_dong',
+                                'created_at' => now(),
+                                'updated_at' => now(),
+                            ], $skbFields));
+                        }
+                    }
                 }
             });
 
             return response()->json([
                 'success' => true,
-                'message' => 'Cap nhat thong tin thanh cong'
+                'message' => 'Cập nhật thông tin cá nhân thành công'
             ]);
         } catch (\Exception $e) {
             return response()->json([

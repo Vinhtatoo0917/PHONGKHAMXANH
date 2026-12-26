@@ -49,6 +49,7 @@ class _GoiKhamViewState extends State<GoiKhamView> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() => _loading = true);
     try {
       final results = await Future.wait<dynamic>([
@@ -159,7 +160,7 @@ class _GoiKhamViewState extends State<GoiKhamView> {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // SHEETS: CHI TIẾT GÓI / ĐĂNG KÝ GÓI / VIETQR / QR CHECK-IN / HỦY GÓI
+  // SHEETS: CHI TIẾT GÓI / ĐĂNG KÝ GÓI / VIETQR / HỦY GÓI
   // ═══════════════════════════════════════════════════════════════════════════
   void _showPackageDetailSheet(Map<String, dynamic> pkg) {
     final svcs = List<String>.from((pkg['danh_sach_dich_vu'] as List? ?? []).map((e) => e.toString()));
@@ -172,7 +173,8 @@ class _GoiKhamViewState extends State<GoiKhamView> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Center(
+      builder: (ctx) => Align(
+        alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440, maxHeight: 680),
           child: Container(
@@ -208,6 +210,15 @@ class _GoiKhamViewState extends State<GoiKhamView> {
                               decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(8)),
                               child: Text('Tiết kiệm $discountPct%', style: const TextStyle(color: Color(0xFFB45309), fontSize: 11, fontWeight: FontWeight.w800)),
                             ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: () => Navigator.pop(ctx),
+                            borderRadius: BorderRadius.circular(16),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.close_rounded, size: 20, color: _inkMuted),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -439,6 +450,7 @@ class _GoiKhamViewState extends State<GoiKhamView> {
                                     firstDate: today,
                                     lastDate: today.add(const Duration(days: 90)),
                                   );
+                                  if (!ctx.mounted) return;
                                   if (d != null) setS(() => pickedDate = d);
                                 },
                                 icon: const Icon(Icons.calendar_month_outlined, size: 15),
@@ -629,7 +641,8 @@ class _GoiKhamViewState extends State<GoiKhamView> {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (ctx) => Center(
+        builder: (ctx) => Align(
+          alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Container(
@@ -664,7 +677,7 @@ class _GoiKhamViewState extends State<GoiKhamView> {
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                          child: QrCodeBox(data: d['qr_payload'].toString(), size: 180),
+                          child: QrCodeBox(data: d['qr_payload']?.toString() ?? '', size: 180),
                         ),
                         const SizedBox(height: 14),
                         _infoRow('Ngân hàng', '${d['bank_id'] ?? ''} • ${d['account_no'] ?? ''}'),
@@ -696,60 +709,6 @@ class _GoiKhamViewState extends State<GoiKhamView> {
     } catch (e) {
       _showSnack('Lỗi tạo VietQR: $e', isError: true);
     }
-  }
-
-  void _showCheckInQrSheet(Map<String, dynamic> b) {
-    final qr = b['MaQR']?.toString() ?? 'MEDICORE:GOI:${b['id']}';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(14, 20, 14, 20),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Mã QR Gói khám #${b['id']}', style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
-                const SizedBox(height: 4),
-                Text(b['ten_goi']?.toString() ?? '', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: _inkMuted)),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: _surfaceBg, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE2E8F0))),
-                  child: Column(
-                    children: [
-                      QrCodeBox(data: qr, size: 175),
-                      const SizedBox(height: 8),
-                      SelectableText(qr, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _brandBlue)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'BN: ${b['TenBenhNhan'] ?? ''} • Ngày dự kiến: ${_fmtDate(b['ngay_kham_du_kien'])}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkPrimary),
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: FilledButton.styleFrom(backgroundColor: _brandBlue, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                    child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _confirmCancelBooking(Map<String, dynamic> b) async {
@@ -989,6 +948,7 @@ class _GoiKhamViewState extends State<GoiKhamView> {
                     ],
                   )
                 : ListView.separated(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                     itemCount: list.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 14),
@@ -1262,19 +1222,6 @@ class _GoiKhamViewState extends State<GoiKhamView> {
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFFEA580C),
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    if (st != 'da_huy')
-                      OutlinedButton.icon(
-                        onPressed: () => _showCheckInQrSheet(b),
-                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 15),
-                        label: const Text('Mã QR gói', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _brandBlue,
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                           visualDensity: VisualDensity.compact,
                         ),

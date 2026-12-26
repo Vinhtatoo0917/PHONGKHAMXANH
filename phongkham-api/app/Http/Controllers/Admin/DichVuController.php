@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class DichVuController extends Controller
@@ -18,20 +19,33 @@ class DichVuController extends Controller
             $search = $request->query('search');
             $maKhoa = $request->query('MaKhoa');
             
-            $query = DB::table('dichvu')
-                ->leftJoin('khoa', 'dichvu.MaKhoa', '=', 'khoa.MaKhoa')
-                ->select('dichvu.*', 'khoa.TenKhoa');
-            
-            if ($search) {
-                $query->where('TenDichVu', 'like', "%$search%")
-                    ->orWhere('MaDichVu', 'like', "%$search%");
+            if (!$search && !$maKhoa) {
+                $dichVuList = Cache::remember('catalog_dichvu_all_v1', 120, function () {
+                    return DB::table('dichvu')
+                        ->leftJoin('khoa', 'dichvu.MaKhoa', '=', 'khoa.MaKhoa')
+                        ->select('dichvu.*', 'khoa.TenKhoa')
+                        ->get()
+                        ->map(fn ($r) => (array) $r)
+                        ->all();
+                });
+            } else {
+                $query = DB::table('dichvu')
+                    ->leftJoin('khoa', 'dichvu.MaKhoa', '=', 'khoa.MaKhoa')
+                    ->select('dichvu.*', 'khoa.TenKhoa');
+                
+                if ($search) {
+                    $query->where(function ($sub) use ($search) {
+                        $sub->where('TenDichVu', 'like', "%$search%")
+                            ->orWhere('MaDichVu', 'like', "%$search%");
+                    });
+                }
+                
+                if ($maKhoa) {
+                    $query->where('dichvu.MaKhoa', $maKhoa);
+                }
+                
+                $dichVuList = $query->get();
             }
-            
-            if ($maKhoa) {
-                $query->where('dichvu.MaKhoa', $maKhoa);
-            }
-            
-            $dichVuList = $query->get();
             
             return response()->json([
                 'success' => true,
@@ -124,6 +138,8 @@ class DichVuController extends Controller
                 'Admin thêm dịch vụ khám mới',
                 'Dịch vụ "' . ($dichVu->TenDichVu ?? $request->TenDichVu) . '" đã được cập nhật vào bảng giá.'
             );
+
+            $this->invalidateServiceCaches();
             
             return response()->json([
                 'success' => true,
@@ -165,16 +181,23 @@ class DichVuController extends Controller
             $validated = $request->validate([
                 'TenDichVu' => 'required|string|max:255',
                 'Gia' => 'required|numeric|min:0',
-                'MaKhoa' => 'nullable|string|exists:khoa,MaKhoa',
+                'MaKhoa' => 'nullable|integer|exists:khoa,MaKhoa',
+                'duoc_bhyt_chi_tra' => 'nullable|boolean',
             ]);
             
+            $updateData = [
+                'TenDichVu' => $validated['TenDichVu'],
+                'Gia' => $validated['Gia'],
+            ];
+            if ($request->has('MaKhoa')) {
+                $updateData['MaKhoa'] = $validated['MaKhoa'] ?? null;
+            }
+            if ($request->has('duoc_bhyt_chi_tra')) {
+                $updateData['duoc_bhyt_chi_tra'] = $validated['duoc_bhyt_chi_tra'] ? 1 : 0;
+            }
             DB::table('dichvu')
                 ->where('MaDichVu', $maDichVu)
-                ->update([
-                    'TenDichVu' => $validated['TenDichVu'],
-                    'Gia' => $validated['Gia'],
-                    'MaKhoa' => $validated['MaKhoa'] ?? null,
-                ]);
+                ->update($updateData);
             
             $updatedDichVu = DB::table('dichvu')
                 ->leftJoin('khoa', 'dichvu.MaKhoa', '=', 'khoa.MaKhoa')
@@ -186,6 +209,8 @@ class DichVuController extends Controller
                 'Admin cập nhật bảng giá dịch vụ',
                 'Dịch vụ "' . ($updatedDichVu->TenDichVu ?? "#$maDichVu") . '" vừa được Admin cập nhật.'
             );
+
+            $this->invalidateServiceCaches();
             
             return response()->json([
                 'success' => true,
@@ -249,6 +274,8 @@ class DichVuController extends Controller
             DB::table('dichvu')
                 ->where('MaDichVu', $maDichVu)
                 ->delete();
+
+            $this->invalidateServiceCaches();
             
             return response()->json([
                 'success' => true,
@@ -332,5 +359,12 @@ class DichVuController extends Controller
                 'message' => 'Lỗi: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    private function invalidateServiceCaches(): void
+    {
+        Cache::forget('public_dichvu_banggia_v1');
+        Cache::forget('catalog_dichvu_all_v1');
+        Cache::forget('catalog_departments_v3');
     }
 }

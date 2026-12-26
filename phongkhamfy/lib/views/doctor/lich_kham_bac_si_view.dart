@@ -622,52 +622,24 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
     VoidCallback onTap,
     Map<String, dynamic> patient,
   ) {
-    final isEnabled = patient['ThoiDiemCheckIn'] != null;
-
-    return Tooltip(
-      message: isEnabled
-          ? ''
-          : 'Cần tiếp nhận bệnh nhân trước',
-      child: Opacity(
-        opacity: isEnabled ? 1.0 : 0.5,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: isEnabled ? onTap : null,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: color.withValues(alpha: isEnabled ? 0.3 : 0.15),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Stack(
-                    children: [
-                      Icon(icon, color: color, size: 32),
-                      if (!isEnabled)
-                        Positioned.fill(
-                          child: Center(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.grey.withValues(alpha: 0.7),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.lock_rounded,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
+            border: Border.all(
+              color: color.withValues(alpha: 0.3),
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: color, size: 32),
+              const SizedBox(height: 8),
                   Text(
                     label,
                     style: TextStyle(
@@ -681,9 +653,7 @@ class _LichKhamBacSiViewState extends State<LichKhamBacSiView> {
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 
   Widget _actionButton(IconData icon, String label, Color color, VoidCallback onTap) {

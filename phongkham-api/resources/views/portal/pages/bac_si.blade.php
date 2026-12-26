@@ -155,7 +155,7 @@
 
         <div class="grid md:grid-cols-2 gap-3 text-xs">
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">Nhóm bệnh lý (Danh mục bệnh viện)</label>
+            <label class="block font-semibold text-slate-700 mb-1">Nhóm bệnh lý (Danh mục bệnh viện) *</label>
             <select id="bs_benh" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
               <option value="">-- Chọn bệnh lý --</option>
             </select>
@@ -238,6 +238,15 @@
           <p class="text-slate-400">Chưa có thuốc nào trong đơn. Bấm "+ Thêm thuốc" để kê đơn.</p>
         </div>
         <div id="rxWarnings" class="hidden text-xs p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-800"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <label for="bs_nguon_cap_thuoc" class="font-bold text-slate-700">Nguồn cấp thuốc (Phân luồng Nhà thuốc):</label>
+          <select id="bs_nguon_cap_thuoc" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800">
+            <option value="tu_tuc_benh_vien">Mua tự túc tại BV (Quầy Dịch vụ / Thanh toán App)</option>
+            <option value="bhyt">Cấp theo BHYT (Quầy phát thuốc BHYT)</option>
+            <option value="mua_ngoai">Mua ngoài (Chỉ xuất toa điện tử, không chờ kho BV)</option>
+          </select>
+        </div>
 
         <button id="btnSaveExam" onclick="saveExamInfo()" class="w-full py-3 rounded-xl bg-teal-600 text-white font-bold text-sm hover:bg-teal-700 shadow-sm disabled:opacity-40">
           Lưu Kết luận Khám &amp; Đơn thuốc
@@ -2203,13 +2212,28 @@ function bsVitalSummaryHtml(sh) {
     </div>`;
 }
 
+function fmtTimeLocal(ts) {
+  if (!ts) return '';
+  const s = String(ts).trim();
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s) || s.endsWith('Z')) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+  }
+  return s.length >= 16 ? s.slice(11, 16) : s;
+}
+
 function bsStatusMeta(st, checkedIn) {
   switch (st) {
     case 'examining': return { label: 'Đang khám', cls: 'bg-sky-600 text-white font-bold' };
     case 'cho_ket_qua_xn': return { label: 'Chờ kết quả CLS', cls: 'bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold' };
+    case 'pending': return checkedIn
+      ? { label: 'Đã tiếp nhận · Chờ gọi', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold' }
+      : { label: 'Chờ xác nhận', cls: 'bg-amber-100 text-amber-800 border border-amber-200 font-semibold' };
     case 'confirmed': return checkedIn
-      ? { label: 'Đã Check-in · Chờ gọi', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold' }
-      : { label: 'Chưa Check-in', cls: 'bg-amber-100 text-amber-800 border border-amber-200 font-semibold' };
+      ? { label: 'Đã cấp STT · Chờ gọi', cls: 'bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold' }
+      : { label: 'Đã cấp STT · Sẵn sàng', cls: 'bg-teal-100 text-teal-800 border border-teal-200 font-bold' };
     case 'completed': return { label: 'Đã khám xong', cls: 'bg-emerald-600 text-white font-bold' };
     case 'no-show':
     case 'vang_mat': return { label: 'Vắng mặt', cls: 'bg-slate-200 text-slate-700 font-semibold' };
@@ -2253,7 +2277,7 @@ function renderAppointments() {
       shiftCards.innerHTML = schedules.map(s => {
         const lkList = s.LichKham || [];
         const doneCnt = lkList.filter(x => x.TrangThai === 'completed').length;
-        const waitCnt = lkList.filter(x => x.TrangThai === 'confirmed').length;
+        const waitCnt = lkList.filter(x => x.TrangThai === 'confirmed' || (x.TrangThai === 'pending' && x.SoThuTu != null)).length;
         return `
           <div class="rounded-xl bg-white/12 border border-white/20 px-3 py-2 flex items-center justify-between gap-2">
             <div>
@@ -2279,10 +2303,7 @@ function renderAppointments() {
   // 2. Xác định ĐANG KHÁM HIỆN TẠI & NGƯỜI TIẾP THEO
   const examiningList = all.filter(a => a.TrangThai === 'examining');
   const nowPatient = examiningList[0] || null;
-  const waitingSorted = all.filter(a => a.TrangThai === 'confirmed').sort((a, b) => {
-    const ciA = a.ThoiDiemCheckIn ? 0 : 1;
-    const ciB = b.ThoiDiemCheckIn ? 0 : 1;
-    if (ciA !== ciB) return ciA - ciB;
+  const waitingSorted = all.filter(a => a.TrangThai === 'confirmed' || (a.TrangThai === 'pending' && a.SoThuTu != null)).sort((a, b) => {
     const prA = a.la_uu_tien ? 0 : 1;
     const prB = b.la_uu_tien ? 0 : 1;
     if (prA !== prB) return prA - prB;
@@ -2335,7 +2356,7 @@ function renderAppointments() {
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div class="flex items-center gap-1.5">
             <span class="px-2.5 py-0.5 rounded-full bg-amber-500 text-white font-bold text-[11px] uppercase">▶ Người tiếp theo</span>
-            ${nextPatient.ThoiDiemCheckIn ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Đã Check-in</span>' : '<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold text-[10px]">Chưa Check-in</span>'}
+            ${nextPatient.ThoiDiemCheckIn ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Đã có mặt</span>' : '<span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 font-bold text-[10px]">Đã cấp STT · Sẵn sàng gọi</span>'}
             ${nextPatient.la_uu_tien ? '<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold text-[10px]">Ưu tiên</span>' : ''}
           </div>
           <span class="font-black text-lg text-amber-800">STT #${nextPatient.SoThuTu ?? '--'}</span>
@@ -2356,7 +2377,7 @@ function renderAppointments() {
   // 3. Cập nhật 4 thẻ KPI tiến độ trong ngày
   const totalCnt = all.length;
   const activeCnt = all.filter(a => ['examining', 'cho_ket_qua_xn'].includes(a.TrangThai)).length;
-  const waitList = all.filter(a => a.TrangThai === 'confirmed');
+  const waitList = all.filter(a => a.TrangThai === 'confirmed' || (a.TrangThai === 'pending' && a.SoThuTu != null));
   const waitCheckedIn = waitList.filter(a => !!a.ThoiDiemCheckIn).length;
   const doneCnt = all.filter(a => a.TrangThai === 'completed').length;
   const setQ = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -2448,7 +2469,7 @@ function renderAppointments() {
                     ${isNext ? '<span class="px-2 py-0.5 rounded bg-amber-500 text-white text-[10px] font-extrabold">▶ TIẾP THEO</span>' : ''}
                     ${i.la_uu_tien ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Ưu tiên${i.doi_tuong_uu_tien ? ' (' + i.doi_tuong_uu_tien + ')' : ''}</span>` : ''}
                     <span class="px-2 py-0.5 rounded-full text-[10px] ${stMeta.cls}">${stMeta.label}</span>
-                    ${i.ThoiDiemCheckIn ? `<span class="text-[10px] text-slate-500">CI: ${String(i.ThoiDiemCheckIn).slice(11, 16)}</span>` : ''}
+                    ${i.ThoiDiemCheckIn ? `<span class="text-[10px] text-slate-500">CI: ${fmtTimeLocal(i.ThoiDiemCheckIn)}</span>` : ''}
                     ${clsBadge}
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5 shrink-0">${actionBtns}</div>
@@ -2484,10 +2505,7 @@ function renderAppointments() {
     box.innerHTML = renderGroupTable(labelMap[statusFilter] || statusFilter, 'bg-sky-100 text-sky-800', 'border-slate-200', filtered, statusFilter === 'completed');
   } else {
     const gActive = filtered.filter(a => ['examining', 'cho_ket_qua_xn'].includes(a.TrangThai));
-    const gWait = filtered.filter(a => a.TrangThai === 'confirmed').sort((a, b) => {
-      const ciA = a.ThoiDiemCheckIn ? 0 : 1;
-      const ciB = b.ThoiDiemCheckIn ? 0 : 1;
-      if (ciA !== ciB) return ciA - ciB;
+    const gWait = filtered.filter(a => a.TrangThai === 'confirmed' || (a.TrangThai === 'pending' && a.SoThuTu != null)).sort((a, b) => {
       return (a.SoThuTu ?? 9999) - (b.SoThuTu ?? 9999);
     });
     const gDone = filtered.filter(a => a.TrangThai === 'completed');
@@ -2553,7 +2571,7 @@ async function selectRecord(id) {
           ${item.la_uu_tien ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">Ưu tiên${item.doi_tuong_uu_tien ? ' (' + item.doi_tuong_uu_tien + ')' : ''}</span>` : ''}
         </div>
         <div class="text-[11px] text-slate-600 font-semibold">
-          ${item.TenCa || '-'} • ${item.TenPhong || '-'}${item.KhuPhong ? ' (' + item.KhuPhong + ')' : ''}${item.ThoiDiemCheckIn ? ' • Check-in: ' + String(item.ThoiDiemCheckIn).slice(11, 16) : ''}
+          ${item.TenCa || '-'} • ${item.TenPhong || '-'}${item.KhuPhong ? ' (' + item.KhuPhong + ')' : ''}${item.ThoiDiemCheckIn ? ' • Check-in: ' + fmtTimeLocal(item.ThoiDiemCheckIn) : ''}
         </div>
       </div>
       <div class="grid md:grid-cols-3 gap-3">
@@ -2763,7 +2781,8 @@ async function saveExamInfo() {
     tinh_trang: tinhTrang,
     huong_dieu_tri: huongDieuTri,
     ma_icd10_chinh: icd || null,
-    ngay_tai_kham: document.getElementById('bs_ngay_tai_kham')?.value || null
+    ngay_tai_kham: document.getElementById('bs_ngay_tai_kham')?.value || null,
+    nguon_cap_thuoc: document.getElementById('bs_nguon_cap_thuoc')?.value || 'tu_tuc_benh_vien'
   };
   if (donThuoc.length > 0) payload.don_thuoc = donThuoc;
 
@@ -2794,19 +2813,19 @@ async function saveExamInfo() {
   }
 }
 
-async function viewFullRecord() {
-  const maLk = +document.getElementById('bs_lk').value;
+async function viewFullRecord(maLkParam) {
+  const maLk = +(maLkParam || document.getElementById('bs_lk').value);
   if (!maLk) { toast('Vui lòng chọn hồ sơ trước', false); return; }
   const [r, addRes] = await Promise.all([
     api(`/bacsi/ho-so/${maLk}`),
     api(`/bacsi/ho-so/${maLk}/bo-sung`),
   ]);
-  if (!r.success) { toast(r.message || 'Không tải được hồ sơ', false); return; }
+  if (!r || !r.success) { toast((r && r.message) ? r.message : 'Chưa có hồ sơ kết luận (vui lòng lưu Bước 1 & 2 trước).', false); return; }
   const d = r.data || {};
   const kl = d.ho_so || d.ket_luan || {};
   const addendums = (addRes && addRes.success && Array.isArray(addRes.data)) ? addRes.data : (d.bo_sung || []);
   document.getElementById('recordModalBody').innerHTML = `
-    <div class="p-3 rounded-xl bg-slate-50 border"><strong>Mã LK #${maLk}</strong> • Trạng thái hồ sơ: <code>${kl.trang_thai ?? 'chưa có'}</code> • ICD-10: <code>${kl.ma_icd10_chinh ?? '-'}</code></div>
+    <div class="p-3 rounded-xl bg-slate-50 border"><strong>Mã LK #${maLk}</strong> • Trạng thái hồ sơ: <code>${({hoan_thanh:'Hoàn thành',dang_kham:'Đang khám',nhap:'Bản nháp',confirmed:'Đã xác nhận',completed:'Hoàn thành'}[kl.trang_thai] || kl.trang_thai || 'Chưa có')}</code> • ICD-10: <code>${kl.ma_icd10_chinh ?? '-'}</code></div>
     <div class="p-3 rounded-xl border"><strong>Chẩn đoán:</strong> ${kl.ChanDoan ?? 'Chưa có'}<br><strong>Tình trạng:</strong> ${kl.TinhTrang ?? '-'}<br><strong>Hướng điều trị:</strong> ${kl.HuongDieuTri ?? '-'}</div>
     <div class="p-3 rounded-xl border"><strong>Ghi chú bổ sung (${addendums.length}):</strong>${addendums.length === 0 ? ' Không có' : addendums.map(a => `<div class="mt-1 text-slate-600">• ${a.noi_dung} (${a.ky_luc || a.created_at || ''})</div>`).join('')}</div>
   `;
@@ -2838,20 +2857,17 @@ let _ttsEnabled = true;
 let _lastVoiceText = '';
 function toggleTts() {
   _ttsEnabled = !_ttsEnabled;
+  if (!_ttsEnabled && typeof window.mediCoreStopSpeak === 'function') window.mediCoreStopSpeak();
   const b = document.getElementById('btnToggleTts');
   if (b) b.textContent = _ttsEnabled ? 'Loa: Đang BẬT' : 'Loa: Đang TẮT';
   toast(_ttsEnabled ? 'Đã bật loa đọc số thứ tự' : 'Đã tắt loa đọc số thứ tự');
 }
 function speakTextVi(text) {
   _lastVoiceText = text;
-  if (!_ttsEnabled || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'vi-VN';
-    u.rate = 0.95;
-    window.speechSynthesis.speak(u);
-  } catch (_) {}
+  if (!_ttsEnabled) return;
+  if (typeof window.mediCoreSpeakVi === 'function') {
+    window.mediCoreSpeakVi(text, { rate: 1.0 });
+  }
 }
 function repeatLastVoice() {
   if (!_lastVoiceText) { toast('Chưa có lượt gọi nào để đọc lại', false); return; }
@@ -2906,8 +2922,8 @@ async function lockHs() {
   const maLk = +document.getElementById('bs_lk').value;
   if (!maLk) return toast('Vui lòng chọn bệnh nhân trước khi khóa hồ sơ', false);
   const r = await api(`/bacsi/ho-so/${maLk}/lock`, 'POST');
-  toast(r.message, r.success);
-  if (r.success) { await refreshQueueAndAlertsOnly(); selectRecord(maLk); }
+  toast(r?.message || 'Đã khóa hồ sơ', !!r?.success);
+  if (r?.success) { await refreshQueueAndAlertsOnly(); await selectRecord(maLk); }
 }
 async function unlockHs() {
   const maLk = +document.getElementById('bs_lk').value;
@@ -3036,7 +3052,7 @@ async function printEmrPdf() {
   <div class="sec"><div class="sec-t">III. Chẩn đoán &amp; Kết luận điều trị</div>
     ${kl ? `<div><strong>Mã bệnh chính ICD-10:</strong> ${kl.ma_icd10_chinh || '-'} ${kl.TenBenh ? '(' + kl.TenBenh + ')' : ''}</div>${(() => { let arr = []; if (Array.isArray(kl.icd10_phu)) arr = kl.icd10_phu; else if (typeof kl.icd10_phu === 'string' && kl.icd10_phu.trim()) { try { arr = JSON.parse(kl.icd10_phu) || []; } catch (_) {} } return arr.length ? `<div><strong>Bệnh kèm theo (ICD-10 phụ):</strong> ${arr.map(x => `${x.ma_icd10}${x.ten_benh ? ' (' + x.ten_benh + ')' : ''}`).join('; ')}</div>` : ''; })()}<div><strong>Chẩn đoán:</strong> ${kl.ChanDoan || '-'}</div><div><strong>Tình trạng:</strong> ${kl.TinhTrang || '-'}</div><div><strong>Hướng điều trị:</strong> ${kl.HuongDieuTri || '-'}</div>` : '<div>Chưa có kết luận khám.</div>'}
   </div>
-  ${cls && cls.length ? `<div class="sec"><div class="sec-t">IV. Kết quả Cận lâm sàng (XN / CĐHA)</div><table><thead><tr><th>#Phiếu</th><th>Dịch vụ</th><th>Trạng thái</th><th>Kết quả / Nhận xét</th></tr></thead><tbody>${cls.map(c => `<tr><td>#${c.MaPhieu}</td><td>${c.TenDichVu || ''}</td><td>${c.TrangThai || ''}</td><td>${c.KetQua || c.nhan_xet_bs_cdha || '-'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${cls && cls.length ? `<div class="sec"><div class="sec-t">IV. Kết quả Cận lâm sàng (XN / CĐHA)</div><table><thead><tr><th>#Phiếu</th><th>Dịch vụ</th><th>Trạng thái</th><th>Kết quả / Nhận xét</th></tr></thead><tbody>${cls.map(c => `<tr><td>#${c.MaPhieu}</td><td>${c.TenDichVu || ''}</td><td>${({pending:'Chờ thực hiện',processing:'Đang thực hiện',completed:'Đã có kết quả',cancelled:'Đã hủy'}[c.TrangThai] || c.TrangThai || '')}</td><td>${c.KetQua || c.nhan_xet_bs_cdha || '-'}</td></tr>`).join('')}</tbody></table></div>` : ''}
   ${rx && rx.length ? `<div class="sec"><div class="sec-t">V. Đơn thuốc ngoại trú</div><table><thead><tr><th>Tên thuốc</th><th>SL</th><th>ĐVT</th><th>Liều dùng</th></tr></thead><tbody>${rx.map(r => `<tr><td>${r.TenThuoc || ''}</td><td>${r.SoLuong || 0}</td><td>${r.DonViTinh || ''}</td><td>${r.LieuDung || '-'}</td></tr>`).join('')}</tbody></table></div>` : ''}
   ${inp ? `<div class="sec"><div class="sec-t">VI. Điều trị nội trú &amp; Xuất viện</div><div><strong>Phòng / Giường:</strong> ${inp.TenPhongNoiTru || ''} - Giường ${inp.SoGiuong || ''} • <strong>Ngày nhập:</strong> ${inp.NgayNhap || ''}</div><div><strong>Trạng thái:</strong> ${inp.TrangThaiNoiTru} ${inp.NgayXuatVien ? `• <strong>Ngày ra viện:</strong> ${inp.NgayXuatVien}` : ''}</div>${inp.TinhTrangRaVien ? `<div><strong>Tình trạng ra viện:</strong> ${inp.TinhTrangRaVien} • <strong>Lời dặn:</strong> ${inp.LoiCanDan || '-'}</div>` : ''}</div>` : ''}
   ${ads && ads.length ? `<div class="sec"><div class="sec-t">VII. Ghi chú bổ sung sau khi ký (Addendum)</div>${ads.map(a => `<div>• [${a.ky_luc || ''}] ${a.TenBacSi || ''}: ${a.noi_dung}</div>`).join('')}</div>` : ''}
@@ -3097,9 +3113,10 @@ async function submitDischargeModal() {
     LoiCanDan: loiDan || null,
   });
   toast(r.message, r.success);
-  if (r.success) {
+  if (r?.success) {
     closeDischargeModal();
-    init();
+    await init();
+    if (typeof loadInpatient === 'function') await loadInpatient();
   }
 }
 async function intakeEmergency() {
@@ -3466,7 +3483,7 @@ function switchP360Tab(tab) {
       <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-1">
         <div class="flex flex-wrap justify-between gap-2">
           <strong class="text-[#0F4C81]">${v.Ngay} (${v.TenCa || '-'}) • ${v.TenPhong || '-'} • BS. ${v.TenBacSi || '-'}</strong>
-          <span class="px-2 py-0.5 rounded bg-white border font-semibold">${v.TrangThai}</span>
+          <span class="px-2 py-0.5 rounded bg-white border font-semibold">${({pending:'Chờ xác nhận',confirmed:'Đã xác nhận',examining:'Đang khám',cho_ket_qua_xn:'Chờ kết quả CLS',completed:'Hoàn thành',cancelled:'Đã hủy',vang_mat:'Vắng mặt'}[v.TrangThai] || v.TrangThai)}</span>
         </div>
         ${v.ly_do_kham ? `<div><strong>Lý do khám:</strong> ${v.ly_do_kham}</div>` : ''}
         <div><strong>Chẩn đoán:</strong> ${v.ChanDoan || 'Chưa có'}${v.ma_icd10_chinh ? ' (ICD-10: ' + v.ma_icd10_chinh + ')' : ''} • <strong>Hướng ĐT:</strong> ${v.HuongDieuTri || '-'}</div>
@@ -3479,7 +3496,7 @@ function switchP360Tab(tab) {
       <div class="p-3 rounded-xl border ${c.la_gia_tri_nguy_hiem ? 'border-red-300 bg-red-50/50' : 'border-slate-200 bg-slate-50/60'} space-y-1">
         <div class="flex justify-between gap-2">
           <strong class="text-slate-800">${c.TenDichVu || 'Dịch vụ CLS'} (#Phiếu ${c.MaPhieu})</strong>
-          <span class="text-slate-500">${String(c.NgayChiDinh || '').slice(0, 16)} • <strong>${c.TrangThai}</strong></span>
+          <span class="text-slate-500">${String(c.NgayChiDinh || '').slice(0, 16)} • <strong>${({pending:'Chờ thực hiện',processing:'Đang thực hiện',completed:'Đã có kết quả',cancelled:'Đã hủy'}[c.TrangThai] || c.TrangThai)}</strong></span>
         </div>
         <div><strong>Kết quả:</strong> ${c.KetQua || 'Đang chờ'} ${c.ChiSo ? `(Chỉ số: ${c.ChiSo})` : ''} ${c.la_gia_tri_nguy_hiem ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-red-600 text-white font-bold">NGUY HIỂM</span>' : ''}</div>
         ${c.danh_gia_bs ? `<div class="text-indigo-800">Nhận xét BS: ${c.danh_gia_bs}</div>` : ''}
@@ -3490,7 +3507,7 @@ function switchP360Tab(tab) {
       <div class="p-3 rounded-xl border border-sky-200 bg-sky-50/40 space-y-1">
         <div class="flex justify-between gap-2">
           <strong class="text-[#0F4C81]">#NV-${n.MaNhapVien} • ${n.TenKhoa || ''} — ${n.TenPhong || ''} (Giường #${n.MaGiuong})</strong>
-          <span class="px-2 py-0.5 rounded bg-white border font-semibold">${n.TrangThai}</span>
+          <span class="px-2 py-0.5 rounded bg-white border font-semibold">${({dang_dieu_tri:'Đang điều trị',da_xuat_vien:'Đã xuất viện',chuyen_vien:'Chuyển viện'}[n.TrangThai] || n.TrangThai)}</span>
         </div>
         <div><strong>Ngày nhập:</strong> ${n.NgayNhap} • <strong>ICD-10:</strong> ${n.ma_icd10_chinh || '-'} • <strong>Nguồn:</strong> ${n.nguon_nhap_vien || '-'}</div>
         <div><strong>Lý do:</strong> ${n.LyDo || '-'}</div>
@@ -3573,7 +3590,7 @@ async function openMedicalBook(maBenhNhan) {
         <div class="text-[10px] font-bold uppercase text-slate-400">Thông tin Sổ &amp; Định danh</div>
         <div class="font-extrabold text-sm text-[#0F4C81]">${fullName} <span class="text-xs font-normal text-slate-500">(#BN ${bn.MaBenhNhan})</span></div>
         <div><strong>Giới tính / NS:</strong> ${bn.gioitinh ?? '-'} • ${bn.ngaysinh ?? '-'}</div>
-        <div><strong>Ngày cấp sổ:</strong> ${book.ngay_cap || '-'} • <strong>Trạng thái:</strong> <span class="text-emerald-700 font-bold">${book.trang_thai || 'hoat_dong'}</span></div>
+        <div><strong>Ngày cấp sổ:</strong> ${book.ngay_cap || '-'} • <strong>Trạng thái:</strong> <span class="text-emerald-700 font-bold">${({hoat_dong:'Đang hoạt động',active:'Đang hoạt động',tam_khoa:'Tạm khóa'}[book.trang_thai] || book.trang_thai || 'Đang hoạt động')}</span></div>
       </div>
       <div class="space-y-0.5">
         <div class="text-[10px] font-bold uppercase text-slate-400">Liên hệ &amp; BHYT</div>
@@ -3623,7 +3640,7 @@ function renderMedicalBookVisits() {
           <div class="font-bold text-[#0F4C81]">${v.Ngay} (${v.TenCa ?? '-'}) • ${v.TenPhong || 'Phòng khám'} • BS. ${v.TenBacSi}${v.ChuyenKhoa ? ' (' + v.ChuyenKhoa + ')' : ''}</div>
           <div class="flex items-center gap-1.5">
             <span class="px-2 py-0.5 rounded bg-white border text-slate-600">#LK ${v.MaLichKham}</span>
-            <span class="px-2 py-0.5 rounded bg-white border font-semibold">${v.TrangThai}</span>
+            <span class="px-2 py-0.5 rounded bg-white border font-semibold">${({pending:'Chờ xác nhận',confirmed:'Đã xác nhận',examining:'Đang khám',cho_ket_qua_xn:'Chờ kết quả CLS',completed:'Hoàn thành',cancelled:'Đã hủy',vang_mat:'Vắng mặt'}[v.TrangThai] || v.TrangThai)}</span>
             ${v.trang_thai_ho_so === 'da_ky' ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">Đã ký số</span>' : ''}
           </div>
         </div>
@@ -3780,15 +3797,17 @@ function renderPatientClsResults(item) {
       <div class="p-2.5 rounded-xl border bg-slate-50 space-y-2">
         <div class="flex items-center justify-between">
           <strong>Phiếu #${p.MaPhieu}</strong>
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.TrangThai === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${p.TrangThai}</span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.TrangThai === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${({pending:'Chờ thực hiện',processing:'Đang thực hiện',completed:'Đã có kết quả',cancelled:'Đã hủy'}[p.TrangThai] || p.TrangThai)}</span>
         </div>
         ${(p.ChiTiet || []).map(c => {
           const isDone = c.TrangThai === 'completed';
+          const isCdha = String(c.loai_dich_vu || '').toLowerCase() === 'cdha' || !!c.ma_cdha || !!c.FileKetQua;
+          const needsCdhaSign = isCdha && !!c.FileKetQua && c.trang_thai_ket_qua !== 'da_ky';
           const crit = c.la_gia_tri_nguy_hiem ? '<span class="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold text-[10px]">NGUY HIỂM</span>' : '';
           const refRange = (c.gia_tri_tham_chieu_min != null || c.gia_tri_tham_chieu_max != null)
             ? `${c.gia_tri_tham_chieu_min ?? '—'} ~ ${c.gia_tri_tham_chieu_max ?? '—'} ${c.don_vi_ket_qua || ''}`.trim()
             : (c.don_vi_ket_qua || '');
-          const mainVal = c.ChiSo || c.KetQua || (isDone ? 'Đã hoàn tất' : (c.TrangThai === 'processing' ? '⚙️ Đang chạy máy XN...' : '⏳ Đang chờ KTV tiếp nhận...'));
+          const mainVal = c.ChiSo || c.KetQua || (isDone ? 'Đã hoàn tất' : (needsCdhaSign ? '📷 Đã chụp • Chờ BS ký đọc phim' : (c.TrangThai === 'processing' ? (isCdha ? '📷 Đang chụp CĐHA...' : '⚙️ Đang chạy máy XN...') : '⏳ Đang chờ KTV tiếp nhận...')));
           return `
             <div class="p-2 rounded-lg bg-white border ${c.la_gia_tri_nguy_hiem ? 'border-red-300 bg-red-50/40' : 'border-slate-200'} space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-1">
@@ -3801,6 +3820,14 @@ function renderPatientClsResults(item) {
               ${c.ly_do_tu_choi_mau ? `<div class="p-1.5 rounded bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold">⚠️ KTV từ chối mẫu: ${c.ly_do_tu_choi_mau}</div>` : ''}
               ${c.nhan_xet_bs_cdha ? `<div class="text-slate-600">Nhận xét CĐHA: <em>${c.nhan_xet_bs_cdha}</em></div>` : ''}
               ${c.FileKetQua ? `<div><a href="${c.FileKetQua}" target="_blank" class="text-[#0F4C81] underline font-semibold">Xem ảnh / file kết quả CĐHA</a></div>` : ''}
+              ${needsCdhaSign ? `
+                <div class="p-2 rounded-lg bg-violet-50 border border-violet-200 space-y-1.5">
+                  <div class="text-[11px] font-bold text-violet-900">✍️ Ký đọc phim CĐHA</div>
+                  <div class="flex gap-1.5">
+                    <input id="cdha_sign_note_${c.MaChiTietPhieu}" value="${(c.nhan_xet_bs_cdha || '').replace(/"/g, '&quot;')}" placeholder="Nhập kết luận đọc phim CĐHA..." class="flex-1 px-2 py-1 rounded border bg-white text-[11px]">
+                    <button type="button" onclick="signCdhaFilm(${c.MaChiTietPhieu})" class="px-2.5 py-1 rounded bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-bold shrink-0">Ký đọc phim</button>
+                  </div>
+                </div>` : ''}
               ${isDone ? `
                 <div class="pt-1 border-t border-slate-100 space-y-1">
                   <div class="flex gap-1">
@@ -3828,6 +3855,23 @@ async function saveClsEvaluation(maChiTiet) {
   });
   toast(r.message, r.success);
   if (r.success) refreshQueueAndAlertsOnly();
+}
+
+async function signCdhaFilm(maChiTiet) {
+  const note = document.getElementById(`cdha_sign_note_${maChiTiet}`)?.value.trim() || '';
+  if (!note) {
+    toast('Vui lòng nhập nhận xét / kết luận đọc phim CĐHA trước khi ký', false);
+    return;
+  }
+  const r = await api(`/can-lam-sang/cdha/${maChiTiet}/ky-doc-phim`, 'POST', {
+    nhan_xet_bs_cdha: note,
+  });
+  toast(r?.message || 'Đã ký đọc phim CĐHA', !!r?.success);
+  if (r?.success) {
+    const maLk = +document.getElementById('bs_lk').value;
+    await refreshQueueAndAlertsOnly();
+    if (maLk) await selectRecord(maLk);
+  }
 }
 
 async function pollClsRealtime() {
@@ -3869,7 +3913,7 @@ async function pollClsRealtime() {
 }
 
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token')) return;
   const examSec = document.getElementById('sec-exam');
   if (examSec && !examSec.classList.contains('hidden')) {
     pollClsRealtime();
@@ -3877,7 +3921,7 @@ setInterval(() => {
 }, 5000);
 
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
   if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) {
     refreshQueueAndAlertsOnly();
   }
@@ -4560,7 +4604,8 @@ async function sendTuVanChatMessage() {
 
 // Realtime polling mỗi 3 giây khi đang mở tab Tư vấn bệnh nhân
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
   const sec = document.getElementById('sec-tuvan');
   if (sec && !sec.classList.contains('hidden')) {
     loadTuVanList(true);
@@ -5551,7 +5596,7 @@ function renderLeaveAffectedPatients() {
     completed: ['Đã khám', 'bg-emerald-100 text-emerald-800'],
     in_progress: ['Đang khám', 'bg-sky-100 text-sky-800'],
     examining: ['Đang khám', 'bg-sky-100 text-sky-800'],
-    checked_in: ['Đã check-in', 'bg-indigo-100 text-indigo-800'],
+    checked_in: ['Đã tiếp nhận', 'bg-indigo-100 text-indigo-800'],
     waiting: ['Đang chờ khám', 'bg-indigo-100 text-indigo-800'],
     booked: ['Đã đặt lịch', 'bg-amber-100 text-amber-800'],
     confirmed: ['Đã xác nhận', 'bg-amber-100 text-amber-800'],
@@ -5820,7 +5865,7 @@ async function refreshInpatientJournal(maNhapVien) {
     : notes.map(n => `<div class="p-2 rounded-lg border bg-slate-50"><div class="font-semibold">${n.NgayGio || ''} • BS ${n.TenBacSi || ''}</div><div>${n.TinhTrang || ''}</div>${n.GhiChu ? `<div class="text-slate-500">${n.GhiChu}</div>` : ''}</div>`).join('');
   document.getElementById('ijOrdersList').innerHTML = (orders || []).length === 0
     ? '<p class="text-slate-400">Chưa có y lệnh nào.</p>'
-    : orders.map(o => `<div class="p-2 rounded-lg border ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-50/50 border-emerald-200' : (o.muc_uu_tien === 'khan' ? 'bg-red-50 border-red-200' : 'bg-sky-50/40 border-sky-200')}"><div class="flex justify-between items-center font-semibold"><span>[${o.loai_y_lenh}] ${o.muc_uu_tien === 'khan' ? 'KHẨN • ' : ''}${o.created_at || ''}</span><span class="px-1.5 py-0.5 rounded text-[10px] ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${o.trang_thai === 'hoan_thanh' ? 'ĐD đã thực hiện' : 'Chờ ĐD'}</span></div><div>${o.noi_dung || ''}</div></div>`).join('');
+    : orders.map(o => `<div class="p-2 rounded-lg border ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-50/50 border-emerald-200' : (o.muc_uu_tien === 'khan' ? 'bg-red-50 border-red-200' : 'bg-sky-50/40 border-sky-200')}"><div class="flex justify-between items-center font-semibold"><span>[${({thuoc:'Thuốc',xet_nghiem:'Xét nghiệm',cham_soc:'Chăm sóc',theo_doi:'Theo dõi',khac:'Khác'}[o.loai_y_lenh] || o.loai_y_lenh)}] ${o.muc_uu_tien === 'khan' ? 'KHẨN • ' : ''}${o.created_at || ''}</span><span class="px-1.5 py-0.5 rounded text-[10px] ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${o.trang_thai === 'hoan_thanh' ? 'ĐD đã thực hiện' : 'Chờ ĐD'}</span></div><div>${o.noi_dung || ''}</div></div>`).join('');
 }
 
 async function submitInpatientJournal() {
@@ -6254,8 +6299,8 @@ async function loadChiefWorkSchedules() {
   }
 
   const holMap = Object.fromEntries((holidays || []).map(h => [h.ngay, h.ten_ngay_le]));
-  let html = '<table class="w-full border-collapse min-w-[820px] text-xs"><thead><tr class="bg-slate-100 text-slate-700">';
-  html += '<th class="border p-2 text-left w-36">Ca khám</th>';
+  let html = '<table class="w-full border-collapse min-w-[720px] table-fixed text-xs"><thead><tr class="bg-slate-100 text-slate-700">';
+  html += '<th class="border p-2 text-left w-28">Ca khám</th>';
   days.forEach(d => {
     const hol = holMap[d.date];
     html += `<th class="border p-2 text-center ${hol ? 'bg-rose-50 text-rose-700' : ''}">${d.label}${hol ? `<div class="text-[10px] font-semibold">🎉 ${escKpi(hol)}</div>` : ''}</th>`;
@@ -6266,7 +6311,7 @@ async function loadChiefWorkSchedules() {
     html += `<tr><td class="border p-2 bg-slate-50 font-bold text-[#0F4C81] align-top">${escKpi(ca.TenCa)}<div class="text-[10px] font-normal text-slate-500">${String(ca.GioBatDau || '').slice(0,5)}–${String(ca.GioKetThuc || '').slice(0,5)}</div></td>`;
     days.forEach(d => {
       const hol = holMap[d.date];
-      const cellRows = schedules.filter(s => s.Ngay === d.date && Number(s.MaCa) === Number(ca.MaCa));
+      const cellRows = schedules.filter(s => String(s.Ngay || '').slice(0, 10) === d.date && Number(s.MaCa) === Number(ca.MaCa));
       html += `<td class="border p-1.5 align-top ${hol ? 'bg-rose-50/40' : 'bg-white'}">`;
       cellRows.forEach(l => {
         const isBlocked = l.trang_thai === 'da_huy';
@@ -6454,15 +6499,17 @@ function renderChiefAttendance() {
     vang: 'Vắng mặt',
   };
 
-  attBox.innerHTML = rows.map(a => {
+  window._chiefAttFilteredRows = rows;
+  attBox.innerHTML = rows.map((a, idx) => {
     const appSt = a.trang_thai_duyet || 'cho_duyet';
     const [lbl, cls] = stMap[appSt] || ['Chờ duyệt', 'bg-amber-100 text-amber-800 border-amber-200'];
     const isOffsiteIn = Number(a.trong_pham_vi ?? 1) === 0;
     const isOffsiteOut = Number(a.checkout_ngoai_vi_tri ?? 0) === 1;
     const faceOk = Number(a.da_xac_thuc_khuon_mat ?? 0) === 1;
+    const hasAnyPhoto = !!(a.anh_chuan_url || a.anh_checkin || a.anh_checkout);
     return `
       <div class="p-4 rounded-xl border border-slate-200 bg-white hover:border-sky-300 transition grid lg:grid-cols-12 gap-3 items-center">
-        <div class="lg:col-span-4 space-y-1">
+        <div class="lg:col-span-3 space-y-1">
           <div class="flex flex-wrap items-center gap-1.5">
             <strong class="text-sm text-slate-900">${escKpi(a.HoTen || a.email)}</strong>
             <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold text-[10px]">${escKpi(a.VaiTro || '')}</span>
@@ -6472,7 +6519,7 @@ function renderChiefAttendance() {
           ${a.ghi_chu_duyet ? `<div class="text-[11px] text-slate-600">Ghi chú duyệt: <strong>${escKpi(a.ghi_chu_duyet)}</strong></div>` : ''}
         </div>
 
-        <div class="lg:col-span-5 grid grid-cols-2 gap-2 text-[11px]">
+        <div class="lg:col-span-4 grid grid-cols-2 gap-2 text-[11px]">
           <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
             <div class="text-slate-400">Giờ vào / Giờ ra</div>
             <div class="font-bold text-slate-800">${escKpi(a.gio_checkin || '—')} → ${escKpi(a.gio_checkout || 'Chưa ra')}</div>
@@ -6489,11 +6536,16 @@ function renderChiefAttendance() {
           </div>
         </div>
 
-        <div class="lg:col-span-3 flex flex-wrap items-center justify-end gap-1.5">
-          ${a.anh_checkin ? `<a href="${escKpi(a.anh_checkin)}" target="_blank" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px]">Ảnh vào</a>` : ''}
-          ${a.anh_checkout ? `<a href="${escKpi(a.anh_checkout)}" target="_blank" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px]">Ảnh ra</a>` : ''}
-          ${appSt !== 'da_duyet' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Duyệt</button>` : ''}
-          ${appSt !== 'tu_choi' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'tu_choi')" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs">Từ chối</button>` : ''}
+        <div class="lg:col-span-3 flex items-center justify-start lg:justify-center">
+          ${window.renderAttPhotoStrip(a, idx, '_chiefAttFilteredRows')}
+        </div>
+
+        <div class="lg:col-span-2 flex flex-wrap items-center justify-end gap-1.5">
+          ${hasAnyPhoto ? `<button type="button" onclick="window.openAttPhotoModalByKey('_chiefAttFilteredRows', ${idx})" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">Xem ảnh</button>` : ''}
+          ${Number(a.MaTaiKhoan) === Number((() => { try { return JSON.parse(localStorage.getItem('medicore_user') || '{}')?.MaTaiKhoan || 0; } catch(_) { return 0; } })())
+            ? `<span class="px-2.5 py-1 rounded-lg bg-sky-50 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">${appSt === 'da_duyet' ? '✓ Admin đã duyệt' : 'Chờ Admin duyệt'}</span>`
+            : `${appSt !== 'da_duyet' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Duyệt</button>` : ''}
+               ${appSt !== 'tu_choi' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'tu_choi')" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs">Từ chối</button>` : ''}`}
         </div>
       </div>`;
   }).join('');
@@ -6604,7 +6656,7 @@ function renderChiefPatients() {
     completed: ['Đã khám', 'bg-emerald-100 text-emerald-800'],
     examining: ['Đang khám', 'bg-sky-100 text-sky-800'],
     in_progress: ['Đang khám', 'bg-sky-100 text-sky-800'],
-    checked_in: ['Đã check-in', 'bg-indigo-100 text-indigo-800'],
+    checked_in: ['Đã tiếp nhận', 'bg-indigo-100 text-indigo-800'],
     waiting: ['Đang chờ khám', 'bg-indigo-100 text-indigo-800'],
     booked: ['Đã đặt lịch', 'bg-amber-100 text-amber-800'],
     confirmed: ['Đã xác nhận', 'bg-amber-100 text-amber-800'],

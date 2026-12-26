@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\benhnhan;
 
+use App\Models\LichKham;
+
 use App\Http\Controllers\Controller;
 use App\Services\NotificationService;
 use App\Services\SlotService;
@@ -199,11 +201,16 @@ class PatientJourneyController extends Controller
                 'updated_at' => now(),
             ]);
 
+            // Khóa dòng ca khám mới và cấp lại SoThuTu theo đúng ca khám đó
+            DB::table('bacsi')->where('MaBacSi', $newSchedule->MaBacSi)->lockForUpdate()->first();
+            $newStt = LichKham::nextQueueNumber((int) $newSchedule->MaLichLamViec, (int) $lk->MaLichKham);
+
             // Giữ nguyên trạng thái (không tự nâng pending -> confirmed nếu chưa cọc)
             DB::table('lichkham')
                 ->where('MaLichKham', $lk->MaLichKham)
                 ->update([
                     'MaLichLamViec' => $newSchedule->MaLichLamViec,
+                    'SoThuTu' => $newStt,
                 ]);
         });
 
@@ -301,7 +308,7 @@ class PatientJourneyController extends Controller
                 'key' => 'checkin',
                 'title' => 'Check-in & Lấy số thứ tự',
                 'status' => $checkedIn ? 'completed' : 'current',
-                'detail' => $checkedIn ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Quét mã QR tại quầy Lễ tân để nhận STT',
+                'detail' => $checkedIn ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Đến trực tiếp phòng khám hoặc xác nhận tại quầy theo STT',
             ],
             [
                 'key' => 'vitals',

@@ -411,7 +411,7 @@ class _BieuDoSucKhoeViewState extends State<BieuDoSucKhoeView> {
               ),
               _vitalCard(
                 metricKey: 'can_nang',
-                label: 'Cân nặng / Cao',
+                label: 'Cân nặng',
                 value: l['can_nang'] != null ? '${l['can_nang']} kg' : '--',
                 badge: l['chieu_cao'] != null ? '${l['chieu_cao']} cm' : 'Cơ thể',
                 badgeColor: const Color(0xFFD97706),
@@ -542,22 +542,30 @@ class _BieuDoSucKhoeViewState extends State<BieuDoSucKhoeView> {
               ),
               if (spots.isNotEmpty)
                 Text(
-                  _fmtNum(spots.last.y),
+                  isBp && diaSpots.isNotEmpty
+                      ? '${_fmtNum(spots.last.y)}/${_fmtNum(diaSpots.last.y)}'
+                      : _fmtNum(spots.last.y),
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: activeColor, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
             ],
           ),
           if (minV != null && avgV != null && maxV != null) ...[
             const SizedBox(height: 10),
-            Row(
-              children: [
-                _statPill('Thấp nhất', _fmtNum(minV)),
-                const SizedBox(width: 8),
-                _statPill('Trung bình', _fmtNum(avgV)),
-                const SizedBox(width: 8),
-                _statPill('Cao nhất', _fmtNum(maxV)),
-              ],
-            ),
+            Builder(builder: (_) {
+              final hasDia = isBp && diaSpots.isNotEmpty;
+              final diaMin = hasDia ? diaSpots.map((e) => e.y).reduce((a, b) => a < b ? a : b) : null;
+              final diaMax = hasDia ? diaSpots.map((e) => e.y).reduce((a, b) => a > b ? a : b) : null;
+              final diaAvg = hasDia ? diaSpots.map((e) => e.y).reduce((a, b) => a + b) / diaSpots.length : null;
+              return Row(
+                children: [
+                  _statPill('Thấp nhất', hasDia ? '${_fmtNum(minV!)}/${_fmtNum(diaMin!)}' : _fmtNum(minV!)),
+                  const SizedBox(width: 8),
+                  _statPill('Trung bình', hasDia ? '${_fmtNum(avgV!)}/${_fmtNum(diaAvg!)}' : _fmtNum(avgV!)),
+                  const SizedBox(width: 8),
+                  _statPill('Cao nhất', hasDia ? '${_fmtNum(maxV!)}/${_fmtNum(diaMax!)}' : _fmtNum(maxV!)),
+                ],
+              );
+            }),
           ],
           if (isBp && diaSpots.isNotEmpty) ...[
             const SizedBox(height: 10),

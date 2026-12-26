@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
@@ -13,13 +14,9 @@ class StatisticsController
         $from = $request->query('from', Carbon::now()->startOfMonth()->toDateString());
         $to   = $request->query('to',   Carbon::today()->toDateString());
 
-        // ── Tổng lịch khám ──────────────────────────────────────────
-        $totalAppointments = DB::table('lichkham as lk')
-            ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
-            ->whereBetween('llv.Ngay', [$from, $to])
-            ->count();
-
-        // ── Theo trạng thái ──────────────────────────────────────────
+        $cacheKey = 'admin_statistics_v1_' . md5($from . '|' . $to);
+        $payload = Cache::remember($cacheKey, 20, function () use ($from, $to) {
+        // ── Theo trạng thái + Tổng lịch khám (gộp 2 truy vấn thành 1) ──
         $byStatus = DB::table('lichkham as lk')
             ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
             ->whereBetween('llv.Ngay', [$from, $to])
@@ -28,29 +25,33 @@ class StatisticsController
             ->get()
             ->keyBy('TrangThai');
 
-        // ── Doanh thu (hóa đơn đã thanh toán) ───────────────────────
-        $revenue = DB::table('hoadon')
-            ->whereBetween('NgayTao', [$from, $to])
-            ->where('TrangThai', 'paid')
-            ->sum('SoTienPhaiTra') ?? 0;
+        $totalAppointments = (int) $byStatus->sum('total');
 
-        $pendingRevenue = DB::table('hoadon')
-            ->whereBetween('NgayTao', [$from, $to])
-            ->where('TrangThai', 'pending')
-            ->sum('SoTienPhaiTra') ?? 0;
+        // ── Doanh thu (gộp 4 truy vấn hoadon thành 1 truy vấn GROUP BY) ─
+        $fromStart = $from . ' 00:00:00';
+        $toEnd = $to . ' 23:59:59';
 
-        $paidCount = DB::table('hoadon')
-            ->whereBetween('NgayTao', [$from, $to])
-            ->where('TrangThai', 'paid')->count();
+        $invoiceSummary = DB::table('hoadon')
+            ->whereBetween('NgayTao', [$fromStart, $toEnd])
+            ->whereIn('TrangThai', ['paid', 'pending'])
+            ->select(
+                'TrangThai',
+                DB::raw('COUNT(*) as cnt'),
+                DB::raw('COALESCE(SUM(SoTienPhaiTra), 0) as total')
+            )
+            ->groupBy('TrangThai')
+            ->get()
+            ->keyBy('TrangThai');
 
-        $pendingCount = DB::table('hoadon')
-            ->whereBetween('NgayTao', [$from, $to])
-            ->where('TrangThai', 'pending')->count();
+        $revenue        = (float) ($invoiceSummary['paid']->total ?? 0);
+        $pendingRevenue = (float) ($invoiceSummary['pending']->total ?? 0);
+        $paidCount      = (int) ($invoiceSummary['paid']->cnt ?? 0);
+        $pendingCount   = (int) ($invoiceSummary['pending']->cnt ?? 0);
 
         // ── Bệnh nhân mới (đăng ký trong khoảng) ────────────────────
         $newPatients = DB::table('taikhoan')
             ->where('VaiTro', 'benhnhan')
-            ->whereBetween('ngaytao', [$from . ' 00:00:00', $to . ' 23:59:59'])
+            ->whereBetween('ngaytao', [$fromStart, $toEnd])
             ->count();
 
         $totalPatients = DB::table('benhnhan')->count();
@@ -61,15 +62,20 @@ class StatisticsController
             ->distinct('MaBacSi')
             ->count('MaBacSi');
 
-        // ── Doanh thu 7 ngày gần nhất ────────────────────────────────
+        // ── Doanh thu 7 ngày gần nhất (gộp 7 truy vấn thành 1 truy vấn) ─
+        $sevenStart = Carbon::today()->subDays(6)->toDateString() . ' 00:00:00';
+        $sevenEnd   = Carbon::today()->toDateString() . ' 23:59:59';
+        $dailyMap = DB::table('hoadon')
+            ->whereBetween('NgayTao', [$sevenStart, $sevenEnd])
+            ->where('TrangThai', 'paid')
+            ->select(DB::raw('DATE(NgayTao) as d'), DB::raw('COALESCE(SUM(SoTienPhaiTra), 0) as total'))
+            ->groupBy(DB::raw('DATE(NgayTao)'))
+            ->pluck('total', 'd');
+
         $revenueByDay = [];
         for ($i = 6; $i >= 0; $i--) {
             $date = Carbon::today()->subDays($i)->toDateString();
-            $amount = DB::table('hoadon')
-                ->whereDate('NgayTao', $date)
-                ->where('TrangThai', 'paid')
-                ->sum('SoTienPhaiTra') ?? 0;
-            $revenueByDay[] = ['date' => $date, 'revenue' => (float)$amount];
+            $revenueByDay[] = ['date' => $date, 'revenue' => (float) ($dailyMap[$date] ?? 0)];
         }
 
         // ── Top 5 bác sĩ nhiều lịch khám nhất ───────────────────────
@@ -105,36 +111,39 @@ class StatisticsController
             ->limit(6)
             ->get();
 
+        return [
+            'period' => ['from' => $from, 'to' => $to],
+            'overview' => [
+                'totalAppointments' => (int)$totalAppointments,
+                'revenue'           => (float)$revenue,
+                'pendingRevenue'    => (float)$pendingRevenue,
+                'paidCount'         => (int)$paidCount,
+                'pendingCount'      => (int)$pendingCount,
+                'newPatients'       => (int)$newPatients,
+                'totalPatients'     => (int)$totalPatients,
+                'activeDoctors'     => (int)$activeDoctors,
+            ],
+            'appointmentsByStatus' => [
+                'completed' => (int)($byStatus['completed']->total ?? 0),
+                'confirmed' => (int)($byStatus['confirmed']->total ?? 0),
+                'pending'   => (int)($byStatus['pending']->total   ?? 0),
+                'cancelled' => (int)($byStatus['cancelled']->total ?? 0),
+                'checked_in'=> (int)($byStatus['checked_in']->total?? 0),
+            ],
+            'revenueByDay' => $revenueByDay,
+            'topDoctors'   => $topDoctors->map(fn ($r) => (array) $r)->all(),
+            'bySpecialty'  => $bySpecialty->map(fn ($r) => (array) $r)->all(),
+            'genderStats'  => [
+                'nam'  => (int)($genderStats['Nam']->total  ?? $genderStats['nam']->total  ?? 0),
+                'nu'   => (int)($genderStats['Nữ']->total   ?? $genderStats['nu']->total   ?? 0),
+                'other'=> (int)($genderStats['other']->total ?? 0),
+            ],
+        ];
+        });
+
         return response()->json([
             'success' => true,
-            'data' => [
-                'period' => ['from' => $from, 'to' => $to],
-                'overview' => [
-                    'totalAppointments' => (int)$totalAppointments,
-                    'revenue'           => (float)$revenue,
-                    'pendingRevenue'    => (float)$pendingRevenue,
-                    'paidCount'         => (int)$paidCount,
-                    'pendingCount'      => (int)$pendingCount,
-                    'newPatients'       => (int)$newPatients,
-                    'totalPatients'     => (int)$totalPatients,
-                    'activeDoctors'     => (int)$activeDoctors,
-                ],
-                'appointmentsByStatus' => [
-                    'completed' => (int)($byStatus['completed']->total ?? 0),
-                    'confirmed' => (int)($byStatus['confirmed']->total ?? 0),
-                    'pending'   => (int)($byStatus['pending']->total   ?? 0),
-                    'cancelled' => (int)($byStatus['cancelled']->total ?? 0),
-                    'checked_in'=> (int)($byStatus['checked_in']->total?? 0),
-                ],
-                'revenueByDay' => $revenueByDay,
-                'topDoctors'   => $topDoctors,
-                'bySpecialty'  => $bySpecialty,
-                'genderStats'  => [
-                    'nam'  => (int)($genderStats['Nam']->total  ?? $genderStats['nam']->total  ?? 0),
-                    'nu'   => (int)($genderStats['Nữ']->total   ?? $genderStats['nu']->total   ?? 0),
-                    'other'=> (int)($genderStats['other']->total ?? 0),
-                ],
-            ],
+            'data' => $payload,
         ]);
     }
 }

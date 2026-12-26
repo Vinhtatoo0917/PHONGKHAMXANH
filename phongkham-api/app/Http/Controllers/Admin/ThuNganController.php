@@ -13,7 +13,7 @@ class ThuNganController extends Controller
     {
         $token = $request->bearerToken();
         if (!$token) return null;
-        $tk = DB::table('taikhoan')->where('Accesstoken', $token)->first();
+        $tk = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
         if (!$tk || strtolower($tk->VaiTro) !== 'admin') return null;
         return $tk;
     }

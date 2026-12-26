@@ -33,7 +33,7 @@
     </div>
     <div class="bg-white p-3.5 rounded-2xl border border-sky-200 shadow-xs">
       <div class="text-[11px] text-[#0F4C81] font-semibold">Tổng doanh thu lũy kế</div>
-      <div id="tn_kpi_all_rev" class="text-lg font-extrabold text-[#0F4C81] mt-1 truncate">0 đ</div>
+      <div id="tn_kpi_all_rev" class="text-base xl:text-lg font-extrabold text-[#0F4C81] mt-1 whitespace-nowrap">0 đ</div>
       <div class="text-[11px] text-slate-500 mt-0.5">Tổng: <strong id="tn_kpi_all_paid" class="text-[#0F4C81]">0</strong> HĐ đã thu</div>
     </div>
     <button type="button" onclick="navRoleSection('sec-tn-bhyt')" class="text-left bg-white p-3.5 rounded-2xl border border-teal-200 hover:border-teal-400 shadow-xs transition">
@@ -110,7 +110,7 @@
           <option value="all">Tất cả phương thức</option>
           <option value="tien_mat">Tiền mặt</option>
           <option value="chuyen_khoan">Chuyển khoản</option>
-          <option value="vnpay">VNPay / QR</option>
+          <option value="vnpay">PayOS / VNPay QR</option>
         </select>
       </div>
       <div class="lg:col-span-3">
@@ -290,10 +290,13 @@
           </div>
 
           <!-- Tổng hợp tài chính -->
-          <div class="grid grid-cols-3 gap-2 p-3 rounded-xl bg-sky-50/70 border border-sky-200">
-            <div><div class="text-[10px] text-slate-500">Tổng chi phí</div><div id="cpmTong" class="font-extrabold text-slate-800 text-sm">0 đ</div></div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-sky-50/70 border border-sky-200">
+            <div><div class="text-[10px] text-slate-500">Tiền khám</div><div id="cpmTienKham" class="font-bold text-slate-800 text-xs">0 đ</div></div>
+            <div><div class="text-[10px] text-slate-500">Tiền thuốc</div><div id="cpmTienThuoc" class="font-bold text-slate-800 text-xs">0 đ</div></div>
+            <div><div class="text-[10px] text-slate-500">Phát sinh / CLS</div><div id="cpmTienPhatSinh" class="font-bold text-slate-800 text-xs">0 đ</div></div>
+            <div><div class="text-[10px] text-amber-700">Đã đặt cọc</div><div id="cpmDaCoc" class="font-extrabold text-amber-700 text-sm">- 0 đ</div></div>
             <div><div class="text-[10px] text-teal-700">Quỹ BHYT chi trả</div><div id="cpmBhyt" class="font-extrabold text-teal-700 text-sm">- 0 đ</div></div>
-            <div><div class="text-[10px] text-[#0F4C81] font-bold">Bệnh nhân phải trả</div><div id="cpmMustPay" class="font-extrabold text-rose-700 text-base">0 đ</div></div>
+            <div><div class="text-[10px] text-[#0F4C81] font-bold">Tổng: <span id="cpmTong">0 đ</span> • Phải thu</div><div id="cpmMustPay" class="font-extrabold text-rose-700 text-base">0 đ</div></div>
           </div>
 
           <!-- Chọn phương thức thanh toán 1 chạm -->
@@ -484,7 +487,8 @@
                 <select id="ibm_adv_pm" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-medium">
                   <option value="tien_mat">Tiền mặt</option>
                   <option value="chuyen_khoan">Chuyển khoản</option>
-                  <option value="vnpay">VNPay / QR</option>
+                  <option value="payos">PayOS / VietQR</option>
+            <option value="vnpay">PayOS / VNPay QR</option>
                 </select>
               </div>
             </div>
@@ -504,12 +508,13 @@
                 <select id="ibm_settle_pm" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-medium">
                   <option value="tien_mat">Tiền mặt</option>
                   <option value="chuyen_khoan">Chuyển khoản</option>
-                  <option value="vnpay">VNPay / QR</option>
+                  <option value="payos">PayOS / VietQR</option>
+            <option value="vnpay">PayOS / VNPay QR</option>
                 </select>
               </div>
             </div>
             <div class="text-[10px] text-emerald-800">Đồng bộ tự động: Chốt hóa đơn + Bù trừ tạm ứng → Chuyển giường sang <strong>Chờ vệ sinh (báo Y tá Khu)</strong> &amp; báo App Bệnh nhân.</div>
-            <button type="button" onclick="settleInpatientFromModal()" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">✓ Chốt Quyết toán &amp; In Bảng kê PDF</button>
+            <button type="button" onclick="settleInpatientFromModal()" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">✓ Chốt Quyết toán Ra viện</button>
           </div>
         </div>
       </div>
@@ -865,7 +870,7 @@
           <option value="bacsi">Bác sĩ</option>
           <option value="yta">Y tá / Điều dưỡng</option>
           <option value="duocsi">Dược sĩ</option>
-          <option value="checkin">Lễ tân &amp; Check-in</option>
+          <option value="checkin">Lễ tân &amp; Tiếp nhận</option>
           <option value="ktv_xn">KTV Xét nghiệm</option>
           <option value="ktv_cdha">KTV CĐHA</option>
           <option value="thungan">Thu ngân</option>
@@ -937,6 +942,98 @@
       </div>
     </div>
   </div>
+
+  <!-- MỤC 6: LỊCH SỬ TOÀN BỘ HÓA ĐƠN ĐÃ THU & XUẤT EXCEL (CSV) -->
+  <section id="sec-tn-history" class="role-panel hidden bg-white rounded-2xl border border-sky-200 p-4 sm:p-5 shadow-sm space-y-4">
+    <div class="bg-gradient-to-r from-[#0F4C81] to-sky-700 rounded-2xl p-4 text-white flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-[11px] uppercase tracking-wider text-white/80 font-semibold">Đối soát biên lai &amp; Báo cáo kế toán</div>
+        <h2 class="font-extrabold text-base sm:text-lg mt-0.5">Lịch sử Hóa đơn đã thu &amp; Xuất Excel (CSV)</h2>
+        <p class="text-xs text-white/85">Tra cứu toàn bộ hóa đơn theo ngày, tên bệnh nhân, SĐT, mở chi tiết dòng tiền 1 lần khám hoặc in lại biên lai.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" onclick="loadTnHistoryInvoices()" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold">Tải lại</button>
+        <button type="button" onclick="exportTnHistoryCsv()" class="px-3.5 py-1.5 rounded-xl bg-white text-[#0F4C81] hover:bg-slate-100 font-extrabold">Xuất Excel (CSV)</button>
+      </div>
+    </div>
+    <div class="grid sm:grid-cols-12 gap-2 text-xs p-3 rounded-xl bg-slate-50 border border-slate-200">
+      <input id="tn_hist_q" oninput="renderTnHistoryInvoices()" placeholder="Tìm không dấu: tên BN, SĐT, #Mã HĐ..." class="sm:col-span-4 px-3 py-1.5 rounded-xl border bg-white">
+      <select id="tn_hist_status" onchange="loadTnHistoryInvoices()" class="sm:col-span-3 px-2.5 py-1.5 rounded-xl border bg-white font-semibold">
+        <option value="paid" selected>Đã thanh toán</option>
+        <option value="">Tất cả trạng thái</option>
+        <option value="pending">Chờ thanh toán</option>
+        <option value="cancelled">Đã hủy</option>
+      </select>
+      <input type="date" id="tn_hist_from" onchange="loadTnHistoryInvoices()" class="sm:col-span-2 px-2.5 py-1.5 rounded-xl border bg-white" title="Từ ngày">
+      <input type="date" id="tn_hist_to" onchange="loadTnHistoryInvoices()" class="sm:col-span-2 px-2.5 py-1.5 rounded-xl border bg-white" title="Đến ngày">
+      <button type="button" onclick="loadTnHistoryInvoices()" class="sm:col-span-1 px-3 py-1.5 rounded-xl bg-[#0F4C81] text-white font-bold">Lọc</button>
+    </div>
+    <div id="tnHistSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+    <div id="tnHistTable" class="overflow-x-auto text-xs max-h-[500px] overflow-y-auto">Đang tải...</div>
+  </section>
+
+  <!-- MỤC 7: XỬ LÝ HOÀN TIỀN & CHỐT CA BÀN GIAO KÉT TIỀN -->
+  <section id="sec-tn-refunds" class="role-panel hidden space-y-5">
+    <!-- Phần A: Hoàn tiền -->
+    <div class="bg-white rounded-2xl border border-rose-200 p-4 sm:p-5 shadow-sm space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-extrabold text-base text-rose-800">A. Xử lý Yêu cầu Hoàn tiền Bệnh nhân</h2>
+          <p class="text-xs text-slate-500">Thu ngân kiểm tra biên lai, xác nhận chi hoàn tiền và tự động gửi thông báo về App Bệnh nhân.</p>
+        </div>
+        <button type="button" onclick="loadTnRefunds()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Tải lại</button>
+      </div>
+      <div id="tnRefundSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs"></div>
+      <div id="tnRefundList" class="space-y-2 text-xs max-h-80 overflow-y-auto">Đang tải...</div>
+    </div>
+
+    <!-- Phần B: Chốt ca & Bàn giao két tiền -->
+    <div class="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-4 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-extrabold text-base text-emerald-900">B. Chốt ca &amp; Đối chiếu Bàn giao Két tiền cuối ca</h2>
+          <p class="text-xs text-slate-500">Nhập tiền mặt thực đếm trong két để đối chiếu tự động với hệ thống và in Biên bản bàn giao ca thu ngân.</p>
+        </div>
+        <button type="button" onclick="refreshShiftCloseStats()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Đồng bộ số liệu két</button>
+      </div>
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+          <div class="text-[11px] font-semibold text-emerald-700">Tiền mặt hệ thống thu hôm nay</div>
+          <div id="sc_sys_cash" class="text-lg font-extrabold text-emerald-900 mt-0.5">0 đ</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
+          <div class="text-[11px] font-semibold text-[#0F4C81]">Chuyển khoản / VietQR / PayOS hôm nay</div>
+          <div id="sc_sys_bank" class="text-lg font-extrabold text-[#0F4C81] mt-0.5">0 đ</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200">
+          <div class="text-[11px] font-semibold text-indigo-700">Tổng doanh thu thực thu hôm nay</div>
+          <div id="sc_sys_total" class="text-lg font-extrabold text-indigo-900 mt-0.5">0 đ</div>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-12 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+        <div class="sm:col-span-3">
+          <label class="block font-semibold text-slate-600 mb-1">Ca trực bàn giao</label>
+          <select id="sc_shift" class="w-full px-3 py-2 rounded-xl border bg-white font-semibold">
+            <option value="Ca Sáng (07:00 - 12:00)">Ca Sáng (07:00 - 12:00)</option>
+            <option value="Ca Chiều (12:00 - 17:00)">Ca Chiều (12:00 - 17:00)</option>
+            <option value="Ca Đêm (17:00 - 07:00)">Ca Đêm (17:00 - 07:00)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-4">
+          <label class="block font-semibold text-slate-600 mb-1">Tiền mặt thực đếm trong két (VNĐ)</label>
+          <input id="sc_actual_cash" type="number" min="0" oninput="calcShiftDiff()" placeholder="Nhập số tiền thực đếm..." class="w-full px-3 py-2 rounded-xl border bg-white font-bold text-emerald-900">
+        </div>
+        <div class="sm:col-span-5">
+          <label class="block font-semibold text-slate-600 mb-1">Ghi chú bàn giao / Người nhận ca</label>
+          <input id="sc_note" placeholder="VD: Bàn giao đầy đủ biên lai cho Thu ngân ca sau..." class="w-full px-3 py-2 rounded-xl border bg-white">
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white">
+        <div id="sc_diff_box" class="font-bold text-slate-600">Nhập số tiền mặt thực đếm để kiểm tra khớp két.</div>
+        <button type="button" onclick="printShiftClosingReport()" class="px-4 py-2 rounded-xl bg-[#0F4C81] hover:bg-blue-900 text-white font-bold">In Biên bản Chốt ca &amp; Bàn giao két</button>
+      </div>
+    </div>
+  </section>
 @endsection
 
 @section('scripts')
@@ -959,6 +1056,7 @@ function setTnTxt(id, val) {
 function pmLabelTn(pm) {
   const k = String(pm || '').toLowerCase();
   if (k === 'tien_mat' || k === 'cash') return { txt: 'Tiền mặt', cls: 'bg-emerald-100 text-emerald-800' };
+  if (k === 'payos') return { txt: 'PayOS / QR', cls: 'bg-teal-100 text-teal-800' };
   if (k === 'vnpay') return { txt: 'VNPay / QR', cls: 'bg-purple-100 text-purple-800' };
   if (k === 'chuyen_khoan' || k === 'bank_transfer' || k === 'bank') return { txt: 'Chuyển khoản', cls: 'bg-sky-100 text-[#0F4C81]' };
   return { txt: pm || 'Khác', cls: 'bg-slate-100 text-slate-700' };
@@ -1142,13 +1240,18 @@ function renderUnpaidInvoicesTable() {
       </td>
       <td class="p-2">${signBadge}${rxBadge}</td>
       <td class="p-2 text-right whitespace-nowrap">
-        <div class="text-slate-700 font-semibold">${tong.toLocaleString('vi-VN')} đ</div>
-        ${bhytAmt > 0 ? `<div class="text-[10px] text-teal-700 font-bold">BHYT: -${bhytAmt.toLocaleString('vi-VN')} đ</div>` : '<div class="text-[10px] text-slate-400">BHYT: 0 đ</div>'}
+        <div class="text-slate-800 font-bold">${tong.toLocaleString('vi-VN')} đ</div>
+        ${Number(hd.tien_kham || 0) > 0 ? `<div class="text-[10px] text-slate-500">Khám: ${Number(hd.tien_kham).toLocaleString('vi-VN')} đ</div>` : ''}
+        ${Number(hd.tien_thuoc || 0) > 0 ? `<div class="text-[10px] text-purple-700">Thuốc: ${Number(hd.tien_thuoc).toLocaleString('vi-VN')} đ</div>` : ''}
+        ${Number(hd.tien_phat_sinh || 0) > 0 ? `<div class="text-[10px] text-sky-700">Phát sinh/CLS: ${Number(hd.tien_phat_sinh).toLocaleString('vi-VN')} đ</div>` : ''}
+        ${Number(hd.da_coc || 0) > 0 ? `<div class="text-[10px] text-amber-700 font-bold">Đã cọc: -${Number(hd.da_coc).toLocaleString('vi-VN')} đ</div>` : ''}
+        ${bhytAmt > 0 ? `<div class="text-[10px] text-teal-700 font-bold">BHYT: -${bhytAmt.toLocaleString('vi-VN')} đ</div>` : ''}
       </td>
       <td class="p-2 text-right font-extrabold text-rose-700 whitespace-nowrap">${mustPay.toLocaleString('vi-VN')} đ</td>
       <td class="p-2 text-center">
         <div class="flex flex-wrap justify-center gap-1">
           <button type="button" onclick="openCashierPayModal(${hd.MaHoaDon})" class="px-2.5 py-1 rounded-lg ${hd.cho_bs_ky ? 'bg-slate-200 text-slate-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} font-bold text-[11px]">${hd.cho_bs_ky ? 'Xem' : 'Thu tiền'}</button>
+          <button type="button" onclick="window.openCashflowModal(${hd.MaHoaDon})" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[10px]">Dòng tiền</button>
           <button type="button" onclick="jumpToApplyBhyt(${hd.MaHoaDon}, '${escTn(hd.BHYT || '')}')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-bold text-[10px]">BHYT</button>
           <button type="button" onclick="printInvoicePdf(${hd.MaHoaDon})" class="px-2 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[10px]">In</button>
         </div>
@@ -1168,10 +1271,18 @@ async function openCashierPayModal(maHoaDon) {
 
   const tong = Number(hd.TongTien || hd.SoTienPhaiTra || 0);
   const bhyt = Number(hd.GiamBHYT ?? hd.TienBHYTChiTra ?? 0);
+  const daCoc = Number(hd.da_coc || 0);
+  const tienKham = Number(hd.tien_kham || 0);
+  const tienThuoc = Number(hd.tien_thuoc || 0);
+  const tienPhatSinh = Number(hd.tien_phat_sinh || 0);
   const mustPay = Number(hd.SoTienPhaiTra || 0);
 
   setTnTxt('cpmTitle', `Thu tiền Hóa đơn #${hd.MaHoaDon}`);
   setTnTxt('cpmSub', `Bệnh nhân: ${hd.TenBenhNhan || ('BN #' + hd.MaBenhNhan)} • Ngày lập: ${String(hd.NgayTao || '').slice(0, 16)}`);
+  setTnTxt('cpmTienKham', tienKham.toLocaleString('vi-VN') + ' đ');
+  setTnTxt('cpmTienThuoc', tienThuoc.toLocaleString('vi-VN') + ' đ');
+  setTnTxt('cpmTienPhatSinh', tienPhatSinh.toLocaleString('vi-VN') + ' đ');
+  setTnTxt('cpmDaCoc', '- ' + daCoc.toLocaleString('vi-VN') + ' đ');
   setTnTxt('cpmTong', tong.toLocaleString('vi-VN') + ' đ');
   setTnTxt('cpmBhyt', '- ' + bhyt.toLocaleString('vi-VN') + ' đ');
   setTnTxt('cpmMustPay', mustPay.toLocaleString('vi-VN') + ' đ');
@@ -1204,9 +1315,17 @@ async function openCashierPayModal(maHoaDon) {
   const det = await api(`/cashier/invoices/${maHoaDon}/chi-tiet`).catch(() => null);
   const items = det?.data?.items || [];
   if (tbody) {
+    const loaiMap = {
+      dich_vu: '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">Khám</span>',
+      kham: '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-bold">Khám</span>',
+      thuoc: '<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-bold">Thuốc</span>',
+      xet_nghiem: '<span class="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 text-[9px] font-bold">CLS / XN</span>',
+      can_lam_sang: '<span class="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 text-[9px] font-bold">CLS</span>',
+      dat_coc: '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">Đặt cọc</span>',
+    };
     tbody.innerHTML = items.length
       ? items.map(it => `<tr class="border-b last:border-0">
-          <td class="p-2 font-medium text-slate-800">${escTn(it.MoTa || it.TenDichVu || it.LoaiMuc || 'Dịch vụ y tế')}</td>
+          <td class="p-2 font-medium text-slate-800">${loaiMap[it.Loai] || '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold">Phát sinh</span>'} ${escTn(it.TenHienThi || it.MoTa || it.TenDichVu || it.Loai || 'Dịch vụ y tế')}</td>
           <td class="p-2 text-center">${Number(it.SoLuong || 1)}</td>
           <td class="p-2 text-right">${Number(it.DonGia || it.ThanhTien || 0).toLocaleString('vi-VN')} đ</td>
           <td class="p-2 text-right font-bold text-slate-900">${Number(it.ThanhTien || 0).toLocaleString('vi-VN')} đ</td>
@@ -1292,7 +1411,7 @@ function renderDashPmBreakdown() {
   const items = [
     { label: 'Tiền mặt (Đối chiếu két)', amt: Number(pm.cash || 0), cnt: Number(pm.cash_cnt || 0), bar: 'bg-emerald-500', txt: 'text-emerald-700' },
     { label: 'Chuyển khoản Ngân hàng', amt: Number(pm.transfer || 0), cnt: Number(pm.transfer_cnt || 0), bar: 'bg-[#0F4C81]', txt: 'text-[#0F4C81]' },
-    { label: 'VNPay / QR Điện tử', amt: Number(pm.vnpay || 0), cnt: Number(pm.vnpay_cnt || 0), bar: 'bg-purple-500', txt: 'text-purple-700' },
+    { label: 'PayOS / QR Điện tử', amt: Number(pm.vnpay || 0), cnt: Number(pm.vnpay_cnt || 0), bar: 'bg-purple-500', txt: 'text-purple-700' },
   ];
 
   box.innerHTML = items.map(it => {
@@ -1345,7 +1464,9 @@ function renderDashPendingInvoices() {
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           <button type="button" onclick="jumpToApplyBhyt(${hd.MaHoaDon}, '${escTn(hd.BHYT || '')}')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-bold text-[11px]">BHYT</button>
-          <button type="button" onclick="openCashierPayModal(${hd.MaHoaDon})" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">Thu tiền</button>
+          ${hd.cho_bs_ky
+            ? '<span class="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 font-bold text-[11px]">⏳ Chờ BS ký</span>'
+            : `<button type="button" onclick="openCashierPayModal(${hd.MaHoaDon})" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">Thu tiền</button>`}
         </div>
       </div>`;
   }).join('');
@@ -1375,7 +1496,7 @@ function renderDashRecentTransactions() {
     const pmNorm = String(tx.PhuongThuc || '').toLowerCase();
     if (pmF === 'tien_mat' && !['tien_mat', 'cash'].includes(pmNorm)) return false;
     if (pmF === 'chuyen_khoan' && !['chuyen_khoan', 'bank', 'bank_transfer'].includes(pmNorm)) return false;
-    if (pmF === 'vnpay' && pmNorm !== 'vnpay') return false;
+    if (pmF === 'vnpay' && !['vnpay', 'payos'].includes(pmNorm)) return false;
     if (typeF !== 'all' && (tx.loai_giao_dich || 'thanh_toan') !== typeF) return false;
     if (q) {
       const hay = [`#${tx.MaHoaDon}`, tx.MaHoaDon, `#${tx.MaThanhToan}`, tx.TenBenhNhan, tx.BHYT].filter(Boolean).join(' ').toLowerCase();
@@ -1490,7 +1611,7 @@ function printCashierShiftReport() {
     <tbody>
       <tr><td>Tiền mặt (Đối chiếu két)</td><td class="num">${Number(pm.cash_cnt || 0)}</td><td class="num">${Number(pm.cash || 0).toLocaleString('vi-VN')} đ</td></tr>
       <tr><td>Chuyển khoản Ngân hàng</td><td class="num">${Number(pm.transfer_cnt || 0)}</td><td class="num">${Number(pm.transfer || 0).toLocaleString('vi-VN')} đ</td></tr>
-      <tr><td>VNPay / QR Điện tử</td><td class="num">${Number(pm.vnpay_cnt || 0)}</td><td class="num">${Number(pm.vnpay || 0).toLocaleString('vi-VN')} đ</td></tr>
+      <tr><td>PayOS / QR Điện tử</td><td class="num">${Number(pm.vnpay_cnt || 0)}</td><td class="num">${Number(pm.vnpay || 0).toLocaleString('vi-VN')} đ</td></tr>
       <tr><td>Trong đó: Tạm ứng Nội trú</td><td class="num">${Number(pm.advance_cnt || 0)}</td><td class="num">${Number(pm.advance || 0).toLocaleString('vi-VN')} đ</td></tr>
       <tr><td>Quỹ BHYT đồng chi trả</td><td class="num">—</td><td class="num">${Number(isToday ? (st.today_bhyt || 0) : (st.all_bhyt || 0)).toLocaleString('vi-VN')} đ</td></tr>
       <tr style="background:#f8fafc"><td><strong>TỔNG THỰC THU</strong></td><td class="num"><strong>${Number(isToday ? (st.today_paid_count || 0) : (st.all_paid_count || 0))}</strong></td><td class="num" style="color:#0F4C81"><strong>${Number(pm.total || 0).toLocaleString('vi-VN')} đ</strong></td></tr>
@@ -2114,8 +2235,9 @@ init();
 loadCashierPayroll();
 loadInpatientBilling();
 setInterval(() => {
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
   if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) init();
-}, 5000);
+}, 15000);
 
 window._inpatientBillingRows = [];
 window._ibmRow = null;
@@ -2431,7 +2553,6 @@ async function settleInpatientFromModal() {
   if (r?.success) {
     closeInpatientModal();
     await Promise.all([loadInpatientBilling(), init()]);
-    printInpatientSettlementPdf(maNhapVien);
   }
 }
 
@@ -2480,5 +2601,235 @@ function printInpatientSettlementPdf(maNhapVien) {
   <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
   w.document.close();
 }
+
+// ==================== LỊCH SỬ HÓA ĐƠN, XUẤT CSV, HOÀN TIỀN & CHỐT CA KÉT TIỀN ====================
+function normViTn(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+}
+function fmtVndTn(v) {
+  return Number(v || 0).toLocaleString('vi-VN') + ' đ';
+}
+
+async function loadTnHistoryInvoices() {
+  const st = document.getElementById('tn_hist_status')?.value ?? 'paid';
+  const from = document.getElementById('tn_hist_from')?.value || '';
+  const to = document.getElementById('tn_hist_to')?.value || '';
+  const qs = new URLSearchParams();
+  if (st) qs.set('trang_thai', st);
+  if (from) qs.set('tu_ngay', from);
+  if (to) qs.set('den_ngay', to);
+  const res = await api('/cashier/hoa-don-lich-su' + (qs.toString() ? '?' + qs.toString() : ''));
+  const d = res?.data || {};
+  const s = d.summary || {};
+  window._tnHistAll = d.rows || [];
+  const sumEl = document.getElementById('tnHistSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      { l: 'Tổng số hóa đơn', v: s.total_count ?? 0, c: 'bg-sky-50 text-[#0F4C81] border-sky-200' },
+      { l: 'Đã thu thực tế', v: fmtVndTn(s.paid_total), c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { l: 'Chưa thu / Công nợ', v: fmtVndTn(s.pending_total), c: 'bg-amber-50 text-amber-800 border-amber-200' },
+      { l: 'Quỹ BHYT chi trả', v: fmtVndTn(s.bhyt_total), c: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+  renderTnHistoryInvoices();
+}
+
+function renderTnHistoryInvoices() {
+  const tbl = document.getElementById('tnHistTable');
+  if (!tbl) return;
+  const all = window._tnHistAll || [];
+  const q = normViTn(document.getElementById('tn_hist_q')?.value || '');
+  const loaiMap = {
+    ngoai_tru: 'Khám ngoại trú',
+    'khám_ngoại_trú': 'Khám ngoại trú',
+    kham_benh: 'Khám bệnh',
+    noi_tru: 'Nội trú',
+    dat_coc: 'Đặt cọc',
+    tam_ung: 'Tạm ứng',
+    can_lam_sang: 'Cận lâm sàng',
+    goi_kham: 'Gói khám',
+    thuoc: 'Đơn thuốc',
+    cap_cuu: 'Cấp cứu',
+  };
+  const fmtLoai = (v) => loaiMap[String(v || 'kham_benh').toLowerCase()] || v || 'Khám bệnh';
+  const rows = all.filter(r => !q || normViTn([r.MaHoaDon, r.TenBenhNhan, r.SdtBenhNhan, r.LoaiHoaDon, fmtLoai(r.LoaiHoaDon), r.TrangThai].join(' ')).includes(q));
+  window._tnHistFiltered = rows;
+  tbl.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Không có hóa đơn phù hợp.</p>'
+    : `<table class="w-full text-left border-collapse">
+      <thead><tr class="border-b bg-slate-50 text-slate-600">
+        <th class="p-2">Mã HĐ</th><th class="p-2">Bệnh nhân</th><th class="p-2">Loại</th>
+        <th class="p-2 text-right">Tổng tiền</th><th class="p-2 text-right">Giảm BHYT</th><th class="p-2 text-right">Phải thu</th>
+        <th class="p-2">Trạng thái</th><th class="p-2">Ngày tạo</th><th class="p-2 text-center">Thao tác</th>
+      </tr></thead>
+      <tbody>${rows.map(r => `
+        <tr class="border-b hover:bg-slate-50">
+          <td class="p-2 font-bold text-[#0F4C81]">#${r.MaHoaDon}</td>
+          <td class="p-2"><strong>${escTn(r.TenBenhNhan || '-')}</strong><div class="text-[10px] text-slate-400">${escTn(r.SdtBenhNhan || '')}</div></td>
+          <td class="p-2">${escTn(fmtLoai(r.LoaiHoaDon))}</td>
+          <td class="p-2 text-right">${fmtVndTn(r.TongTien)}</td>
+          <td class="p-2 text-right text-indigo-700">${fmtVndTn(r.GiamBHYT)}</td>
+          <td class="p-2 text-right font-extrabold text-slate-900">${fmtVndTn(r.SoTienPhaiTra)}</td>
+          <td class="p-2">${r.TrangThai === 'paid' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">Đã thu</span>' : r.TrangThai === 'cancelled' ? '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold">Đã hủy</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold">Chờ thu</span>'}</td>
+          <td class="p-2 text-slate-500">${escTn(String(r.NgayTao || '').slice(0, 16))}</td>
+          <td class="p-2 text-center whitespace-nowrap space-x-1">
+            <button type="button" onclick="window.openCashflowModal(${r.MaHoaDon})" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[10px]">Dòng tiền</button>
+            <button type="button" onclick="printInvoicePdf(${r.MaHoaDon})" class="px-2 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[10px]">In</button>
+          </td>
+        </tr>`).join('')}</tbody>
+    </table>`;
+}
+
+function exportTnHistoryCsv() {
+  const rows = window._tnHistFiltered || window._tnHistAll || [];
+  if (!rows.length) return toast('Không có hóa đơn để xuất', false);
+  const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = ['Mã HĐ', 'Bệnh nhân', 'SĐT', 'Loại', 'Tổng tiền', 'Giảm BHYT', 'Phải thu', 'Trạng thái', 'Ngày tạo'];
+  const lines = [
+    headers.map(escCsv).join(','),
+    ...rows.map(r => [r.MaHoaDon, r.TenBenhNhan || '', r.SdtBenhNhan || '', r.LoaiHoaDon || '', r.TongTien, r.GiamBHYT, r.SoTienPhaiTra, r.TrangThai, r.NgayTao].map(escCsv).join(',')),
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  const fn = `bang_ke_thu_ngan_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.href = URL.createObjectURL(blob);
+  a.download = fn;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 300);
+  toast(`Đã xuất file ${fn} (${rows.length} dòng)`, true);
+}
+
+async function loadTnRefunds() {
+  const res = await api('/cashier/hoan-tien');
+  const d = res?.data || {};
+  const s = d.summary || {};
+  const rows = d.rows || [];
+  const sumEl = document.getElementById('tnRefundSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      { l: 'Chờ chi hoàn', v: s.cho_duyet ?? 0, c: 'bg-amber-50 text-amber-800 border-amber-200' },
+      { l: 'Tiền chờ hoàn', v: fmtVndTn(s.tong_tien_cho), c: 'bg-rose-50 text-rose-700 border-rose-200' },
+      { l: 'Đã hoàn tiền', v: s.da_hoan ?? 0, c: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { l: 'Đã từ chối', v: s.tu_choi ?? 0, c: 'bg-slate-50 text-slate-700 border-slate-200' },
+    ].map(x => `<div class="p-3 rounded-xl border ${x.c}"><div class="text-base font-extrabold">${x.v}</div><div class="font-semibold">${x.l}</div></div>`).join('');
+  }
+  const listEl = document.getElementById('tnRefundList');
+  if (!listEl) return;
+  listEl.innerHTML = rows.length === 0
+    ? '<p class="text-slate-500 py-4 text-center rounded-xl border border-dashed">Hiện chưa có yêu cầu hoàn tiền nào.</p>'
+    : rows.map(r => {
+      const badge = r.trang_thai === 'da_hoan'
+        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">✓ Đã hoàn</span>'
+        : r.trang_thai === 'tu_choi'
+          ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">✕ Từ chối</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">⏳ Chờ duyệt</span>';
+      return `<div class="p-3 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <strong class="text-slate-900">#${r.id} • ${escTn(r.TenBenhNhan || 'Bệnh nhân')}</strong>
+            <span class="text-slate-500">(${escTn(r.SdtBenhNhan || '-')})</span>
+            <span class="font-extrabold text-rose-700">${fmtVndTn(r.so_tien)}</span>
+            ${badge}
+          </div>
+          <div class="text-slate-600">Lý do: ${escTn(r.ly_do || '-')} • NH: <strong>${escTn(r.ngan_hang || '-')}</strong> (${escTn(r.so_tai_khoan || '-')} - ${escTn(r.ten_chu_tk || '-')})</div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          ${r.trang_thai === 'cho_duyet' ? `
+            <button type="button" onclick="processTnRefund(${r.id}, 'da_hoan')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Duyệt &amp; Chi hoàn</button>
+            <button type="button" onclick="processTnRefund(${r.id}, 'tu_choi')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold">Từ chối</button>
+          ` : ''}
+        </div>
+      </div>`;
+    }).join('');
+}
+
+async function processTnRefund(id, status) {
+  const note = status === 'tu_choi'
+    ? (prompt('Nhập lý do từ chối hoàn tiền:') || 'Thu ngân từ chối: không đủ điều kiện')
+    : 'Thu ngân đã đối soát biên lai & chi hoàn tiền';
+  const r = await api(`/cashier/hoan-tien/${id}/duyet`, 'POST', { trang_thai: status, ghi_chu_thu_ngan: note });
+  toast(r.message || (r.success ? 'Đã xử lý hoàn tiền' : 'Lỗi xử lý'), r.success);
+  if (r.success) loadTnRefunds();
+}
+
+function refreshShiftCloseStats() {
+  const st = window._cashierStats || {};
+  const pmToday = st.by_method_today || st.today_by_method || {};
+  const sysCash = Number(pmToday.tien_mat ?? st.cash_today ?? 0);
+  const sysTotal = Number(st.today_revenue ?? st.doanh_thu_hom_nay ?? sysCash);
+  const sysBank = Math.max(0, sysTotal - sysCash);
+  window._scSys = { cash: sysCash, bank: sysBank, total: sysTotal };
+  setTnTxt('sc_sys_cash', fmtVndTn(sysCash));
+  setTnTxt('sc_sys_bank', fmtVndTn(sysBank));
+  setTnTxt('sc_sys_total', fmtVndTn(sysTotal));
+  calcShiftDiff();
+}
+
+function calcShiftDiff() {
+  const box = document.getElementById('sc_diff_box');
+  if (!box) return;
+  const raw = document.getElementById('sc_actual_cash')?.value;
+  const sysCash = Number(window._scSys?.cash || 0);
+  if (raw === '' || raw === null || raw === undefined) {
+    box.className = 'font-bold text-slate-600';
+    box.textContent = 'Nhập số tiền mặt thực đếm để kiểm tra khớp két.';
+    return;
+  }
+  const actual = Number(raw || 0);
+  const diff = actual - sysCash;
+  if (diff === 0) {
+    box.className = 'font-extrabold text-emerald-700';
+    box.textContent = `✓ KHỚP KÉT 100% (Thực đếm ${fmtVndTn(actual)} = Hệ thống ${fmtVndTn(sysCash)})`;
+  } else if (diff > 0) {
+    box.className = 'font-extrabold text-[#0F4C81]';
+    box.textContent = `ℹ THỪA KÉT +${fmtVndTn(diff)} (Thực đếm ${fmtVndTn(actual)} / Hệ thống ${fmtVndTn(sysCash)})`;
+  } else {
+    box.className = 'font-extrabold text-rose-700';
+    box.textContent = `⚠ THIẾU KÉT -${fmtVndTn(Math.abs(diff))} (Thực đếm ${fmtVndTn(actual)} / Hệ thống ${fmtVndTn(sysCash)})`;
+  }
+}
+
+function printShiftClosingReport() {
+  const sys = window._scSys || { cash: 0, bank: 0, total: 0 };
+  const actual = Number(document.getElementById('sc_actual_cash')?.value || 0);
+  const diff = actual - sys.cash;
+  const shift = document.getElementById('sc_shift')?.value || 'Ca trực';
+  const note = document.getElementById('sc_note')?.value || 'Không có ghi chú thêm.';
+  const u = (() => { try { return JSON.parse(localStorage.getItem('medicore_user') || '{}'); } catch (_) { return {}; } })();
+  const w = window.open('', '_blank', 'width=820,height=780');
+  if (!w) return toast('Trình duyệt chặn popup, hãy cho phép popup để in biên bản', false);
+  w.document.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Bien_Ban_Chot_Ca_Thu_Ngan</title>
+  <style>@page{size:A4;margin:15mm}body{font-family:"Times New Roman",serif;font-size:13.5px;line-height:1.55;color:#111}h2{text-align:center;color:#0F4C81;margin:8px 0}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #94A3B8;padding:7px 9px}th{background:#F1F5F9;text-align:left}.r{text-align:right}</style></head><body>
+  <div style="text-align:center"><strong>BỆNH VIỆN MEDICORE - ĐH THỦ DẦU MỘT</strong></div>
+  <h2>BIÊN BẢN CHỐT CA &amp; BÀN GIAO KÉT TIỀN THU NGÂN</h2>
+  <div><strong>Ngày:</strong> ${new Date().toLocaleString('vi-VN')} • <strong>Ca trực:</strong> ${shift}</div>
+  <div><strong>Thu ngân bàn giao:</strong> ${u.ho_ten || u.email || 'Thu ngân'} (${u.sdt || ''})</div>
+  <table>
+    <thead><tr><th>Hạng mục đối chiếu</th><th class="r">Số tiền</th></tr></thead>
+    <tbody>
+      <tr><td>Tiền mặt hệ thống đã thu trong ngày</td><td class="r"><strong>${fmtVndTn(sys.cash)}</strong></td></tr>
+      <tr><td>Chuyển khoản / VietQR / PayOS hệ thống</td><td class="r">${fmtVndTn(sys.bank)}</td></tr>
+      <tr><td>Tổng doanh thu thực thu hôm nay</td><td class="r"><strong>${fmtVndTn(sys.total)}</strong></td></tr>
+      <tr><td>Tiền mặt thực đếm tại két</td><td class="r"><strong>${fmtVndTn(actual)}</strong></td></tr>
+      <tr><td><strong>Chênh lệch két tiền (Thực đếm - Hệ thống)</strong></td><td class="r"><strong>${diff === 0 ? '0 đ (Khớp 100%)' : (diff > 0 ? '+' : '-') + fmtVndTn(Math.abs(diff))}</strong></td></tr>
+    </tbody>
+  </table>
+  <div><strong>Ghi chú bàn giao:</strong> ${note}</div>
+  <div style="display:flex;justify-content:space-between;margin-top:34px;text-align:center">
+    <div style="width:45%"><strong>Thu ngân bàn giao</strong><div style="font-style:italic;font-size:11.5px">(Ký, ghi rõ họ tên)</div></div>
+    <div style="width:45%"><strong>Kế toán / Người nhận ca</strong><div style="font-style:italic;font-size:11.5px">(Ký, ghi rõ họ tên)</div></div>
+  </div>
+  <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
+  w.document.close();
+}
+
+setTimeout(() => {
+  if (localStorage.getItem('medicore_token')) {
+    loadTnHistoryInvoices();
+    loadTnRefunds();
+    refreshShiftCloseStats();
+  }
+}, 600);
 </script>
 @endsection

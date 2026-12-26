@@ -25,9 +25,7 @@ class LichLamViecController extends Controller
             ], 401);
         }
 
-        $taikhoan = DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        $taikhoan = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
 
         if (!$taikhoan) {
             return response()->json([
@@ -87,28 +85,29 @@ class LichLamViecController extends Controller
         }
 
         // Lọc theo ngày
-        if ($request->has('ngay')) {
-            $query->where('llv.Ngay', $request->ngay);
+        if ($request->filled('ngay')) {
+            $query->whereDate('llv.Ngay', $request->ngay);
         }
 
         // Lọc theo bác sĩ
-        if ($request->has('MaBacSi')) {
+        if ($request->filled('MaBacSi')) {
             $query->where('llv.MaBacSi', $request->MaBacSi);
         }
 
         // Lọc theo ca
-        if ($request->has('MaCa')) {
+        if ($request->filled('MaCa')) {
             $query->where('llv.MaCa', $request->MaCa);
         }
 
         // Lọc theo phòng
-        if ($request->has('MaPhong')) {
+        if ($request->filled('MaPhong')) {
             $query->where('llv.MaPhong', $request->MaPhong);
         }
 
         // Lọc theo khoảng thời gian
-        if ($request->has('tu_ngay') && $request->has('den_ngay')) {
-            $query->whereBetween('llv.Ngay', [$request->tu_ngay, $request->den_ngay]);
+        if ($request->filled('tu_ngay') && $request->filled('den_ngay')) {
+            $query->whereDate('llv.Ngay', '>=', $request->tu_ngay)
+                ->whereDate('llv.Ngay', '<=', $request->den_ngay);
         }
 
         $lichLamViec = $query->orderBy('llv.Ngay', 'desc')
@@ -212,11 +211,14 @@ class LichLamViecController extends Controller
             ], 404);
         }
 
-        // Kiểm tra trùng lịch của bác sĩ (cùng ngày, cùng ca)
+        // Kiểm tra trùng lịch của bác sĩ (cùng ngày, cùng ca, bỏ qua ca đã khóa/hủy)
         $trungLichBacSi = DB::table('lichlamviec')
             ->where('MaBacSi', $request->MaBacSi)
-            ->where('Ngay', $request->Ngay)
+            ->whereDate('Ngay', $request->Ngay)
             ->where('MaCa', $request->MaCa)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
             ->exists();
 
         if ($trungLichBacSi) {
@@ -226,11 +228,14 @@ class LichLamViecController extends Controller
             ], 422);
         }
 
-        // Kiểm tra trùng phòng (cùng ngày, cùng ca, cùng phòng)
+        // Kiểm tra trùng phòng (cùng ngày, cùng ca, cùng phòng, bỏ qua ca đã khóa/hủy)
         $trungPhong = DB::table('lichlamviec')
-            ->where('Ngay', $request->Ngay)
+            ->whereDate('Ngay', $request->Ngay)
             ->where('MaCa', $request->MaCa)
             ->where('MaPhong', $request->MaPhong)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
             ->exists();
 
         if ($trungPhong) {
@@ -484,14 +489,11 @@ class LichLamViecController extends Controller
 
         AuditLogger::log('swap_doctor', 'lichlamviec', $id, ['MaBacSi' => $llv->MaBacSi], ['MaBacSi' => $v['MaBacSi'], 'ghi_chu' => $v['ghi_chu'] ?? null], $request);
 
-        \App\Services\NotificationService::notifyReception(
-            'Admin vừa đổi bác sĩ trực phòng',
-            "Lịch làm việc #{$id} ngày {$llv->Ngay} đã được Admin đổi bác sĩ thay thế."
-        );
+        $notified = \App\Services\NotificationService::notifyDoctorSwapped((int) $id, (int) $v['MaBacSi'], $v['ghi_chu'] ?? null);
 
         return response()->json([
             'success' => true,
-            'message' => 'Đã đổi bác sĩ thay thế thành công (giữ nguyên slot & lịch hẹn bệnh nhân)',
+            'message' => "Đã đổi bác sĩ thay thế thành công và thông báo tới {$notified} bệnh nhân (giữ nguyên STT & slot)",
         ]);
     }
 
@@ -560,18 +562,39 @@ class LichLamViecController extends Controller
             ], 422);
         }
 
+        $dateOrShiftChanged = (
+            ($request->has('Ngay') && substr((string) $request->Ngay, 0, 10) !== substr((string) $lichLamViec->Ngay, 0, 10)) ||
+            ($request->has('MaCa') && (int) $request->MaCa !== (int) $lichLamViec->MaCa)
+        );
+        if ($dateOrShiftChanged) {
+            $hasBookedPatients = DB::table('lichkham')
+                ->where('MaLichLamViec', $id)
+                ->whereNull('deleted_at')
+                ->whereNotIn('TrangThai', ['cancelled', 'rejected'])
+                ->exists();
+            if ($hasBookedPatients) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Không thể đổi ngày hoặc ca khám vì đã có bệnh nhân đặt lịch trong ca này'
+                ], 422);
+            }
+        }
+
         // Kiểm tra trùng lịch sau khi cập nhật
         $MaBacSi = $dataUpdate['MaBacSi'] ?? $lichLamViec->MaBacSi;
         $Ngay = $dataUpdate['Ngay'] ?? $lichLamViec->Ngay;
         $MaCa = $dataUpdate['MaCa'] ?? $lichLamViec->MaCa;
         $MaPhong = $dataUpdate['MaPhong'] ?? $lichLamViec->MaPhong;
 
-        // Kiểm tra trùng lịch bác sĩ
+        // Kiểm tra trùng lịch bác sĩ (bỏ qua ca đã khóa/hủy)
         $trungLichBacSi = DB::table('lichlamviec')
             ->where('MaBacSi', $MaBacSi)
-            ->where('Ngay', $Ngay)
+            ->whereDate('Ngay', $Ngay)
             ->where('MaCa', $MaCa)
             ->where('MaLichLamViec', '!=', $id)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
             ->exists();
 
         if ($trungLichBacSi) {
@@ -581,12 +604,15 @@ class LichLamViecController extends Controller
             ], 422);
         }
 
-        // Kiểm tra trùng phòng
+        // Kiểm tra trùng phòng (bỏ qua ca đã khóa/hủy)
         $trungPhong = DB::table('lichlamviec')
-            ->where('Ngay', $Ngay)
+            ->whereDate('Ngay', $Ngay)
             ->where('MaCa', $MaCa)
             ->where('MaPhong', $MaPhong)
             ->where('MaLichLamViec', '!=', $id)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
             ->exists();
 
         if ($trungPhong) {
@@ -600,6 +626,14 @@ class LichLamViecController extends Controller
         DB::table('lichlamviec')
             ->where('MaLichLamViec', $id)
             ->update($dataUpdate);
+
+        if ($dateOrShiftChanged) {
+            DB::table('slot_kham')
+                ->where('MaLichLamViec', $id)
+                ->where('trang_thai', 'trong')
+                ->delete();
+            SlotService::generateForSchedule((int) $id);
+        }
 
         \App\Services\NotificationService::notifyReception(
             'Admin cập nhật lịch làm việc #' . $id,

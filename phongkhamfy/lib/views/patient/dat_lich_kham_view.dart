@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../services/hospital_api_service.dart';
-import '../../widgets/qr_code_box.dart';
 import 'ho_so_nguoi_than_view.dart';
 import 'lich_kham_cua_toi_view.dart';
+import 'live_queue_view.dart';
 import 'vnpay_payment_view.dart';
 
 class DatLichKhamView extends StatefulWidget {
@@ -68,6 +69,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
   bool _loadingInit = true;
   bool _loadingSchedules = false;
   bool _loadingSlots = false;
+  bool _lockingSlot = false;
   bool _submitting = false;
   bool _scheduleHasAnyOnlineSlots = false;
   String? _slotsError;
@@ -109,11 +111,11 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
     super.initState();
     final now = DateTime.now();
     _selectedDay = DateTime(now.year, now.month, now.day);
-    _days = List.generate(14, (i) => _selectedDay.add(Duration(days: i)));
+    _days = List.generate(30, (i) => _selectedDay.add(Duration(days: i)));
     _filterBacSiId = widget.initialBacSiId;
     _filterBacSiName = widget.initialBacSiName;
     _initLoad();
-    _realtimeSlotTimer = Timer.periodic(const Duration(seconds: 4), (_) => _refreshSlotsSilently());
+    _realtimeSlotTimer = Timer.periodic(const Duration(seconds: 8), (_) => _refreshSlotsSilently());
   }
 
   @override
@@ -134,6 +136,19 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
       }
     }
     return _familyProfiles.first;
+  }
+
+  String _suggestPriorityForProfile(Map<String, dynamic>? p) {
+    final raw = p?['ngaysinh']?.toString() ?? '';
+    if (raw.length < 4) return '';
+    final dt = DateTime.tryParse(raw.length >= 10 ? raw.substring(0, 10) : raw);
+    if (dt == null) return '';
+    final now = DateTime.now();
+    int age = now.year - dt.year;
+    if (now.month < dt.month || (now.month == dt.month && now.day < dt.day)) age--;
+    if (age >= 60) return 'nguoi_cao_tuoi';
+    if (age >= 0 && age < 6) return 'tre_em';
+    return '';
   }
 
   String _profileFullName(Map<String, dynamic>? p) {
@@ -195,6 +210,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
     }
 
     final targetLlv = _selectedSchedule?['MaLichLamViec'];
+    setState(() => _lockingSlot = true);
     try {
       final lockRes = await HospitalApiService.post('/lich-kham/slots/$newId/lock', {
         if (_selectedPatientId != null) 'ma_benh_nhan': _selectedPatientId,
@@ -215,6 +231,8 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
       if (!mounted) return;
       _showSnack('Không thể giữ khung giờ: $e', isError: true);
       return;
+    } finally {
+      if (mounted) setState(() => _lockingSlot = false);
     }
 
     _lockTimer?.cancel();
@@ -292,10 +310,15 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
       setState(() {
         _khoas = khoasList;
         _services = servicesList;
-        _policy = Map<String, dynamic>.from(results[2]['data'] ?? {});
+        _policy = results[2]['data'] is Map
+            ? Map<String, dynamic>.from(results[2]['data'] as Map)
+            : <String, dynamic>{};
         _familyProfiles = profiles;
         _selectedPatientId = defaultBn;
         _suDungBhyt = hasBhyt;
+        if (_doiTuongUuTien.isEmpty) {
+          _doiTuongUuTien = _suggestPriorityForProfile(_selectedProfile);
+        }
         if (preselectedKhoaId != null) {
           _selectedKhoaId = preselectedKhoaId;
         }
@@ -501,6 +524,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
 
   void _goToStep(int target) {
     if (target < 0 || target > 3) return;
+    HapticFeedback.selectionClick();
     if (target == 1 && _schedules.isEmpty && !_loadingSchedules) {
       _loadSchedules();
     }
@@ -560,6 +584,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
 
   Future<void> _submitBooking() async {
     if (_selectedSchedule == null || _submitting) return;
+    HapticFeedback.mediumImpact();
     setState(() => _submitting = true);
     try {
       final maLichLamViec = _selectedSchedule!['MaLichLamViec'];
@@ -599,7 +624,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
 
         final booked = Map<String, dynamic>.from(bookRes['data'] ?? {});
         final maLk = booked['MaLichKham']?.toString() ?? '';
-        bool waitingDeposit = booked['TrangThai'] == 'pending';
+        bool waitingDeposit = booked['TrangThai'] == 'pending' && _totalPrice > 50000;
 
         if (waitingDeposit) {
           final depositAmt = double.tryParse('${_policy['so_tien_coc'] ?? 0}') ?? 0;
@@ -617,7 +642,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
               ),
               content: Text(
                 'Phiếu khám #$maLk đã được giữ chỗ.\n'
-                'Bệnh viện áp dụng đặt cọc ${_moneyFmt.format(depositAmt)} để xác nhận lịch ngay. Bạn muốn thanh toán qua VNPay ngay bây giờ không?',
+                'Bệnh viện áp dụng đặt cọc ${_moneyFmt.format(depositAmt)} để xác nhận lịch ngay. Bạn muốn thanh toán qua PayOS ngay bây giờ không?',
                 style: const TextStyle(fontSize: 13.5, height: 1.45),
               ),
               actions: [
@@ -637,7 +662,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
           if (!mounted) return;
           if (payNow == true) {
             final payRes = await HospitalApiService.post('/lich-kham/$maLk/dat-coc', {
-              'phuong_thuc': 'vnpay',
+              'phuong_thuc': 'payos',
               if (kIsWeb) 'app_return_url': Uri.base.origin,
             });
             if (!mounted) return;
@@ -645,12 +670,15 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
               final payData = Map<String, dynamic>.from(payRes['data'] as Map);
               final paymentUrl = payData['payment_url']?.toString() ?? '';
               final maHoaDon = payData['MaHoaDon']?.toString() ?? '';
+              final orderCode = payData['orderCode']?.toString();
+              final qrCode = payData['qrCode']?.toString();
               if (paymentUrl.isNotEmpty && maHoaDon.isNotEmpty) {
-                final paid = await Navigator.push<bool>(
+                final paid = await showPayosQrModal(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => VNPayPaymentView(paymentUrl: paymentUrl, maHoaDon: maHoaDon),
-                  ),
+                  paymentUrl: paymentUrl,
+                  maHoaDon: maHoaDon,
+                  orderCode: orderCode,
+                  qrCode: qrCode,
                 );
                 if (paid == true) {
                   waitingDeposit = false;
@@ -665,7 +693,8 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
         if (!mounted) return;
         await _showSuccessReceiptSheet(
           maLk: maLk,
-          qrData: booked['MaQR']?.toString() ?? 'MEDICORE:LK:$maLk',
+          soThuTu: booked['SoThuTu']?.toString(),
+          gioDuKien: booked['gio_du_kien']?.toString(),
           waitingDeposit: waitingDeposit,
           schedule: bookedScheduleSnapshot,
           slot: bookedSlotSnapshot,
@@ -684,7 +713,8 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
 
   Future<void> _showSuccessReceiptSheet({
     required String maLk,
-    required String qrData,
+    String? soThuTu,
+    String? gioDuKien,
     required bool waitingDeposit,
     required Map<String, dynamic> schedule,
     required Map<String, dynamic>? slot,
@@ -692,6 +722,9 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
     final slotLabel = slot != null
         ? '${_fmtTime(slot['gio_bat_dau'])} - ${_fmtTime(slot['gio_ket_thuc'])}'
         : '${schedule['TenCa'] ?? ''} (${_fmtTime(schedule['GioBatDau'])} - ${_fmtTime(schedule['GioKetThuc'])})';
+    final estTime = (gioDuKien != null && gioDuKien.trim().isNotEmpty)
+        ? gioDuKien.trim()
+        : (slot != null ? _fmtTime(slot['gio_bat_dau']) : _fmtTime(schedule['GioBatDau']));
 
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -760,19 +793,45 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                     child: Column(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                           decoration: BoxDecoration(
                             color: _surfaceBg,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                          child: Column(
+                          child: Row(
                             children: [
-                              QrCodeBox(data: qrData, size: 164),
-                              const SizedBox(height: 8),
-                              Text(
-                                qrData,
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _brandBlue, letterSpacing: 0.3),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    const Text(
+                                      'SỐ THỨ TỰ',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _inkMuted, letterSpacing: 0.6),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      (soThuTu != null && soThuTu.isNotEmpty) ? '#$soThuTu' : 'Đang cấp',
+                                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _brandBlue),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(width: 1, height: 46, color: const Color(0xFFCBD5E1)),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    const Text(
+                                      'GIỜ DỰ KIẾN KHÁM',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _inkMuted, letterSpacing: 0.6),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      estTime.isNotEmpty ? estTime : '--:--',
+                                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _emerald),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
@@ -782,7 +841,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                         _ticketRow('Bác sĩ', 'BS. ${schedule['TenBacSi'] ?? ''}'),
                         _ticketRow('Chuyên khoa', '${schedule['TenKhoa'] ?? schedule['ChuyenKhoa'] ?? 'Đa khoa'}'),
                         _ticketRow('Phòng khám', '${schedule['TenPhong'] ?? ''}'),
-                        _ticketRow('Ngày & giờ', '${_fmtDateDisplay(schedule['Ngay']?.toString())} • $slotLabel'),
+                        _ticketRow('Ngày & ca', '${_fmtDateDisplay(schedule['Ngay']?.toString())} • $slotLabel'),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(11),
@@ -792,11 +851,11 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                           ),
                           child: const Row(
                             children: [
-                              Icon(Icons.qr_code_scanner_rounded, size: 18, color: _brandBlue),
+                              Icon(Icons.confirmation_number_rounded, size: 18, color: _brandBlue),
                               SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Xuất trình mã QR này tại quầy Lễ tân trước giờ khám 15 phút để check-in nhận số thứ tự.',
+                                  'Số thứ tự đã được cấp tự động. Vui lòng có mặt tại phòng khám trước giờ dự kiến 10–15 phút (không cần quét mã QR tại quầy).',
                                   style: TextStyle(fontSize: 12, color: Color(0xFF0C4A6E), height: 1.35),
                                 ),
                               ),
@@ -804,6 +863,28 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                           ),
                         ),
                         const SizedBox(height: 16),
+                        if (!waitingDeposit) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                Navigator.pop(ctx, 'live_queue');
+                              },
+                              icon: const Icon(Icons.radar_rounded, size: 18),
+                              label: const Text(
+                                'Theo dõi hàng chờ trực tiếp',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: _emerald,
+                                padding: const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 9),
+                        ],
                         Row(
                           children: [
                             Expanded(
@@ -843,7 +924,12 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
     );
 
     if (!mounted) return;
-    if (action == 'appointments') {
+    if (action == 'live_queue') {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const LiveQueueView()),
+      );
+    } else if (action == 'appointments') {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const LichKhamCuaToiView()),
@@ -896,6 +982,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                       ? const Center(child: CircularProgressIndicator(color: _brandBlue))
                       : SingleChildScrollView(
                           controller: _scrollCtrl,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 200),
@@ -1137,6 +1224,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                           setState(() {
                             _selectedPatientId = id;
                             _suDungBhyt = bhyt.isNotEmpty;
+                            _doiTuongUuTien = _suggestPriorityForProfile(p);
                           });
                         }
                       },
@@ -1225,7 +1313,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                   Expanded(
                     child: _selectableTile(
                       title: 'Khám mới',
-                      subtitle: 'Lần đầu hoặc bệnh mới',
+                      subtitle: 'Lần đầu khám',
                       icon: Icons.fiber_new_rounded,
                       selected: _loaiKham == 'moi',
                       onTap: () => setState(() => _loaiKham = 'moi'),
@@ -1315,6 +1403,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                     final id = int.tryParse(k['MaKhoa']?.toString() ?? '');
                     return _deptChip(
                       label: k['TenKhoa']?.toString() ?? '',
+                      priceLabel: _khoaPriceLabel(k),
                       selected: _selectedKhoaId == id,
                       onTap: () {
                         setState(() {
@@ -1377,7 +1466,43 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
     );
   }
 
-  Widget _deptChip({required String label, required bool selected, required VoidCallback onTap}) {
+  String? _khoaPriceLabel(Map<String, dynamic> k) {
+    double? minPrice = double.tryParse('${k['gia_kham_min'] ?? ''}');
+    double? maxPrice = double.tryParse('${k['gia_kham_max'] ?? ''}');
+
+    if (minPrice == null) {
+      final maKhoa = int.tryParse(k['MaKhoa']?.toString() ?? '');
+      if (maKhoa != null) {
+        final prices = _services
+            .where((s) =>
+                int.tryParse(s['MaKhoa']?.toString() ?? '') == maKhoa &&
+                (s['loai_dich_vu']?.toString() ?? '') == 'kham')
+            .map((s) => double.tryParse('${s['Gia'] ?? ''}'))
+            .whereType<double>()
+            .where((g) => g > 0)
+            .toList();
+        if (prices.isNotEmpty) {
+          prices.sort();
+          minPrice = prices.first;
+          maxPrice = prices.last;
+        }
+      }
+    }
+
+    if (minPrice == null || minPrice <= 0) return null;
+    final minFmt = _moneyFmt.format(minPrice).replaceAll(' ', '');
+    if (maxPrice != null && maxPrice > minPrice) {
+      return 'Từ $minFmt';
+    }
+    return minFmt;
+  }
+
+  Widget _deptChip({
+    required String label,
+    String? priceLabel,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -1404,6 +1529,24 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                 color: selected ? Colors.white : _inkPrimary,
               ),
             ),
+            if (priceLabel != null) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: selected ? Colors.white.withValues(alpha: 0.2) : const Color(0xFFECFEFF),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  priceLabel,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : _tealBright,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1453,7 +1596,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
             ),
           ),
         _sectionCard(
-          title: 'Chọn ngày khám (14 ngày tới)',
+          title: 'Chọn ngày khám (30 ngày tới)',
           icon: Icons.calendar_month_rounded,
           child: SizedBox(
             height: 74,
@@ -1531,7 +1674,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
               child: TextField(
                 onChanged: (v) => setState(() => _doctorQuery = v),
                 decoration: InputDecoration(
-                  hintText: 'Tìm bác sĩ, phòng khám...',
+                  hintText: 'Tìm bác sĩ, phòng...',
                   hintStyle: const TextStyle(fontSize: 13, color: _inkMuted),
                   prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _inkMuted),
                   isDense: true,
@@ -1883,7 +2026,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                 controller: _diUngCtrl,
                 maxLength: 100,
                 decoration: InputDecoration(
-                  labelText: 'Tiền sử dị ứng / Thuốc đang dùng (tùy chọn)',
+                  labelText: 'Dị ứng / Thuốc đang dùng',
                   labelStyle: const TextStyle(fontSize: 12.5, color: _inkMuted),
                   hintText: 'VD: Dị ứng Penicillin, đang uống thuốc huyết áp...',
                   hintStyle: const TextStyle(fontSize: 12, color: _inkMuted),
@@ -1923,7 +2066,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                     const Text('Sử dụng Bảo hiểm Y tế (BHYT)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: _inkPrimary)),
                     Text(
                       bhytCode.isNotEmpty
-                          ? 'Số thẻ: $bhytCode • Xuất trình khi check-in'
+                          ? 'Số thẻ: $bhytCode • Mang theo khi đi khám'
                           : 'Mang theo thẻ BHYT / CCCD gắn chip khi đến khám',
                       style: const TextStyle(fontSize: 11.5, color: _inkMuted),
                     ),
@@ -2087,10 +2230,25 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Tổng tạm tính dịch vụ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
+                          const Text('Tổng phí khám & dịch vụ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
                           Text(_moneyFmt.format(_totalPrice), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _brandBlue)),
                         ],
                       ),
+                    ] else ...[
+                      const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
+                      _ticketRow('Phí khám ban đầu', 'Tính theo dịch vụ bác sĩ chỉ định'),
+                    ],
+                    if (reqDeposit && depositAmt > 0 && _totalPrice > 50000) ...[
+                      const SizedBox(height: 6),
+                      _ticketRow(
+                        'Tiền cọc giữ chỗ',
+                        '${_moneyFmt.format(depositAmt)} (trừ vào hóa đơn)',
+                      ),
+                      if (pickedServices.isNotEmpty)
+                        _ticketRow(
+                          'Dự kiến còn lại sau cọc',
+                          _moneyFmt.format((_totalPrice - depositAmt).clamp(0, double.infinity)),
+                        ),
                     ],
                   ],
                 ),
@@ -2098,7 +2256,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
             ],
           ),
         ),
-        if (reqDeposit && depositAmt > 0) ...[
+        if (reqDeposit && depositAmt > 0 && _totalPrice > 50000) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
@@ -2114,8 +2272,31 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Chính sách đặt cọc: ${_moneyFmt.format(depositAmt)} (khấu trừ vào viện phí, hoàn cọc 100% nếu hủy lịch trước ${_policy['hoan_coc_truoc_gio'] ?? 24} giờ).',
+                    'Chính sách đặt cọc (áp dụng phí khám > 50.000 đ): ${_moneyFmt.format(depositAmt)} (khấu trừ vào viện phí, hoàn cọc 100% nếu hủy lịch trước ${_policy['hoan_coc_truoc_gio'] ?? 24} giờ).',
                     style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E), height: 1.4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFA7F3D0)),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_rounded, color: Color(0xFF059669), size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Phí khám ≤ 50.000 đ: Miễn đặt cọc! Sau khi khám xong bạn thanh toán online (PayOS QR) và qua quầy thuốc nhận thuốc.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF065F46), height: 1.4, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -2137,7 +2318,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Sau khi xác nhận, lịch hẹn sẽ đồng bộ ngay đến quầy Lễ tân & phòng Bác sĩ kèm mã QR check-in.',
+                  'Sau khi xác nhận, lịch hẹn sẽ đồng bộ ngay đến quầy Lễ tân & phòng Bác sĩ kèm Số thứ tự và Giờ dự kiến khám.',
                   style: TextStyle(fontSize: 12.5, color: Color(0xFF065F46), height: 1.35),
                 ),
               ),
@@ -2214,13 +2395,13 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
             ],
             Expanded(
               child: FilledButton(
-                onPressed: _submitting ? null : _handleNextStep,
+                onPressed: (_submitting || _lockingSlot) ? null : _handleNextStep,
                 style: FilledButton.styleFrom(
                   backgroundColor: _brandBlue,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                child: _submitting
+                child: (_submitting || _lockingSlot)
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.center,

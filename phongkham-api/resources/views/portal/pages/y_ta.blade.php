@@ -11,7 +11,7 @@
       <div class="text-xs uppercase tracking-wider text-white/80 font-semibold">Cổng Điều dưỡng &amp; Y tá lâm sàng</div>
       <h2 class="text-xl font-extrabold mt-0.5">Điều phối Đo sinh hiệu, Cấp cứu &amp; Chăm sóc Nội trú hôm nay</h2>
       <div id="ytZoneAssignmentBadge" class="inline-flex flex-wrap items-center gap-2 mt-1.5 px-3 py-1 rounded-xl bg-white/15 border border-white/25 text-xs font-semibold text-white">Đang tải khu điều trị phụ trách...</div>
-      <p class="text-xs text-white/85 mt-1">Đồng bộ thời gian thực theo luồng: Lễ tân Check-in → Y tá đo sinh hiệu/sàng lọc → Bác sĩ khám &amp; ra y lệnh → Dược xuất FEFO → Điều dưỡng thực hiện &amp; vệ sinh giường.</p>
+      <p class="text-xs text-white/85 mt-1">Đồng bộ thời gian thực theo luồng: Đặt lịch cấp STT trực tiếp → Y tá đo sinh hiệu/sàng lọc → Bác sĩ khám &amp; ra y lệnh → Dược xuất FEFO → Điều dưỡng thực hiện &amp; vệ sinh giường.</p>
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="button" onclick="navRoleSection('sec-yt-emergency')" class="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 shadow-sm">Cấp cứu trực tiếp (<span id="yt_btn_er_cnt">0</span>)</button>
@@ -23,9 +23,9 @@
   <!-- 6 KPI Cards -->
   <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
     <div onclick="navRoleSection('sec-yt-wait')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-sky-300 shadow-sm space-y-1">
-      <div class="text-slate-500 font-semibold">Đã Check-in hôm nay</div>
+      <div class="text-slate-500 font-semibold">Lịch khám hôm nay</div>
       <div id="yt_kpi_total" class="text-2xl font-extrabold text-[#0F4C81]">0</div>
-      <div class="text-[11px] text-slate-500">Từ quầy Lễ tân</div>
+      <div class="text-[11px] text-slate-500">Đã cấp STT (App &amp; Quầy)</div>
     </div>
     <div onclick="navRoleSection('sec-yt-wait')" class="cursor-pointer bg-amber-50/70 p-4 rounded-2xl border border-amber-200 hover:border-amber-400 shadow-sm space-y-1">
       <div class="text-amber-800 font-semibold">Chờ đo sinh hiệu</div>
@@ -60,7 +60,7 @@
       <div class="flex items-center justify-between">
         <div>
           <div class="font-bold text-sm text-[#0F4C81]">Bệnh nhân kế tiếp chờ đo sinh hiệu</div>
-          <div class="text-[11px] text-slate-500">Ưu tiên đối tượng ưu tiên &amp; thứ tự Check-in</div>
+          <div class="text-[11px] text-slate-500">Ưu tiên đối tượng ưu tiên &amp; thứ tự STT</div>
         </div>
         <button type="button" onclick="navRoleSection('sec-yt-wait')" class="px-2.5 py-1 rounded-lg bg-sky-50 text-[#0F4C81] font-bold hover:bg-sky-100">Xem tất cả →</button>
       </div>
@@ -140,12 +140,13 @@
 <section id="sec-yt-wait" class="role-panel hidden bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-xs">
   <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
     <div>
-      <h2 class="font-extrabold text-base text-[#0F4C81]">2. Danh sách Bệnh nhân Check-in Chờ / Đã đo Sinh hiệu</h2>
+      <h2 class="font-extrabold text-base text-[#0F4C81]">2. Danh sách Bệnh nhân Chờ / Đã đo Sinh hiệu</h2>
       <p class="text-xs text-slate-500 mt-0.5">Hiển thị đầy đủ danh tính (SKB, BHYT, SĐT, nhóm máu, dị ứng), phòng/bác sĩ khám và cảnh báo chỉ số bất thường. Bấm "Đo sinh hiệu" để nhập đủ 13 thông số.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <input id="yt_wait_date" type="date" onchange="loadWaitingList()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
       <button type="button" onclick="document.getElementById('yt_wait_date').value=getTodayStr(); loadWaitingList()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold">Hôm nay</button>
+      <button type="button" onclick="exportYtVitalsCsv()" class="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold">Xuất Excel (CSV)</button>
       <button type="button" onclick="loadWaitingList()" class="px-3 py-1.5 rounded-lg bg-[#0F4C81] text-white font-semibold">Làm mới</button>
     </div>
   </div>
@@ -188,7 +189,7 @@
   <!-- Thanh chọn nhanh bệnh nhân & Thẻ định danh an toàn -->
   <div class="grid lg:grid-cols-12 gap-3 bg-sky-50/60 border border-sky-200 rounded-2xl p-3.5">
     <div class="lg:col-span-5">
-      <label class="block text-[11px] font-bold text-[#0F4C81] mb-1">Chọn nhanh bệnh nhân đã Check-in hôm nay</label>
+      <label class="block text-[11px] font-bold text-[#0F4C81] mb-1">Chọn nhanh bệnh nhân hôm nay (Đã cấp STT)</label>
       <select id="sh_patient_picker" onchange="onPickVitalFromSelect()" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white font-semibold text-slate-800">
         <option value="">-- Chọn bệnh nhân để đo / cập nhật sinh hiệu --</option>
       </select>
@@ -296,7 +297,10 @@
       <h2 class="font-extrabold text-base text-[#0F4C81]">4. Thực hiện Y lệnh Nội trú từ Bác sĩ</h2>
       <p class="text-xs text-slate-500 mt-0.5">Kiểm tra rõ danh tính bệnh nhân, cảnh báo dị ứng, tên thuốc/số lượng và trạng thái xuất kho FEFO từ Dược trước khi xác nhận đã thực hiện tại giường.</p>
     </div>
-    <button type="button" onclick="loadNurseOrders()" class="px-3.5 py-1.5 rounded-lg bg-[#0F4C81] text-white font-semibold">Làm mới</button>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" onclick="exportYtOrdersCsv()" class="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold">Xuất Excel (CSV)</button>
+      <button type="button" onclick="loadNurseOrders()" class="px-3.5 py-1.5 rounded-lg bg-[#0F4C81] text-white font-semibold">Làm mới</button>
+    </div>
   </div>
 
   <div id="ytOrderKpiCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
@@ -310,6 +314,7 @@
         <option value="all">Tất cả loại</option>
         <option value="thuoc">Y lệnh Thuốc</option>
         <option value="cham_soc">Chăm sóc</option>
+        <option value="theo_doi">Theo dõi</option>
         <option value="xet_nghiem">Xét nghiệm</option>
         <option value="khac">Khác</option>
       </select>
@@ -618,7 +623,7 @@ function updateDashboardSummary() {
   if (wPrev) {
     const nextPending = waitList.filter(p => !p.sinh_hieu_id).slice(0, 5);
     wPrev.innerHTML = !nextPending.length
-      ? '<div class="p-4 text-center rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">✓ Tất cả bệnh nhân đã check-in hôm nay đều đã được đo sinh hiệu!</div>'
+      ? '<div class="p-4 text-center rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">✓ Tất cả bệnh nhân hôm nay đều đã được đo sinh hiệu!</div>'
       : nextPending.map(p => `
         <div class="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 hover:border-sky-300">
           <div class="min-w-0">
@@ -902,7 +907,7 @@ function renderWaitingList() {
               ${p.nhom_mau ? `<span>🩸 Nhóm máu: <strong>${escYt(p.nhom_mau)}</strong></span>` : ''}
               <span>📍 <strong>${escYt(p.TenPhong || '—')}</strong> (${escYt(p.TenKhoa || p.ChuyenKhoa || '')} • ${escYt(p.TenCa || '')})</span>
               <span>👨‍⚕️ BS. <strong>${escYt(p.TenBacSi || '—')}</strong></span>
-              <span>🕒 Check-in: ${escYt(String(p.ThoiDiemCheckIn || '').slice(11, 16))}</span>
+              <span>${p.ThoiDiemCheckIn ? '🕒 Tiếp nhận: ' + escYt(String(p.ThoiDiemCheckIn).slice(11, 16)) : '✓ Đã cấp STT trực tiếp'}</span>
             </div>
             ${allergy ? `<div class="text-[11px] font-bold text-rose-700">⚠ Dị ứng: ${escYt(allergy)}</div>` : ''}
           </div>
@@ -1131,7 +1136,7 @@ function renderNurseOrders() {
     return;
   }
 
-  const typeMap = { thuoc: 'Thuốc', xet_nghiem: 'Xét nghiệm', cham_soc: 'Chăm sóc', khac: 'Khác' };
+  const typeMap = { thuoc: 'Thuốc', xet_nghiem: 'Xét nghiệm', cham_soc: 'Chăm sóc', theo_doi: 'Theo dõi', khac: 'Khác' };
   box.innerHTML = rows.map(o => {
     const isDone = o.trang_thai === 'hoan_thanh';
     const urgent = o.muc_uu_tien === 'khan';
@@ -1277,7 +1282,7 @@ async function refreshYtCareJournal(maNhapVien) {
     : notes.map(n => `<div class="p-2 rounded-lg border bg-slate-50"><div class="font-semibold text-slate-800">${escYt(n.NgayGio || '')} • ${escYt(n.TenBacSi || 'Điều dưỡng')}</div><div class="text-slate-700">${escYt(n.TinhTrang || '')}</div>${n.GhiChu ? `<div class="text-slate-500 italic">${escYt(n.GhiChu)}</div>` : ''}</div>`).join('');
   document.getElementById('ytCareOrdersList').innerHTML = !orders.length
     ? '<p class="text-slate-400">Chưa có y lệnh nào.</p>'
-    : orders.map(o => `<div class="p-2 rounded-lg border ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-50/50 border-emerald-200' : (o.muc_uu_tien === 'khan' ? 'bg-rose-50 border-rose-200' : 'bg-sky-50/40 border-sky-200')}"><div class="flex justify-between font-semibold"><span>[${escYt(o.loai_y_lenh)}] ${o.muc_uu_tien === 'khan' ? 'KHẨN • ' : ''}${escYt(o.created_at || '')}</span><span class="px-1.5 py-0.5 rounded text-[10px] ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${o.trang_thai === 'hoan_thanh' ? 'Đã xong' : 'Chờ ĐD'}</span></div><div>${escYt(o.noi_dung || '')}</div></div>`).join('');
+    : orders.map(o => `<div class="p-2 rounded-lg border ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-50/50 border-emerald-200' : (o.muc_uu_tien === 'khan' ? 'bg-rose-50 border-rose-200' : 'bg-sky-50/40 border-sky-200')}"><div class="flex justify-between font-semibold"><span>[${({thuoc:'Thuốc',xet_nghiem:'Xét nghiệm',cham_soc:'Chăm sóc',theo_doi:'Theo dõi',khac:'Khác'}[o.loai_y_lenh]||escYt(o.loai_y_lenh))}] ${o.muc_uu_tien === 'khan' ? 'KHẨN • ' : ''}${escYt(o.created_at || '')}</span><span class="px-1.5 py-0.5 rounded text-[10px] ${o.trang_thai === 'hoan_thanh' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${o.trang_thai === 'hoan_thanh' ? 'Đã xong' : 'Chờ ĐD'}</span></div><div>${escYt(o.noi_dung || '')}</div></div>`).join('');
 }
 
 async function submitYtCareNote() {
@@ -1285,7 +1290,7 @@ async function submitYtCareNote() {
   const tinhTrang = document.getElementById('yt_care_status')?.value.trim();
   const ghiChu = document.getElementById('yt_care_note')?.value.trim();
   if (!maNhapVien || !tinhTrang) return toast('Vui lòng nhập diễn biến chăm sóc', false);
-  const r = await api(`/noi-tru/${maNhapVien}/dien-bien`, 'POST', { TinhTrang: tinhTrang, GhiChu: ghiChu || null });
+  const r = await api(`/noi-tru/${maNhapVien}/theo-doi`, 'POST', { TinhTrang: tinhTrang, GhiChu: ghiChu || null });
   toast(r?.message || 'Đã lưu diễn biến chăm sóc', !!r?.success);
   if (r?.success) {
     document.getElementById('yt_care_status').value = '';
@@ -1376,7 +1381,7 @@ async function loadYtDutyRoster() {
           ${row.is_mine ? '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold text-[10px]">Ca của tôi</span>' : ''}
         </div>
         <div class="text-[11px] text-slate-600">
-          <strong>${escYt(row.HoTen || row.email)}</strong> (${escYt(row.VaiTro)}) • 📞 <strong>${escYt(row.sdt || '—')}</strong> • ${escYt(row.TenKhoa || '—')}${row.ten_khu ? ' (' + escYt(row.ten_khu) + ')' : ''}
+          <strong>${escYt(row.HoTen || row.email)}</strong> (${escYt(({admin:'Quản trị viên',bacsi:'Bác sĩ',yta:'Y tá / Điều dưỡng',checkin:'Lễ tân',letan:'Lễ tân',duocsi:'Dược sĩ',ktv_xn:'KTV Xét nghiệm',ktv_cdha:'KTV CĐHA',thungan:'Thu ngân'})[String(row.VaiTro || '').toLowerCase()] || row.VaiTro || 'Nhân viên')}) • 📞 <strong>${escYt(row.sdt || '—')}</strong> • ${escYt(row.TenKhoa || '—')}${row.ten_khu ? ' (' + escYt(row.ten_khu) + ')' : ''}
         </div>
       </div>
       <div>
@@ -1395,10 +1400,94 @@ async function confirmYtDuty(id) {
   if (r?.success) loadYtDutyRoster();
 }
 
+function exportYtVitalsCsv() {
+  const rows = window._ytWaitingList || [];
+  if (!rows.length) return toast('Chưa có bệnh nhân nào trong danh sách để xuất Excel', false);
+  const ngay = document.getElementById('yt_wait_date')?.value || getTodayStr();
+  const headers = ['STT', 'MaLK', 'HoTen', 'SDT', 'MaSoKham', 'BHYT', 'PhongKham', 'BacSi', 'TrangThaiDo', 'NhietDo', 'Mach', 'NhipTho', 'SpO2', 'HATamThu', 'HATamTruong', 'CanNang', 'ChieuCao', 'BMI', 'DiemDauVAS', 'DiUng', 'CanhBaoBatThuong', 'GhiChu'];
+  const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [headers.join(',')];
+  for (const p of rows) {
+    lines.push([
+      p.SoThuTu ?? '',
+      p.MaLichKham ?? '',
+      p.TenBenhNhan ?? '',
+      p.sdt ?? '',
+      p.ma_so_kham ?? '',
+      p.BHYT ?? 'Dịch vụ',
+      p.TenPhong ?? '',
+      p.TenBacSi ?? '',
+      p.sinh_hieu_id ? 'Đã đo' : 'Chờ đo',
+      p.nhiet_do ?? '',
+      p.nhip_tim ?? '',
+      p.nhip_tho ?? '',
+      p.spo2 ?? '',
+      p.huyet_ap_tam_thu ?? '',
+      p.huyet_ap_tam_truong ?? '',
+      p.can_nang ?? '',
+      p.chieu_cao ?? '',
+      p.bmi ?? '',
+      p.diem_dau ?? '',
+      p.di_ung || p.tien_su_di_ung || '',
+      p.canh_bao_bat_thuong ? 'Bất thường' : 'Bình thường',
+      p.ghi_chu ?? '',
+    ].map(csvEsc).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `sinh_hieu_ngoai_tru_${ngay}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`Đã xuất ${rows.length} hồ sơ sinh hiệu ra file CSV`, true);
+}
+
+function exportYtOrdersCsv() {
+  const rows = window._ytOrdersList || [];
+  if (!rows.length) return toast('Chưa có y lệnh nội trú nào để xuất Excel', false);
+  const ngay = getTodayStr();
+  const typeMap = { thuoc: 'Thuốc', xet_nghiem: 'Xét nghiệm', cham_soc: 'Chăm sóc', theo_doi: 'Theo dõi', khac: 'Khác' };
+  const headers = ['MaYLenh', 'Loai', 'MucUuTien', 'BenhNhan', 'MaSoKham', 'Giuong', 'Phong', 'KhoaKhu', 'BacSiRaLenh', 'Thuoc', 'SoLuong', 'NoiDung', 'TrangThaiDuoc', 'TrangThaiThucHien', 'ThoiGian'];
+  const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [headers.join(',')];
+  for (const o of rows) {
+    lines.push([
+      o.id ?? '',
+      typeMap[o.loai_y_lenh] || o.loai_y_lenh || '',
+      o.muc_uu_tien === 'khan' ? 'KHẨN' : 'Thường',
+      o.TenBenhNhan ?? '',
+      o.ma_so_kham ?? '',
+      o.MaGiuong ?? '',
+      o.TenPhong ?? '',
+      o.ten_khu || o.TenKhoa || '',
+      o.TenBacSi ?? '',
+      o.TenThuoc ?? '',
+      o.TenThuoc ? `${Number(o.so_luong || 1)} ${o.DonViTinh || ''}`.trim() : '',
+      o.noi_dung ?? '',
+      o.trang_thai_duoc ?? '',
+      o.trang_thai === 'hoan_thanh' ? 'Đã thực hiện' : 'Chưa thực hiện',
+      o.created_at ?? '',
+    ].map(csvEsc).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `y_lenh_noi_tru_${ngay}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`Đã xuất ${rows.length} y lệnh nội trú ra file CSV`, true);
+}
+
 initDashboard();
 // Làm mới nhẹ mỗi 30 giây khi tab đang mở và không gõ dữ liệu
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
   if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) {
     initDashboard();
   }

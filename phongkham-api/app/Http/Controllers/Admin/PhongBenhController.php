@@ -94,7 +94,8 @@ class PhongBenhController extends Controller
         if (!$bed) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy giường bệnh'], 404);
         }
-        if ($bed->TrangThai === 'dang_su_dung') {
+        $hasActiveStay = DB::table('nhapvien')->where('MaGiuong', $maGiuong)->where('TrangThai', 'dang_dieu_tri')->exists();
+        if (in_array($bed->TrangThai, ['co_benh_nhan', 'dang_su_dung'], true) || $hasActiveStay) {
             return response()->json(['success' => false, 'message' => 'Giường đang có bệnh nhân nằm, không thể đổi trạng thái'], 422);
         }
 

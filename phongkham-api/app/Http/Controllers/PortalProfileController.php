@@ -70,7 +70,9 @@ class PortalProfileController extends Controller
 
         $role = strtolower((string) $account->VaiTro);
         $canEdit = $role === 'admin' || (bool) ($account->cho_phep_chinh_sua ?? false);
-        if (!$canEdit) {
+        $hasAvatarInput = $request->hasFile('avatar_file') || $request->filled('avatar');
+
+        if (!$canEdit && !$hasAvatarInput) {
             return response()->json([
                 'success' => false,
                 'message' => 'Admin chưa mở quyền chỉnh sửa thông tin cho tài khoản của bạn.',
@@ -86,38 +88,42 @@ class PortalProfileController extends Controller
             'BangCap' => 'nullable|string|max:100',
             'KinhNghiem' => 'nullable|string|max:255',
             'avatar' => 'nullable|string|max:255',
-            'avatar_file' => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:2048',
+            'avatar_file' => 'nullable|image|mimes:jpg,jpeg,png,webp,gif|max:8192',
         ]);
 
         $avatarUrl = $account->avatar;
         if ($request->hasFile('avatar_file')) {
-            $dir = public_path('uploads/avatars');
-            if (!is_dir($dir)) {
-                mkdir($dir, 0777, true);
-            }
-            $file = $request->file('avatar_file');
-            $filename = 'avatar_' . $account->MaTaiKhoan . '_' . time() . '.' . $file->getClientOriginalExtension();
-            $file->move($dir, $filename);
-            $avatarUrl = '/uploads/avatars/' . $filename;
+            $avatarUrl = \App\Services\SecureImageService::storeUploadedFile(
+                $request->file('avatar_file'),
+                'avatars',
+                'avatar_' . $account->MaTaiKhoan
+            );
         } elseif (!empty($validated['avatar'])) {
-            $avatarUrl = trim($validated['avatar']);
+            $candidateAvatar = trim($validated['avatar']);
+            if (!preg_match('#^(https?://|/)#i', $candidateAvatar)) {
+                return response()->json(['success' => false, 'message' => 'Đường dẫn ảnh đại diện không hợp lệ'], 422);
+            }
+            $avatarUrl = $candidateAvatar;
         }
 
         $tkUpdates = ['avatar' => $avatarUrl];
-        if (!empty($validated['email'])) {
+        if ($canEdit && !empty($validated['email'])) {
             $tkUpdates['email'] = trim($validated['email']);
         }
         DB::table('taikhoan')->where('MaTaiKhoan', $account->MaTaiKhoan)->update($tkUpdates);
 
         if ($role === 'bacsi') {
             $bsUpdates = ['hinh_anh' => $avatarUrl];
-            foreach (['ho', 'ten', 'ngaysinh', 'gioitinh', 'BangCap', 'KinhNghiem'] as $col) {
-                if (array_key_exists($col, $validated) && $validated[$col] !== null) {
-                    $bsUpdates[$col] = $validated[$col];
+            if ($canEdit) {
+                foreach (['ho', 'ten', 'ngaysinh', 'gioitinh', 'BangCap', 'KinhNghiem'] as $col) {
+                    if (array_key_exists($col, $validated) && $validated[$col] !== null) {
+                        $bsUpdates[$col] = $validated[$col];
+                    }
                 }
             }
             DB::table('bacsi')->where('MaTaiKhoan', $account->MaTaiKhoan)->update($bsUpdates);
-        } elseif ($role === 'checkin') {
+            \Illuminate\Support\Facades\Cache::forget('catalog_doctors_public_v1');
+        } elseif ($canEdit && $role === 'checkin') {
             $nvUpdates = [];
             if (!empty($validated['ho'])) $nvUpdates['ho'] = $validated['ho'];
             if (!empty($validated['ten'])) $nvUpdates['ten'] = $validated['ten'];
@@ -125,7 +131,7 @@ class PortalProfileController extends Controller
             if (!empty($nvUpdates)) {
                 DB::table('nhanviencheckin')->where('MaTaiKhoan', $account->MaTaiKhoan)->update($nvUpdates);
             }
-        } elseif ($role === 'thungan') {
+        } elseif ($canEdit && $role === 'thungan') {
             $nvUpdates = [];
             if (!empty($validated['ho'])) $nvUpdates['Ho'] = $validated['ho'];
             if (!empty($validated['ten'])) $nvUpdates['Ten'] = $validated['ten'];
@@ -138,6 +144,44 @@ class PortalProfileController extends Controller
         AuditLogger::log('update_profile', 'taikhoan', $account->MaTaiKhoan, null, $tkUpdates, $request);
 
         return $this->me($request);
+    }
+
+    /**
+     * Mọi actor đều được phép cập nhật ảnh đại diện bất kỳ lúc nào.
+     * POST /portal/me/avatar
+     */
+    public function uploadAvatar(Request $request)
+    {
+        $account = $request->attributes->get('auth_account');
+        if (!$account) {
+            return response()->json(['success' => false, 'message' => 'Chưa đăng nhập'], 401);
+        }
+
+        $request->validate([
+            'avatar_file' => 'required|image|mimes:jpg,jpeg,png,webp,gif|max:8192',
+        ]);
+
+        $avatarUrl = \App\Services\SecureImageService::storeUploadedFile(
+            $request->file('avatar_file'),
+            'avatars',
+            'avatar_' . $account->MaTaiKhoan
+        );
+
+        DB::table('taikhoan')->where('MaTaiKhoan', $account->MaTaiKhoan)->update(['avatar' => $avatarUrl]);
+
+        $role = strtolower((string) $account->VaiTro);
+        if ($role === 'bacsi') {
+            DB::table('bacsi')->where('MaTaiKhoan', $account->MaTaiKhoan)->update(['hinh_anh' => $avatarUrl]);
+            \Illuminate\Support\Facades\Cache::forget('catalog_doctors_public_v1');
+        }
+
+        AuditLogger::log('upload_avatar', 'taikhoan', $account->MaTaiKhoan, null, ['avatar' => $avatarUrl], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã cập nhật ảnh đại diện',
+            'data' => ['avatar' => $avatarUrl],
+        ]);
     }
 
     public function toggleEditPermission(Request $request, $maTaiKhoan)
@@ -193,12 +237,11 @@ class PortalProfileController extends Controller
 
         $url = $doc->hinh_anh;
         if ($request->hasFile('photo')) {
-            $dir = public_path('uploads/avatars');
-            if (!is_dir($dir)) mkdir($dir, 0777, true);
-            $file = $request->file('photo');
-            $filename = 'doctor_' . $maBacSi . '_' . time() . '.' . $file->getClientOriginalExtension();
-            $file->move($dir, $filename);
-            $url = '/uploads/avatars/' . $filename;
+            $url = \App\Services\SecureImageService::storeUploadedFile(
+                $request->file('photo'),
+                'avatars',
+                'doctor_' . $maBacSi
+            );
         } elseif ($request->filled('hinh_anh')) {
             $url = trim((string) $request->input('hinh_anh'));
         }

@@ -234,6 +234,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
                               firstDate: DateTime(1900),
                               lastDate: DateTime.now(),
                             );
+                            if (!ctx.mounted) return;
                             if (picked != null) {
                               setS(() {
                                 dobCtrl.text = DateFormat('yyyy-MM-dd').format(picked);
@@ -576,6 +577,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
                               firstDate: DateTime(1900),
                               lastDate: DateTime.now(),
                             );
+                            if (!ctx.mounted) return;
                             if (picked != null) {
                               setS(() {
                                 dobCtrl.text = DateFormat('yyyy-MM-dd').format(picked);
@@ -817,6 +819,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
                                     firstDate: DateTime(1900),
                                     lastDate: DateTime.now(),
                                   );
+                                  if (!ctx.mounted) return;
                                   if (picked != null) {
                                     setS(() => dobCtrl.text = DateFormat('yyyy-MM-dd').format(picked));
                                   }

@@ -329,6 +329,7 @@
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="button" onclick="navRoleSection('sec-ds-import')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">+ Nhập lô mới</button>
+      <button type="button" onclick="exportDsBatchesCsv()" class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
       <button type="button" onclick="loadBatches()" class="px-3.5 py-1.5 rounded-lg bg-[#0F4C81] text-white font-semibold">Làm mới</button>
     </div>
   </div>
@@ -474,6 +475,7 @@
       <p class="text-xs text-slate-500 mt-0.5">Theo dõi đầy đủ mọi giao dịch <strong>Nhập kho</strong> và <strong>Xuất kho FEFO</strong>: ai thực hiện, thời gian, số lô, HSD, nhà cung cấp, hóa đơn, bệnh nhân nhận thuốc và thống kê theo từng nhân sự.</p>
     </div>
     <div class="flex flex-wrap gap-2">
+      <button type="button" onclick="exportDsHistoryCsv()" class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
       <button type="button" onclick="printInOutReport()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold">🖨️ In Sổ Nhập-Xuất (A4)</button>
       <button type="button" onclick="loadExportHistory()" class="px-3.5 py-1.5 rounded-lg bg-[#0F4C81] text-white font-semibold">Làm mới</button>
     </div>
@@ -541,7 +543,7 @@
   <!-- Bảng Sổ chi tiết Nhập-Xuất hoặc Bảng Thống kê Nhân sự -->
   <div class="border border-slate-200 rounded-2xl overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-xs min-w-[860px]">
+      <table class="w-full table-fixed border-collapse text-xs">
         <thead id="ioTableHead"></thead>
         <tbody id="dsHistoryBox">
           <tr><td class="p-6 text-center text-slate-400">Đang tải dữ liệu nhập xuất kho...</td></tr>
@@ -708,11 +710,14 @@ function renderOutpatientPrescriptions() {
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="space-y-1 min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-extrabold text-[11px]">STT #${o.stt_chuan_bi || 1}</span>
               <span class="px-2 py-0.5 rounded-lg bg-purple-700 text-white font-extrabold">Đơn #${o.MaDonThuoc}</span>
               <strong class="text-sm text-slate-900">${escDs(o.TenBenhNhan || 'Bệnh nhân')}</strong>
               <span class="text-[11px] text-slate-500">(${escDs(o.gioitinh || '—')}${ageStr ? ' • ' + ageStr : ''})</span>
               ${o.ma_so_kham ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 font-semibold text-[10px]">${escDs(o.ma_so_kham)}</span>` : ''}
               <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${paid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${paid ? '✓ Đã thanh toán' : '⏳ Chưa thanh toán'}</span>
+              ${o.trang_thai === 'san_sang_nhan' ? '<span class="px-2 py-0.5 rounded-full font-bold text-[10px] bg-blue-100 text-blue-800">🔔 Đã chuẩn bị • Đang gọi BN</span>' : ''}
+              <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${o.nguon_cap_thuoc === 'bhyt' ? 'bg-teal-100 text-teal-800' : 'bg-sky-100 text-sky-800'}">${o.nguon_cap_thuoc === 'bhyt' ? '🏥 Quầy phát thuốc BHYT' : '💳 Quầy phát thuốc Dịch vụ'}</span>
             </div>
             <div class="text-[11px] text-slate-600 flex flex-wrap gap-x-3">
               <span>📞 ${escDs(o.sdt || '—')}</span>
@@ -724,7 +729,10 @@ function renderOutpatientPrescriptions() {
             ${o.tien_su_di_ung ? `<div class="text-[11px] font-bold text-rose-700">⚠ Tiền sử dị ứng BN: ${escDs(o.tien_su_di_ung)}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button type="button" onclick="dispense(${o.MaDonThuoc})" class="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold">Xuất kho FEFO &amp; Phát</button>
+            <button type="button" onclick="callPatientForRx(${o.MaDonThuoc}, '${escDs(o.TenBenhNhan || 'Bệnh nhân')}', '${escDs(o.nguon_cap_thuoc || 'tu_tuc_benh_vien')}')" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">🔔 Chuẩn bị xong &amp; Gọi BN</button>
+            ${paid
+              ? `<button type="button" onclick="dispense(${o.MaDonThuoc})" class="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold">Xuất kho FEFO &amp; Phát</button>`
+              : `<button type="button" disabled title="Bệnh nhân cần thanh toán hóa đơn tại Thu ngân trước khi xuất kho FEFO" class="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-not-allowed">⏳ Chờ Thu ngân thu tiền</button>`}
             <button type="button" onclick="printDrugLabels(${o.MaDonThuoc})" class="px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">In nhãn thuốc</button>
             <button type="button" onclick="reportRxToDoctor(${o.MaDonThuoc})" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold">Báo BS kê đơn</button>
           </div>
@@ -755,13 +763,36 @@ function renderOutpatientPrescriptions() {
   }).join('');
 }
 
-async function dispense(maDon) {
-  const manual = !!document.getElementById('duoc_manual')?.checked;
-  const r = await api(`/duoc/don-thuoc/${maDon}/phat-thuoc`, 'POST', { xac_nhan_thu_cong: manual });
-  toast(r?.message || 'Đã xử lý phát thuốc', !!r?.success);
+window._dsDispensing = window._dsDispensing || new Set();
+async function callPatientForRx(maDon, tenBn, nguon) {
+  const r = await api(`/duoc/don-thuoc/${maDon}/goi-nhan-thuoc`, 'POST', {});
+  toast(r?.message || 'Đã gọi bệnh nhân nhận thuốc', !!r?.success);
   if (r?.success) {
+    try {
+      const quay = nguon === 'bhyt' ? 'Quầy phát thuốc bảo hiểm y tế' : 'Quầy phát thuốc dịch vụ';
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(`Mời bệnh nhân ${tenBn}, đơn thuốc số ${maDon}, đến ${quay} để nhận thuốc.`);
+        u.lang = 'vi-VN';
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) {}
     await initDashboard();
-    if (window._dsLoadedTabs.history) loadExportHistory();
+  }
+}
+
+async function dispense(maDon) {
+  if (window._dsDispensing.has(maDon)) return;
+  window._dsDispensing.add(maDon);
+  try {
+    const manual = !!document.getElementById('duoc_manual')?.checked;
+    const r = await api(`/duoc/don-thuoc/${maDon}/phat-thuoc`, 'POST', { xac_nhan_thu_cong: manual });
+    toast(r?.message || 'Đã xử lý phát thuốc', !!r?.success);
+    if (r?.success) {
+      await initDashboard();
+      if (window._dsLoadedTabs.history) loadExportHistory();
+    }
+  } finally {
+    window._dsDispensing.delete(maDon);
   }
 }
 
@@ -1852,13 +1883,13 @@ function renderExportHistory() {
   setDsTxt('ioCountSummary', `Đang hiển thị ${Math.min(rows.length, 100)} / ${rows.length} giao dịch phù hợp (Tổng: ${(window._dsHistory || []).length})`);
 
   thead.innerHTML = `<tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
-    <th class="p-2 text-left w-[126px]">Loại &amp; Thời gian</th>
-    <th class="p-2 text-left">Thuốc / Hàm lượng</th>
-    <th class="p-2 text-left w-[140px]">Số lô &amp; HSD / Vị trí</th>
-    <th class="p-2 text-right w-[106px]">SL &amp; Giá trị</th>
-    <th class="p-2 text-left w-[162px]">Người nhập / xuất</th>
-    <th class="p-2 text-left w-[210px]">Đối tác / Bệnh nhân &amp; Chứng từ</th>
-    <th class="p-2 text-center w-[102px]">Thao tác</th>
+    <th class="p-1.5 text-left w-[108px]">Loại &amp; Thời gian</th>
+    <th class="p-1.5 text-left">Thuốc / Hàm lượng</th>
+    <th class="p-1.5 text-left w-[124px]">Số lô &amp; HSD</th>
+    <th class="p-1.5 text-right w-[88px]">SL &amp; Giá trị</th>
+    <th class="p-1.5 text-left w-[126px]">Người nhập / xuất</th>
+    <th class="p-1.5 text-left w-[156px]">Đối tác / BN &amp; Chứng từ</th>
+    <th class="p-1.5 text-center w-[112px]">Thao tác</th>
   </tr>`;
 
   if (!rows.length) {
@@ -2007,8 +2038,51 @@ async function printDrugLabels(maDon) {
 
 initDashboard();
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || window._isLoggingOut || !localStorage.getItem('medicore_token') || window.isPortalModalOpen?.()) return;
   if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) initDashboard();
 }, 30000);
+function downloadDsCsv(filename, headers, rows) {
+  const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.map(escCsv).join(','), ...rows.map(r => r.map(escCsv).join(','))];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 300);
+  toast(`Đã xuất file ${filename} (${rows.length} dòng)`, true);
+}
+
+function exportDsBatchesCsv() {
+  const rows = window._dsBatches || [];
+  if (!rows.length) return toast('Chưa có dữ liệu lô thuốc để xuất', false);
+  const fn = `kiem_ke_lo_thuoc_FEFO_${new Date().toISOString().slice(0, 10)}.csv`;
+  downloadDsCsv(
+    fn,
+    ['Mã lô', 'Tên thuốc', 'Hàm lượng', 'ĐVT', 'Hạn sử dụng', 'SL nhập', 'Tồn kho', 'Giá nhập', 'Nhà cung cấp', 'Vị trí kho'],
+    rows.map(b => [
+      b.so_lo || '', b.TenThuoc || '', b.HamLuong || '', b.DonViTinh || '',
+      String(b.ngay_het_han || '').slice(0, 10), b.so_luong_nhap ?? 0, b.so_luong_con ?? 0,
+      b.gia_nhap ?? 0, b.nha_cung_cap || '', b.vi_tri_kho || '',
+    ])
+  );
+}
+
+function exportDsHistoryCsv() {
+  const rows = window._dsHistory || [];
+  if (!rows.length) return toast('Chưa có dữ liệu sổ nhập-xuất để xuất', false);
+  const fn = `so_nhap_xuat_kho_duoc_${new Date().toISOString().slice(0, 10)}.csv`;
+  downloadDsCsv(
+    fn,
+    ['Loại GD', 'Thời điểm', 'Tên thuốc', 'Số lô', 'Hạn dùng', 'Số lượng', 'Thành tiền', 'Người thực hiện', 'Bệnh nhân / NCC', 'Ghi chú'],
+    rows.map(h => [
+      h.loai_giao_dich || h.loai || '', String(h.thoi_diem || h.created_at || '').slice(0, 19),
+      h.TenThuoc || '', h.so_lo || '', String(h.ngay_het_han || '').slice(0, 10),
+      h.so_luong ?? 0, h.thanh_tien ?? 0, h.nguoi_thuc_hien || '',
+      h.ten_benh_nhan || h.nha_cung_cap || '', h.ghi_chu || '',
+    ])
+  );
+}
 </script>
 @endsection

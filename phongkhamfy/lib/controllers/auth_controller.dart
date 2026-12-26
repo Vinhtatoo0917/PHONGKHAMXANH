@@ -22,6 +22,7 @@ class KetQuaDangNhap {
 }
 
 class DichVuXacThuc {
+  static final http.Client _client = http.Client();
   final _sessionManager = SessionManager();
 
   // ═══════════════════════════════════════════════════════════════
@@ -61,23 +62,37 @@ class DichVuXacThuc {
 
     LoadingUtils.showLoading(message: 'Đang đăng nhập...');
     try {
-      final response = await http.post(
-        Uri.parse(ApiConfig.getFullUrl(ApiConfig.login)),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({'sdt': sdt.trim(), 'MatKhau': matKhau}),
-      );
+      final response = await _client
+          .post(
+            Uri.parse(ApiConfig.getFullUrl(ApiConfig.login)),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'ngrok-skip-browser-warning': 'true',
+            },
+            body: jsonEncode({'sdt': sdt.trim(), 'MatKhau': matKhau}),
+          )
+          .timeout(const Duration(seconds: 20));
 
       print('🔵 [API] URL: ${ApiConfig.getFullUrl(ApiConfig.login)}');
       print('🔵 [API] Status: ${response.statusCode}');
 
-      if (response.statusCode == 200) {
-        final responseData = jsonDecode(response.body);
-        final userData = responseData['data']['user'];
-        final token = responseData['data']['token'];
-        final refreshToken = responseData['data']['refresh_token']?.toString();
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+
+      if (response.statusCode == 200 &&
+          decoded is Map &&
+          decoded['success'] == true &&
+          decoded['data'] is Map &&
+          decoded['data']['user'] is Map &&
+          decoded['data']['token'] != null) {
+        final userData = Map<String, dynamic>.from(decoded['data']['user'] as Map);
+        final token = decoded['data']['token'].toString();
+        final refreshToken = decoded['data']['refresh_token']?.toString();
 
         // LƯU TOKEN, REFRESH TOKEN VÀ USER INFO
         await _sessionManager.saveSession(
@@ -89,10 +104,12 @@ class DichVuXacThuc {
         userData['token'] = token;
         return KetQuaDangNhap(thanhCong: true, thongTinNguoiDung: userData);
       } else {
-        final errorData = jsonDecode(response.body);
+        final msg = decoded is Map
+            ? (decoded['message']?.toString() ?? 'Đăng nhập thất bại')
+            : 'Đăng nhập thất bại (HTTP ${response.statusCode})';
         return KetQuaDangNhap(
           thanhCong: false,
-          thongBaoLoi: errorData['message'] ?? 'Đăng nhập thất bại',
+          thongBaoLoi: msg,
         );
       }
     } catch (e) {
@@ -119,30 +136,63 @@ class DichVuXacThuc {
 
     LoadingUtils.showLoading(message: 'Đang kiểm tra phiên làm việc...');
     try {
-      // Gọi API /me để check token với database
-      final response = await http.get(
-        Uri.parse(ApiConfig.getFullUrl(ApiConfig.me)),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
-      );
+      // Gọi API /me để check token với database (tự gia hạn bằng refresh_token nếu hết hạn 60 phút)
+      Future<http.Response> callMe(String tk) => _client
+          .get(
+            Uri.parse(ApiConfig.getFullUrl(ApiConfig.me)),
+            headers: {
+              'Authorization': 'Bearer $tk',
+              'Accept': 'application/json',
+              'ngrok-skip-browser-warning': 'true',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
 
-      print('🔵 [TOKEN] Check URL: ${ApiConfig.getFullUrl(ApiConfig.me)}');
-      print('🔵 [TOKEN] Check status: ${response.statusCode}');
+      var response = await callMe(token);
+      if (response.statusCode == 401) {
+        final refreshToken = await SessionManager.getRefreshTokenStatic();
+        if (refreshToken != null && refreshToken.isNotEmpty) {
+          final refRes = await _client
+              .post(
+                Uri.parse('${ApiConfig.baseUrl}/refresh-token'),
+                headers: const {
+                  'Accept': 'application/json',
+                  'Content-Type': 'application/json',
+                  'ngrok-skip-browser-warning': 'true',
+                },
+                body: jsonEncode({'refresh_token': refreshToken}),
+              )
+              .timeout(const Duration(seconds: 15));
+          if (refRes.statusCode == 200) {
+            final refBody = jsonDecode(refRes.body);
+            if (refBody is Map &&
+                refBody['success'] == true &&
+                refBody['data'] is Map) {
+              final newToken = refBody['data']['token']?.toString() ?? '';
+              final newRefresh = refBody['data']['refresh_token']?.toString();
+              if (newToken.isNotEmpty) {
+                await SessionManager.updateAccessTokenStatic(
+                  newToken,
+                  refreshToken: newRefresh,
+                );
+                response = await callMe(newToken);
+              }
+            }
+          }
+        }
+      }
 
       if (response.statusCode == 200) {
         final responseData = jsonDecode(response.body);
-        print('✅ [TOKEN] Token hợp lệ');
-        return responseData['data'];
+        if (responseData is Map && responseData['data'] is Map) {
+          return Map<String, dynamic>.from(responseData['data'] as Map);
+        }
+        return null;
       } else {
-        // Token không hợp lệ hoặc hết hạn
-        print('❌ [TOKEN] Token không hợp lệ');
         await _sessionManager.clearSession();
         return null;
       }
-    } catch (e) {
-      print('❌ [TOKEN] Lỗi check token: $e');
+    } catch (_) {
       return null;
     } finally {
       LoadingUtils.hideLoading();
@@ -159,13 +209,16 @@ class DichVuXacThuc {
     try {
       if (token != null) {
         // Gọi API logout để xóa token trong database
-        await http.post(
-          Uri.parse(ApiConfig.getFullUrl(ApiConfig.logout)),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Accept': 'application/json',
-          },
-        );
+        await _client
+            .post(
+              Uri.parse(ApiConfig.getFullUrl(ApiConfig.logout)),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true',
+              },
+            )
+            .timeout(const Duration(seconds: 10));
       }
     } catch (e) {
       print('❌ [LOGOUT] Lỗi: $e');

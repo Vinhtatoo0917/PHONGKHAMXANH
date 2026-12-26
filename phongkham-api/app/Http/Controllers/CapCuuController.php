@@ -410,6 +410,8 @@ class CapCuuController extends Controller
                 $maLichKham = DB::table('lichkham')
                     ->where('MaBenhNhan', $existing->MaBenhNhan)
                     ->whereNull('deleted_at')
+                    ->whereIn('TrangThai', ['pending', 'confirmed', 'examining', 'cho_ket_qua_xn'])
+                    ->whereBetween('ThoiDiemCheckIn', [now()->toDateString() . ' 00:00:00', now()->toDateString() . ' 23:59:59'])
                     ->orderByDesc('MaLichKham')
                     ->value('MaLichKham');
 

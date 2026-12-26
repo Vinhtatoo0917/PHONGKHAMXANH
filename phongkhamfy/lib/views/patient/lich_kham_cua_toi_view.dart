@@ -1,14 +1,15 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../controllers/lich_kham_controller.dart';
 import '../../services/hospital_api_service.dart';
 import '../../services/hospital_print_service.dart';
-import '../../widgets/qr_code_box.dart';
 import 'danh_gia_kham_view.dart';
 import 'dat_lich_kham_view.dart';
 import 'ket_qua_kham_chi_tiet_view.dart';
+import 'live_queue_view.dart';
 import 'vnpay_payment_view.dart';
 
 class LichKhamCuaToiView extends StatefulWidget {
@@ -96,6 +97,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
   Color _statusColor(String? status) {
     switch (status) {
       case 'confirmed':
+      case 'checked_in':
         return const Color(0xFF0D9488);
       case 'examining':
         return const Color(0xFF2563EB);
@@ -117,6 +119,8 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
         return 'Chờ xác nhận';
       case 'confirmed':
         return 'Đã xác nhận';
+      case 'checked_in':
+        return 'Đã tiếp nhận';
       case 'examining':
         return 'Đang khám';
       case 'cho_ket_qua_xn':
@@ -182,7 +186,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
   }
 
   bool _isUpcomingStatus(String? s) =>
-      s == 'pending' || s == 'confirmed' || s == 'examining' || s == 'cho_ket_qua_xn';
+      s == 'pending' || s == 'confirmed' || s == 'checked_in' || s == 'examining' || s == 'cho_ket_qua_xn';
 
   void _showSnack(String msg, {bool isError = false, bool isSuccess = false}) {
     if (!mounted) return;
@@ -214,7 +218,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
       final st = e['TrangThai']?.toString();
       if (_filter == 'upcoming' && !_isUpcomingStatus(st)) return false;
       if (_filter == 'completed' && st != 'completed') return false;
-      if (_filter == 'cancelled' && st != 'cancelled' && st != 'rejected') return false;
+      if (_filter == 'cancelled' && st != 'cancelled' && st != 'rejected' && st != 'vang_mat' && st != 'no-show') return false;
 
       if (_patientFilterId != null) {
         final bnId = _toInt(e['MaBenhNhan']);
@@ -243,7 +247,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     setState(() => _payingDepositId = maLichKham);
     try {
       final res = await HospitalApiService.post('/lich-kham/$maLichKham/dat-coc', {
-        'phuong_thuc': 'vnpay',
+        'phuong_thuc': 'payos',
         if (kIsWeb) 'app_return_url': Uri.base.origin,
       });
       if (!mounted) return;
@@ -251,12 +255,17 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
         final data = Map<String, dynamic>.from(res['data'] as Map);
         final paymentUrl = data['payment_url']?.toString() ?? '';
         final maHoaDon = data['MaHoaDon']?.toString() ?? '';
+        final orderCode = data['orderCode']?.toString();
+        final qrCode = data['qrCode']?.toString();
         if (paymentUrl.isEmpty || maHoaDon.isEmpty) {
-          throw Exception('Không nhận được liên kết thanh toán VNPay');
+          throw Exception('Không nhận được liên kết thanh toán PayOS');
         }
-        await Navigator.push<bool>(
+        await showPayosQrModal(
           context,
-          MaterialPageRoute(builder: (_) => VNPayPaymentView(paymentUrl: paymentUrl, maHoaDon: maHoaDon)),
+          paymentUrl: paymentUrl,
+          maHoaDon: maHoaDon,
+          orderCode: orderCode,
+          qrCode: qrCode,
         );
         if (!mounted) return;
         await _controller.getMyAppointments();
@@ -288,7 +297,8 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     if (!mounted) return;
 
     final refundHours = policy['hoan_coc_truoc_gio'] ?? 24;
-    final deposit = _toDouble(policy['so_tien_coc']);
+    final hasPaidDeposit = item['trang_thai_coc']?.toString() == 'da_thu' && _toDouble(item['tien_coc']) > 0;
+    final deposit = hasPaidDeposit ? _toDouble(item['tien_coc']) : 0.0;
     final reasonCtrl = TextEditingController();
 
     final confirmed = await showModalBottomSheet<bool>(
@@ -797,92 +807,6 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     }
   }
 
-  void _showQrSheet(Map<String, dynamic> item) {
-    final qrData = item['MaQR']?.toString() ?? 'MEDICORE:LK:${item['MaLichKham']}';
-    final bnName = item['BenhNhan'] is Map ? (item['BenhNhan']['HoTen']?.toString() ?? '') : '';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(14, 20, 14, 20),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [_navyDark, _tealBright]),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                  ),
-                  child: Column(
-                    children: [
-                      const Text('Mã QR Check-in Khám bệnh', style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 3),
-                      Text('Phiếu khám #${item['MaLichKham']}${bnName.isNotEmpty ? ' • $bnName' : ''}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _surfaceBg,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          children: [
-                            QrCodeBox(data: qrData, size: 175),
-                            const SizedBox(height: 8),
-                            SelectableText(qrData, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _brandBlue)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'BS. ${item['TenBacSi'] ?? ''} • ${item['TenPhong'] ?? ''}\n${_formatDate(item['Ngay']?.toString())} • ${_displayTimeRange(item)}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _inkPrimary, height: 1.4),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Đưa mã QR này tại quầy Lễ tân hoặc Kiosk trước giờ khám 15 phút để check-in nhận STT.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: _inkMuted),
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _brandBlue,
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showDetailSheet(Map<String, dynamic> item) {
     final services = item['DichVu'] is List
         ? List<Map<String, dynamic>>.from((item['DichVu'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)))
@@ -1236,7 +1160,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
               final list = _filtered(all);
               final upcomingCount = all.where((e) => _isUpcomingStatus(e['TrangThai']?.toString())).length;
               final doneCount = all.where((e) => e['TrangThai'] == 'completed').length;
-              final cancelCount = all.where((e) => e['TrangThai'] == 'cancelled' || e['TrangThai'] == 'rejected').length;
+              final cancelCount = all.where((e) => e['TrangThai'] == 'cancelled' || e['TrangThai'] == 'rejected' || e['TrangThai'] == 'vang_mat' || e['TrangThai'] == 'no-show').length;
 
               return Column(
                 children: [
@@ -1251,6 +1175,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                             child: list.isEmpty
                                 ? _buildEmptyState()
                                 : ListView.separated(
+                                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                                     itemCount: list.length,
                                     separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -1378,7 +1303,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                 const SizedBox(width: 7),
                 _statusPill('Hoàn tất ($doneCount)', 'completed'),
                 const SizedBox(width: 7),
-                _statusPill('Đã hủy ($cancelCount)', 'cancelled'),
+                _statusPill('Đã hủy / Vắng ($cancelCount)', 'cancelled'),
               ],
             ),
           ),
@@ -1405,7 +1330,10 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
   Widget _statusPill(String label, String key) {
     final active = _filter == key;
     return GestureDetector(
-      onTap: () => setState(() => _filter = key),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _filter = key);
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
@@ -1424,7 +1352,10 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
   Widget _patientPill(String label, int? patientId) {
     final active = _patientFilterId == patientId;
     return GestureDetector(
-      onTap: () => setState(() => _patientFilterId = patientId),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _patientFilterId = patientId);
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
@@ -1463,7 +1394,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Đặt lịch trực tuyến để chọn trước bác sĩ, khung giờ khám và nhận mã QR check-in nhanh.',
+          'Đặt lịch trực tuyến để chọn trước bác sĩ, khung giờ khám và nhận ngay số thứ tự cùng giờ khám dự kiến.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12.5, color: _inkMuted, height: 1.4),
         ),
@@ -1487,12 +1418,31 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     );
   }
 
+  (String, Color)? _relativeDayBadge(dynamic rawDate, String? status) {
+    if (status == 'completed' || status == 'cancelled' || status == 'rejected') return null;
+    final s = rawDate?.toString() ?? '';
+    if (s.length < 10) return null;
+    final dt = DateTime.tryParse(s.substring(0, 10));
+    if (dt == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = DateTime(dt.year, dt.month, dt.day).difference(today).inDays;
+    if (diff < 0) return ('Đã quá hạn', const Color(0xFFE11D48));
+    if (diff == 0) return ('Hôm nay', _emerald);
+    if (diff == 1) return ('Ngày mai', _brandBlue);
+    if (diff > 1 && diff <= 30) return ('Còn $diff ngày', _inkMuted);
+    return null;
+  }
+
   Widget _buildAppointmentCard(Map<String, dynamic> item) {
     final status = item['TrangThai']?.toString();
     final color = _statusColor(status);
     final maLk = _toInt(item['MaLichKham']);
-    final canModify = (status == 'pending' || status == 'confirmed') && item['ThoiDiemCheckIn'] == null;
+    final isPast = _isPastAppointmentDate(item['Ngay']);
+    final canModify = (status == 'pending' || status == 'confirmed') && item['ThoiDiemCheckIn'] == null && !isPast;
     final canShowQr = status != 'cancelled' && status != 'rejected';
+    final dayBadge = _relativeDayBadge(item['Ngay'], status);
+    final isTodayActive = dayBadge?.$1 == 'Hôm nay' && canShowQr && status != 'completed';
     final needsDepositPay = status == 'pending' &&
         item['trang_thai_coc']?.toString() != 'da_coc' &&
         item['TrangThaiThanhToan']?.toString() != 'paid' &&
@@ -1534,6 +1484,20 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color),
                 ),
                 const Spacer(),
+                if (dayBadge != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: dayBadge.$2.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      dayBadge.$1,
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: dayBadge.$2),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                ],
                 if (isPriority) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -1692,12 +1656,33 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                       ),
                     if (canShowQr && status != 'completed')
                       FilledButton.icon(
-                        onPressed: () => _showQrSheet(item),
-                        icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                        label: const Text('Mã QR', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          _showDetailSheet(item);
+                        },
+                        icon: const Icon(Icons.confirmation_number_rounded, size: 16),
+                        label: Text(
+                          item['SoThuTu'] != null ? 'Phiếu STT #${item['SoThuTu']}' : 'Phiếu khám',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: _brandBlue,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    if (isTodayActive)
+                      FilledButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveQueueView()));
+                        },
+                        icon: const Icon(Icons.radar_rounded, size: 15),
+                        label: const Text('Hàng chờ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _emerald,
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                           visualDensity: VisualDensity.compact,
                         ),

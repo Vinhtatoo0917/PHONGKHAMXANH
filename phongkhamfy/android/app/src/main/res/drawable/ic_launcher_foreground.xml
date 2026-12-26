@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle translucent halo circle for depth -->
+    <path
+        android:fillColor="#18FFFFFF"
+        android:pathData="M54,54m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0" />
+    <!-- Subtle inner ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#28FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M54,54m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0" />
+    <!-- Vertical bar of medical cross -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49,29L59,29A5,5 0,0 1,64 34L64,74A5,5 0,0 1,59 79L49,79A5,5 0,0 1,44 74L44,34A5,5 0,0 1,49 29Z" />
+    <!-- Horizontal bar of medical cross -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,44L74,44A5,5 0,0 1,79 49L79,59A5,5 0,0 1,74 64L34,64A5,5 0,0 1,29 59L29,49A5,5 0,0 1,34 44Z" />
+    <!-- Heartbeat ECG pulse line -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF0A4D7C"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29,54 L40,54 L44,48 L48,59 L53,41 L58,66 L63,49 L67,54 L79,54" />
+    <!-- Crisp teal highlight dot at pulse peak -->
+    <path
+        android:fillColor="#FF14B8A6"
+        android:pathData="M53,41m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+</vector>

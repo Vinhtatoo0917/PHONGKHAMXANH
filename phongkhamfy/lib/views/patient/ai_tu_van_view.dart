@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../../helpers/map_helper.dart';
 import '../../services/hospital_api_service.dart';
 import 'dat_lich_kham_view.dart';
+import 'lich_kham_cua_toi_view.dart';
+import 'vnpay_payment_view.dart';
 
 class AiTuVanView extends StatefulWidget {
   const AiTuVanView({super.key});
@@ -15,7 +17,11 @@ class _TriageMessage {
   final bool isUser;
   final String text;
   final String? recommendedKhoa;
+  final String? recommendedLoaiKham;
+  final bool recommendedSuDungBhyt;
+  final Map<String, dynamic>? recommendedSchedule;
   final List<Map<String, dynamic>> recommendedServices;
+  final String? userPrompt;
   final bool isEmergency;
   final String? source;
   final DateTime? timestamp;
@@ -24,7 +30,11 @@ class _TriageMessage {
     required this.isUser,
     required this.text,
     this.recommendedKhoa,
+    this.recommendedLoaiKham,
+    this.recommendedSuDungBhyt = false,
+    this.recommendedSchedule,
     this.recommendedServices = const [],
+    this.userPrompt,
     this.isEmergency = false,
     this.source,
     this.timestamp,
@@ -72,8 +82,10 @@ class _AiTuVanViewState extends State<AiTuVanView> {
   final DateFormat _timeFormat = DateFormat('HH:mm dd/MM');
 
   bool _sending = false;
+  bool _autoBooking = false;
   bool _loadingHistory = false;
   String? _sessionId;
+  String _lastUserPrompt = '';
 
   static _TriageMessage _welcomeMessage() => _TriageMessage(
         isUser: false,
@@ -585,18 +597,19 @@ class _AiTuVanViewState extends State<AiTuVanView> {
                                     final sid =
                                         s['session_id']?.toString() ?? '';
                                     final isCurrent = sid == _sessionId;
-                                    return Container(
-                                      decoration: BoxDecoration(
-                                        color: isCurrent
-                                            ? const Color(0xFFEFF6FF)
-                                            : _bg,
+                                    return Material(
+                                      color: isCurrent
+                                          ? const Color(0xFFEFF6FF)
+                                          : _bg,
+                                      shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
+                                        side: BorderSide(
                                           color: isCurrent
                                               ? _brandBlue
                                               : const Color(0xFFE2E8F0),
                                         ),
                                       ),
+                                      clipBehavior: Clip.antiAlias,
                                       child: ListTile(
                                         onTap: () {
                                           Navigator.pop(ctx);
@@ -688,6 +701,7 @@ class _AiTuVanViewState extends State<AiTuVanView> {
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _inputCtrl.text).trim();
     if (text.isEmpty || _sending) return;
+    _lastUserPrompt = text;
     if (preset == null) _inputCtrl.clear();
 
     final nonWelcome = _messages.skip(1).toList();
@@ -726,6 +740,10 @@ class _AiTuVanViewState extends State<AiTuVanView> {
                 .toList()
             : <Map<String, dynamic>>[];
 
+        final rawSchedule = data['recommended_schedule'] is Map
+            ? Map<String, dynamic>.from(data['recommended_schedule'] as Map)
+            : null;
+
         setState(() {
           _messages.add(
             _TriageMessage(
@@ -733,7 +751,12 @@ class _AiTuVanViewState extends State<AiTuVanView> {
               text: data['reply']?.toString() ??
                   'Hệ thống đã tiếp nhận mô tả triệu chứng của bạn.',
               recommendedKhoa: data['recommended_khoa']?.toString(),
+              recommendedLoaiKham:
+                  data['recommended_loai_kham']?.toString() ?? 'moi',
+              recommendedSuDungBhyt: data['recommended_su_dung_bhyt'] == true,
+              recommendedSchedule: rawSchedule,
               recommendedServices: rawServices,
+              userPrompt: _lastUserPrompt,
               isEmergency: data['is_emergency'] == true,
               source: data['source']?.toString(),
               timestamp: DateTime.now(),
@@ -947,6 +970,7 @@ class _AiTuVanViewState extends State<AiTuVanView> {
               Expanded(
                 child: ListView.builder(
                   controller: _scrollCtrl,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
                   itemCount: _messages.length + (_sending ? 1 : 0),
                   itemBuilder: (_, idx) {
@@ -1084,16 +1108,20 @@ class _AiTuVanViewState extends State<AiTuVanView> {
                           : _brandTeal,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      msg.isEmergency
-                          ? 'CẢNH BÁO KHẨN CẤP'
-                          : 'Định hướng Y khoa MediCore',
-                      style: TextStyle(
+                    Flexible(
+                      child: Text(
+                        msg.isEmergency
+                            ? 'CẢNH BÁO KHẨN CẤP'
+                            : 'Định hướng Y khoa MediCore',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: msg.isEmergency
                             ? const Color(0xFFDC2626)
                             : _brandTeal,
+                        ),
                       ),
                     ),
                   ],
@@ -1138,107 +1166,464 @@ class _AiTuVanViewState extends State<AiTuVanView> {
             if (!msg.isEmergency &&
                 ((msg.recommendedKhoa != null &&
                         msg.recommendedKhoa!.isNotEmpty) ||
-                    msg.recommendedServices.isNotEmpty)) ...[
+                    msg.recommendedServices.isNotEmpty ||
+                    msg.recommendedSchedule != null)) ...[
               const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (msg.recommendedKhoa != null &&
-                        msg.recommendedKhoa!.isNotEmpty)
-                      Row(
-                        children: [
-                          const Icon(Icons.verified_rounded,
-                              size: 16, color: Color(0xFF0F766E)),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Chuyên khoa gợi ý: ${msg.recommendedKhoa}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F766E),
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    if (msg.recommendedServices.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      ...msg.recommendedServices.map(
-                        (s) => Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '• ${s['TenDichVu']}',
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: _ink),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _vnd(s['Gia']),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: _brandBlue,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () {
-                          final serviceIds = msg.recommendedServices
-                              .map((s) =>
-                                  int.tryParse(s['MaDichVu']?.toString() ?? ''))
-                              .whereType<int>()
-                              .toList();
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DatLichKhamView(
-                                initialKhoaName: msg.recommendedKhoa,
-                                initialServiceIds:
-                                    serviceIds.isNotEmpty ? serviceIds : null,
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.calendar_month_rounded, size: 17),
-                        label: const Text('Đặt lịch khám ngay',
-                            style: TextStyle(fontWeight: FontWeight.w800)),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _brandBlue,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _buildRecommendationCard(msg),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildRecommendationCard(_TriageMessage msg) {
+    String selectedLoaiKham = msg.recommendedLoaiKham ?? 'moi';
+    bool useBhyt = msg.recommendedSuDungBhyt;
+    final sched = msg.recommendedSchedule;
+
+    return StatefulBuilder(
+      builder: (ctx, setCardState) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0FDF4),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFBBF7D0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (msg.recommendedKhoa != null && msg.recommendedKhoa!.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.verified_rounded,
+                      size: 16, color: Color(0xFF0F766E)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Chuyên khoa gợi ý: ${msg.recommendedKhoa}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F766E),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            if (msg.recommendedServices.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ...msg.recommendedServices.map(
+                (s) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '• ${s['TenDichVu']}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _ink),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _vnd(s['Gia']),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _brandBlue,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 12, color: Color(0xFFBBF7D0)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Tổng giá khám dự kiến:',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _ink),
+                  ),
+                  Text(
+                    _vnd(msg.recommendedServices.fold<double>(
+                      0,
+                      (sum, s) =>
+                          sum +
+                          (double.tryParse(s['Gia']?.toString() ?? '0') ?? 0),
+                    )),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: _brandBlue),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'Chọn loại khám phù hợp:',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F766E),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _choiceChip(
+                  label: 'Khám mới',
+                  selected: selectedLoaiKham == 'moi',
+                  onTap: () => setCardState(() => selectedLoaiKham = 'moi'),
+                ),
+                _choiceChip(
+                  label: 'Tái khám',
+                  selected: selectedLoaiKham == 'tai_kham',
+                  onTap: () => setCardState(() => selectedLoaiKham = 'tai_kham'),
+                ),
+                _choiceChip(
+                  label: 'Khám Dịch vụ',
+                  selected: !useBhyt,
+                  onTap: () => setCardState(() => useBhyt = false),
+                ),
+                _choiceChip(
+                  label: 'Khám BHYT',
+                  selected: useBhyt,
+                  onTap: () => setCardState(() => useBhyt = true),
+                ),
+              ],
+            ),
+            if (sched != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFCCFBF1)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.auto_awesome_rounded,
+                            size: 15, color: _brandBlue),
+                        const SizedBox(width: 5),
+                        const Expanded(
+                          child: Text(
+                            'Bác sĩ & Khung giờ AI tự xếp sẵn:',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: _brandBlue,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0F2FE),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'STT #${sched['STT'] ?? 1}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: _brandBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'BS. ${sched['TenBacSi'] ?? ''}'
+                      '${sched['BangCap'] != null && sched['BangCap'].toString().isNotEmpty ? ' (${sched['BangCap']})' : ''}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${sched['TenKhoa'] ?? ''} • ${sched['TenPhong'] ?? ''}',
+                      style: const TextStyle(fontSize: 11.5, color: _muted),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${sched['Ngay'] ?? ''} • ${sched['KhungGio'] ?? ''} (${sched['TenCa'] ?? ''})',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F766E),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _autoBooking
+                      ? null
+                      : () => _autoBookFromAi(
+                            sched,
+                            msg.recommendedServices,
+                            selectedLoaiKham,
+                            useBhyt,
+                            msg.userPrompt ?? msg.text,
+                          ),
+                  icon: _autoBooking
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.flash_on_rounded, size: 17),
+                  label: Text(
+                    _autoBooking
+                        ? 'Đang xếp lịch...'
+                        : 'Tự động đặt lịch với bác sĩ này',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  final serviceIds = msg.recommendedServices
+                      .map((s) => int.tryParse(s['MaDichVu']?.toString() ?? ''))
+                      .whereType<int>()
+                      .toList();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DatLichKhamView(
+                        initialKhoaName: msg.recommendedKhoa,
+                        initialBacSiId: int.tryParse(
+                            sched?['MaBacSi']?.toString() ?? ''),
+                        initialBacSiName: sched?['TenBacSi']?.toString(),
+                        initialServiceIds:
+                            serviceIds.isNotEmpty ? serviceIds : null,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.calendar_month_rounded, size: 16),
+                label: Text(
+                  sched != null
+                      ? 'Tùy chỉnh bác sĩ / giờ khác'
+                      : 'Đặt lịch khám ngay',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _brandBlue,
+                  side: const BorderSide(color: _brandBlue),
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _choiceChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? _brandBlue : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? _brandBlue : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : _ink,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _autoBookFromAi(
+    Map<String, dynamic> schedule,
+    List<Map<String, dynamic>> services,
+    String loaiKham,
+    bool useBhyt,
+    String lyDoKham,
+  ) async {
+    setState(() => _autoBooking = true);
+    try {
+      final serviceIds = services
+          .map((s) => int.tryParse(s['MaDichVu']?.toString() ?? ''))
+          .whereType<int>()
+          .toList();
+
+      final res = await HospitalApiService.post('/lich-kham/book', {
+        'ma_lich_lam_viec': schedule['MaLichLamViec'],
+        if (schedule['slot_id'] != null) 'slot_id': schedule['slot_id'],
+        'loai_kham': loaiKham,
+        'su_dung_bhyt': useBhyt,
+        'la_uu_tien': false,
+        'ly_do_kham': lyDoKham.length > 250
+            ? lyDoKham.substring(0, 250)
+            : lyDoKham,
+        'dich_vu_ids': serviceIds,
+      });
+
+      if (!mounted) return;
+      setState(() => _autoBooking = false);
+
+      if (res['success'] == true) {
+        final data = res['data'] is Map
+            ? Map<String, dynamic>.from(res['data'] as Map)
+            : <String, dynamic>{};
+        final maLichKham = data['MaLichKham'];
+        final stt = data['STT'] ?? schedule['STT'] ?? 1;
+        final gioDuKien =
+            data['GioDuKien']?.toString() ?? schedule['KhungGio']?.toString() ?? '';
+
+        await showDialog<void>(
+          context: context,
+          builder: (dlgCtx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: const Row(
+              children: [
+                Icon(Icons.check_circle_rounded,
+                    color: Color(0xFF059669), size: 26),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Đặt lịch tự động thành công!',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Mã phiếu khám: #LK$maLichKham',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('Bác sĩ: BS. ${schedule['TenBacSi'] ?? ''}'),
+                Text('Phòng: ${schedule['TenPhong'] ?? ''}'),
+                Text('Ngày: ${schedule['Ngay'] ?? ''} • $gioDuKien'),
+                Text('Số thứ tự (STT): #$stt',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: _brandBlue)),
+                Text(
+                  'Loại khám: ${loaiKham == 'tai_kham' ? 'Tái khám' : 'Khám mới'} • ${useBhyt ? 'Khám BHYT' : 'Khám Dịch vụ'}',
+                ),
+              ],
+            ),
+            actions: [
+              if (maLichKham != null)
+                TextButton(
+                  onPressed: () async {
+                    Navigator.pop(dlgCtx);
+                    final depRes = await HospitalApiService.post(
+                      '/lich-kham/$maLichKham/dat-coc',
+                      {'phuong_thuc': 'payos'},
+                    );
+                    if (!mounted) return;
+                    final depData = depRes['data'] is Map
+                        ? Map<String, dynamic>.from(depRes['data'] as Map)
+                        : <String, dynamic>{};
+                    final maHd = depData['MaHoaDon']?.toString();
+                    final paymentUrl = depData['payment_url']?.toString();
+                    if (maHd != null &&
+                        paymentUrl != null &&
+                        paymentUrl.isNotEmpty) {
+                      await showPayosQrModal(
+                        context,
+                        paymentUrl: paymentUrl,
+                        maHoaDon: maHd,
+                        orderCode: depData['orderCode']?.toString(),
+                        qrCode: depData['qrCode']?.toString(),
+                        soTien: double.tryParse(
+                            depData['SoTienCoc']?.toString() ?? ''),
+                        loaiHoaDon: 'Tiền cọc đặt lịch #LK$maLichKham',
+                      );
+                    }
+                  },
+                  child: const Text('Thanh toán cọc PayOS'),
+                ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _brandBlue),
+                onPressed: () {
+                  Navigator.pop(dlgCtx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const LichKhamCuaToiView()),
+                  );
+                },
+                child: const Text('Xem lịch khám'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ??
+                'Không đặt được lịch tự động, vui lòng thử chọn thủ công.'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _autoBooking = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lỗi đặt lịch: $e'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
   }
 }

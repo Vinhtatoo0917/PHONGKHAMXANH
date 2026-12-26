@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +8,9 @@ import '../../services/hospital_print_service.dart';
 import 'danh_gia_kham_view.dart';
 import 'dat_lich_kham_view.dart';
 import 'hoa_don_cua_toi_view.dart';
+import 'nhac_uong_thuoc_view.dart';
+import 'noi_tru_cua_toi_view.dart';
+import 'vnpay_payment_view.dart';
 
 class KetQuaKhamChiTietView extends StatefulWidget {
   final int? maLichKham;
@@ -147,6 +151,14 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
                 child: Image.network(
                   _resolveUrl(url),
                   fit: BoxFit.contain,
+                  cacheWidth: 1440,
+                  gaplessPlayback: true,
+                  loadingBuilder: (_, child, progress) {
+                    if (progress == null) return child;
+                    return const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white70),
+                    );
+                  },
                   errorBuilder: (_, _, _) => const Center(child: Text('Không tải được ảnh phim', style: TextStyle(color: Colors.white70))),
                 ),
               ),
@@ -348,9 +360,11 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
     final clsList = (d['can_lam_sang'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     final rxList = (d['don_thuoc'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     final hoaDon = d['hoa_don'] is Map ? Map<String, dynamic>.from(d['hoa_don'] as Map) : null;
+    final nextStep = d['next_step'] is Map ? Map<String, dynamic>.from(d['next_step'] as Map) : null;
 
     final rxStatus = rxList.isNotEmpty ? (rxList.first['TrangThaiDonThuoc']?.toString() ?? '') : '';
-    final rxDispensed = rxStatus == 'da_cap_phat' || rxStatus == 'completed';
+    final rxDispensed = rxStatus == 'da_cap' || rxStatus == 'da_cap_phat' || rxStatus == 'completed';
+    final totalRxCost = rxList.fold<double>(0, (sum, r) => sum + _toDouble(r['ThanhTien']));
 
     return RefreshIndicator(
       color: _brandBlue,
@@ -402,6 +416,11 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
           ),
           const SizedBox(height: 14),
 
+          if (nextStep != null) ...[
+            _buildNextStepGuideCard(nextStep, hoaDon),
+            const SizedBox(height: 12),
+          ],
+
           // 1. Sinh hiệu (Y tá)
           if (sinhHieu != null) ...[
             _sectionCard(
@@ -428,9 +447,9 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
             const SizedBox(height: 12),
           ],
 
-          // 2. Kết luận của Bác sĩ
+          // Kết luận của Bác sĩ
           _sectionCard(
-            title: '2. Kết luận & Hướng điều trị',
+            title: '${sinhHieu != null ? 2 : 1}. Kết luận & Hướng điều trị',
             icon: Icons.medical_information_outlined,
             child: ketLuan == null
                 ? const Text('Bác sĩ chưa cập nhật kết luận khám.', style: TextStyle(fontSize: 13, color: _inkMuted))
@@ -503,9 +522,9 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
           ),
           const SizedBox(height: 12),
 
-          // 3. Cận lâm sàng
+          // Cận lâm sàng
           _sectionCard(
-            title: '3. Cận lâm sàng (${clsList.length})',
+            title: '${sinhHieu != null ? 3 : 2}. Cận lâm sàng (${clsList.length})',
             icon: Icons.biotech_outlined,
             child: clsList.isEmpty
                 ? const Text('Không có chỉ định cận lâm sàng trong lượt khám này.', style: TextStyle(fontSize: 13, color: _inkMuted))
@@ -539,7 +558,16 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
                             if ((c['ChiSo']?.toString() ?? '').isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
-                                child: Text('Chỉ số: ${c['ChiSo']} ${c['don_vi_ket_qua'] ?? ''}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _brandBlue)),
+                                child: Builder(
+                                  builder: (_) {
+                                    final chiSo = c['ChiSo']?.toString().trim() ?? '';
+                                    final donVi = c['don_vi_ket_qua']?.toString().trim() ?? '';
+                                    final text = (donVi.isNotEmpty && !chiSo.toLowerCase().endsWith(donVi.toLowerCase()))
+                                        ? '$chiSo $donVi'
+                                        : chiSo;
+                                    return Text('Chỉ số: $text', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _brandBlue));
+                                  },
+                                ),
                               ),
                             if ((c['KetQua']?.toString() ?? '').isNotEmpty)
                               Padding(padding: const EdgeInsets.only(top: 2), child: Text('Kết quả: ${c['KetQua']}', style: const TextStyle(fontSize: 12.5, color: _inkPrimary))),
@@ -572,9 +600,9 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
           ),
           const SizedBox(height: 12),
 
-          // 4. Đơn thuốc (Dược sĩ)
+          // Đơn thuốc (Dược sĩ)
           _sectionCard(
-            title: '4. Đơn thuốc đã kê (${rxList.length})',
+            title: '${sinhHieu != null ? 4 : 3}. Đơn thuốc đã kê (${rxList.length})',
             icon: Icons.medication_outlined,
             trailing: rxList.isNotEmpty
                 ? Container(
@@ -623,6 +651,11 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
                                     'SL: ${rx['SoLuong'] ?? ''} ${rx['DonViTinh'] ?? ''}${rx['so_ngay_dung'] != null ? ' • ${rx['so_ngay_dung']} ngày' : ''}',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _brandBlue),
                                   ),
+                                  if (_toDouble(rx['DonGia']) > 0)
+                                    Text(
+                                      'Đơn giá: ${_money.format(_toDouble(rx['DonGia']))} • Thành tiền: ${_money.format(_toDouble(rx['ThanhTien']))}',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _emerald),
+                                    ),
                                   if ((rx['LieuDung']?.toString() ?? '').isNotEmpty)
                                     Text('Cách dùng: ${rx['LieuDung']}', style: const TextStyle(fontSize: 12, color: _inkMuted)),
                                 ],
@@ -634,6 +667,24 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
                     }).toList(),
                   ),
           ),
+          if (rxList.isNotEmpty && totalRxCost > 0) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFA7F3D0)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Tổng tiền thuốc theo đơn', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF065F46))),
+                  Text(_money.format(totalRxCost), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900, color: Color(0xFF047857))),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
 
           // 5. Viện phí & Hóa đơn (Thu ngân & BHYT)
@@ -656,9 +707,15 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
                 children: [
                   _kvRow('Mã hóa đơn', '#${hoaDon['MaHoaDon']}'),
                   if (hoaDon['TongTien'] != null) _kvRow('Tổng chi phí', _money.format(_toDouble(hoaDon['TongTien']))),
+                  if (_toDouble(hoaDon['da_coc']) > 0)
+                    _kvRow('Đã đặt cọc trước', '- ${_money.format(_toDouble(hoaDon['da_coc']))}', valueColor: _emerald),
                   if (_toDouble(hoaDon['GiamBHYT']) > 0)
                     _kvRow('BHYT chi trả', '- ${_money.format(_toDouble(hoaDon['GiamBHYT']))}', valueColor: _emerald),
-                  _kvRow('Bệnh nhân thanh toán', _money.format(_toDouble(hoaDon['SoTienPhaiTra'])), valueColor: _brandBlue),
+                  _kvRow(
+                    hoaDon['TrangThai'] == 'paid' ? 'Số tiền đã thanh toán' : 'Còn phải thanh toán',
+                    _money.format(_toDouble(hoaDon['SoTienPhaiTra'])),
+                    valueColor: hoaDon['TrangThai'] == 'paid' ? _emerald : _brandBlue,
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -697,6 +754,443 @@ class _KetQuaKhamChiTietViewState extends State<KetQuaKhamChiTietView> {
         ],
       ),
     );
+  }
+
+  Widget _buildNextStepGuideCard(
+    Map<String, dynamic> nextStep,
+    Map<String, dynamic>? hoaDon,
+  ) {
+    final action = nextStep['action']?.toString() ?? 'done';
+    final title = nextStep['title']?.toString() ?? 'Hướng dẫn bước tiếp theo';
+    final location = nextStep['location']?.toString() ?? '';
+    final description = nextStep['description']?.toString() ?? '';
+    final steps = (nextStep['steps'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final firstPendingIdx = steps.indexWhere((s) => s['done'] != true);
+
+    final Color accent;
+    final Color bg;
+    final IconData icon;
+    if (action == 'pay_invoice') {
+      accent = const Color(0xFFB45309);
+      bg = const Color(0xFFFFFBEB);
+      icon = Icons.payments_rounded;
+    } else if (action == 'do_cls') {
+      accent = const Color(0xFF0369A1);
+      bg = const Color(0xFFF0F9FF);
+      icon = Icons.biotech_rounded;
+    } else if (action == 'inpatient') {
+      accent = const Color(0xFF7C3AED);
+      bg = const Color(0xFFF5F3FF);
+      icon = Icons.local_hospital_rounded;
+    } else {
+      accent = _emerald;
+      bg = const Color(0xFFECFDF5);
+      icon = Icons.directions_walk_rounded;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: accent),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'LÀM GÌ TIẾP THEO',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (location.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.location_on_rounded, size: 15, color: accent),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Nơi đến: $location',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: _inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              description,
+              style: const TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                color: _inkPrimary,
+              ),
+            ),
+          ],
+          if (steps.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...List.generate(steps.length, (idx) {
+              final step = steps[idx];
+              final isDone = step['done'] == true;
+              final isCurrent = idx == firstPendingIdx;
+              final stepTitle = step['title']?.toString() ?? 'Bước ${idx + 1}';
+              final stepDetail = step['detail']?.toString() ?? '';
+              final stepAction = step['action']?.toString();
+
+              return Container(
+                margin: EdgeInsets.only(bottom: idx == steps.length - 1 ? 0 : 8),
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: isCurrent
+                      ? Colors.white
+                      : (isDone
+                          ? Colors.white.withValues(alpha: 0.65)
+                          : Colors.white.withValues(alpha: 0.45)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isCurrent
+                        ? accent.withValues(alpha: 0.55)
+                        : (isDone
+                            ? _emerald.withValues(alpha: 0.35)
+                            : const Color(0xFFE2E8F0)),
+                    width: isCurrent ? 1.3 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isDone)
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 20,
+                            color: _emerald,
+                          )
+                        else
+                          Container(
+                            width: 20,
+                            height: 20,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? accent
+                                  : const Color(0xFFCBD5E1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              '${idx + 1}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: isCurrent
+                                    ? Colors.white
+                                    : _inkPrimary,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      stepTitle,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDone ? _emerald : _inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isDone)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            _emerald.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text(
+                                        'Đã xong',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: _emerald,
+                                        ),
+                                      ),
+                                    )
+                                  else if (isCurrent)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'Bước hiện tại',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (stepDetail.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  stepDetail,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    height: 1.35,
+                                    color: _inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!isDone && stepAction != null && stepAction.isNotEmpty) ...[
+                      const SizedBox(height: 9),
+                      _buildStepActionButton(stepAction, accent, hoaDon),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ] else if (action == 'pay_invoice' || action == 'do_cls') ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _handleStepAction('pay_invoice', hoaDon),
+                icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                label: const Text('Thanh toán viện phí / Xem hóa đơn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11)),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepActionButton(
+    String stepAction,
+    Color accent,
+    Map<String, dynamic>? hoaDon,
+  ) {
+    final IconData btnIcon;
+    final String btnLabel;
+    if (stepAction == 'pay_invoice') {
+      btnIcon = Icons.qr_code_2_rounded;
+      btnLabel = 'Thanh toán PayOS QR ngay';
+    } else if (stepAction == 'med_reminder') {
+      btnIcon = Icons.alarm_rounded;
+      btnLabel = 'Mở Nhắc uống thuốc';
+    } else if (stepAction == 'inpatient') {
+      btnIcon = Icons.local_hospital_rounded;
+      btnLabel = 'Mở Nội trú & Tạm ứng';
+    } else {
+      btnIcon = Icons.arrow_forward_rounded;
+      btnLabel = 'Thực hiện ngay';
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: () => _handleStepAction(stepAction, hoaDon),
+        icon: Icon(btnIcon, size: 16),
+        label: Text(
+          btnLabel,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+        ),
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleStepAction(
+    String stepAction,
+    Map<String, dynamic>? hoaDon,
+  ) async {
+    if (stepAction == 'pay_invoice') {
+      await _payInvoiceViaPayos(hoaDon);
+      return;
+    }
+    if (stepAction == 'med_reminder') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const NhacUongThuocView()),
+      );
+      if (mounted) _loadData();
+      return;
+    }
+    if (stepAction == 'inpatient') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const NoiTruCuaToiView()),
+      );
+      if (mounted) _loadData();
+    }
+  }
+
+  Future<void> _payInvoiceViaPayos(Map<String, dynamic>? hoaDon) async {
+    final maHoaDon = hoaDon?['MaHoaDon']?.toString() ?? '';
+    final isPaid = hoaDon?['TrangThai']?.toString() == 'paid';
+    final amount = _toDouble(hoaDon?['SoTienPhaiTra'] ?? hoaDon?['TongTien']);
+    if (maHoaDon.isEmpty || isPaid || amount <= 0) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const HoaDonCuaToiView()),
+      );
+      if (mounted) _loadData();
+      return;
+    }
+
+    bool dialogOpen = true;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('Đang tạo mã QR thanh toán PayOS...')),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final res = await HospitalApiService.post('/payos/create-payment', {
+        'maHoaDon': maHoaDon,
+        'soTien': amount,
+        if (kIsWeb) 'app_return_url': Uri.base.origin,
+      });
+
+      if (!mounted) return;
+      if (dialogOpen) {
+        dialogOpen = false;
+        Navigator.pop(context);
+      }
+
+      if (res['success'] == true) {
+        final paymentUrl = res['data']?['payment_url']?.toString() ?? '';
+        final orderCode = res['data']?['orderCode']?.toString();
+        final qrCode = res['data']?['qrCode']?.toString();
+        final serverAmount =
+            _toDouble(res['data']?['amount'] ?? res['data']?['SoTien'] ?? amount);
+        if (paymentUrl.isEmpty) {
+          throw Exception('Không nhận được liên kết thanh toán PayOS');
+        }
+        final paid = await showPayosQrModal(
+          context,
+          paymentUrl: paymentUrl,
+          maHoaDon: maHoaDon,
+          orderCode: orderCode,
+          qrCode: qrCode,
+          soTien: serverAmount,
+          loaiHoaDon: 'Viện phí khám bệnh',
+        );
+        if (paid == true && mounted) {
+          _loadData();
+        }
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res['message']?.toString() ?? 'Không thể tạo mã thanh toán PayOS',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (dialogOpen) {
+        dialogOpen = false;
+        Navigator.pop(context);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lỗi tạo mã thanh toán: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Widget _sectionCard({required String title, required IconData icon, required Widget child, Widget? trailing}) {

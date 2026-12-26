@@ -34,7 +34,7 @@ class _CashierHomeViewState extends State<CashierHomeView> {
     super.initState();
     _loadAll();
     _rtTimer = Timer.periodic(
-      const Duration(seconds: 6),
+      const Duration(seconds: 12),
       (_) => _loadAll(silent: true),
     );
   }

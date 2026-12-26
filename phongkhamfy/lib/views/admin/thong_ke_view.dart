@@ -89,13 +89,70 @@ class _ThongKeViewState extends State<ThongKeView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: iosAppBar(title: 'Thống Kê & Báo Cáo'),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? _buildError()
-              : _buildBody(),
+      backgroundColor: const Color(0xFFF3F6FA),
+      body: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF072E54), Color(0xFF0A4D7C), Color(0xFF0E7C94)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 12, 16),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                    ),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Thống Kê & Báo Cáo',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            'Doanh thu, lượt khám & hiệu suất bác sĩ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _loadData,
+                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: _isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _error != null
+                        ? _buildError()
+                        : _buildBody(),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -117,13 +174,20 @@ class _ThongKeViewState extends State<ThongKeView> {
     ),
   );
 
+  Map<String, dynamic> _asMap(dynamic v) =>
+      v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+  List<Map<String, dynamic>> _asList(dynamic v) =>
+      v is List ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
+
   Widget _buildBody() {
-    final overview   = _data!['overview']   as Map<String, dynamic>;
-    final byStatus   = _data!['appointmentsByStatus'] as Map<String, dynamic>;
-    final revenueDay = (_data!['revenueByDay'] as List).cast<Map<String, dynamic>>();
-    final topDoctors = (_data!['topDoctors']   as List).cast<Map<String, dynamic>>();
-    final bySpecialty= (_data!['bySpecialty']  as List).cast<Map<String, dynamic>>();
-    final gender     = _data!['genderStats']   as Map<String, dynamic>;
+    final d = _data ?? {};
+    final overview    = _asMap(d['overview']);
+    final byStatus    = _asMap(d['appointmentsByStatus']);
+    final revenueDay  = _asList(d['revenueByDay']);
+    final topDoctors  = _asList(d['topDoctors']);
+    final bySpecialty = _asList(d['bySpecialty']);
+    final gender      = _asMap(d['genderStats']);
 
     return RefreshIndicator(
       onRefresh: _loadData,

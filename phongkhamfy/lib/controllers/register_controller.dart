@@ -29,6 +29,7 @@ class KetQuaDangKy {
 // CLASS: DichVuDangKy
 // ═══════════════════════════════════════════════════════════════
 class DichVuDangKy {
+  static final http.Client _client = http.Client();
   String? kiemTraSoDienThoai(String sdt) {
     sdt = sdt.trim();
     if (sdt.isEmpty) return 'Vui lòng nhập số điện thoại';
@@ -44,7 +45,7 @@ class DichVuDangKy {
   String? kiemTraEmail(String email) {
     email = email.trim();
     if (email.isEmpty) return 'Vui lòng nhập email';
-    if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email)) {
+    if (!RegExp(r'^[\w\-\.\+]+@([\w\-]+\.)+[\w\-]{2,12}$').hasMatch(email)) {
       return 'Email không đúng định dạng';
     }
     return null;
@@ -76,21 +77,46 @@ class DichVuDangKy {
     return null;
   }
 
-  Future<Map<String, dynamic>> guiOtpDangKy(String sdt) async {
-    final loiSdt = kiemTraSoDienThoai(sdt);
-    if (loiSdt != null) {
-      return {'success': false, 'message': loiSdt};
+  Future<Map<String, dynamic>> guiOtpDangKy({
+    String sdt = '',
+    String email = '',
+    String channel = 'email',
+  }) async {
+    if (channel == 'email') {
+      final loiEmail = kiemTraEmail(email);
+      if (loiEmail != null) {
+        return {'success': false, 'message': loiEmail};
+      }
+    } else {
+      final loiSdt = kiemTraSoDienThoai(sdt);
+      if (loiSdt != null) {
+        return {'success': false, 'message': loiSdt};
+      }
     }
     try {
       final url = Uri.parse('${ApiConfig.baseUrl}/register/send-otp');
-      final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        body: jsonEncode({'sdt': sdt.trim()}),
-      );
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      final res = await _client
+          .post(
+            url,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'ngrok-skip-browser-warning': 'true',
+            },
+            body: jsonEncode({
+              'channel': channel,
+              if (sdt.trim().isNotEmpty) 'sdt': sdt.trim(),
+              if (email.trim().isNotEmpty) 'email': email.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      return {'success': false, 'message': 'Phản hồi máy chủ không hợp lệ'};
     } catch (_) {
-      return {'success': false, 'message': 'Không thể kết nối máy chủ'};
+      return {'success': false, 'message': 'Không thể kết nối máy chủ. Vui lòng thử lại.'};
     }
   }
 
@@ -167,23 +193,27 @@ class DichVuDangKy {
       if (avatarBytes != null && avatarBytes.isNotEmpty) {
         final req = http.MultipartRequest('POST', url);
         req.headers['Accept'] = 'application/json';
+        req.headers['ngrok-skip-browser-warning'] = 'true';
         req.fields.addAll(fields);
         req.files.add(http.MultipartFile.fromBytes(
           'avatar_file',
           avatarBytes,
           filename: avatarFilename ?? 'avatar.jpg',
         ));
-        final streamed = await req.send();
+        final streamed = await req.send().timeout(const Duration(seconds: 25));
         response = await http.Response.fromStream(streamed);
       } else {
-        response = await http.post(
-          url,
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          body: jsonEncode(fields),
-        );
+        response = await _client
+            .post(
+              url,
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true',
+              },
+              body: jsonEncode(fields),
+            )
+            .timeout(const Duration(seconds: 20));
       }
 
       if (response.statusCode == 201 || response.statusCode == 200) {
@@ -191,8 +221,13 @@ class DichVuDangKy {
         if (responseData['success'] == true) {
           final userData = Map<String, dynamic>.from(responseData['data']['user']);
           final token = responseData['data']['token'].toString();
+          final refreshToken = responseData['data']['refresh_token']?.toString();
           userData['token'] = token;
-          await SessionManager().saveSession(token: token, userInfo: userData);
+          await SessionManager().saveSession(
+            token: token,
+            refreshToken: refreshToken,
+            userInfo: userData,
+          );
           return KetQuaDangKy(thanhCong: true, thongTinTaiKhoan: userData);
         } else {
           return KetQuaDangKy(
@@ -200,17 +235,27 @@ class DichVuDangKy {
             thongBaoLoi: responseData['message'] ?? 'Đăng ký thất bại',
           );
         }
-      } else if (response.statusCode == 422) {
-        // Lỗi validation - email hoặc SĐT đã tồn tại
+      } else if (response.statusCode == 422 || response.statusCode == 429) {
         try {
           final errorData = jsonDecode(response.body);
-          final errorMessage = errorData['message'] ?? 'Dữ liệu không hợp lệ';
-          print('❌ [REGISTER] Lỗi validation: $errorMessage');
-          return KetQuaDangKy(thanhCong: false, thongBaoLoi: errorMessage);
-        } catch (e) {
+          String? msg = errorData['message']?.toString();
+          if (errorData['errors'] is Map) {
+            final errs = (errorData['errors'] as Map).values;
+            for (final v in errs) {
+              if (v is List && v.isNotEmpty) {
+                msg = v.first.toString();
+                break;
+              }
+            }
+          }
           return KetQuaDangKy(
             thanhCong: false,
-            thongBaoLoi: 'Email hoặc số điện thoại đã được sử dụng',
+            thongBaoLoi: msg ?? 'Dữ liệu đăng ký không hợp lệ',
+          );
+        } catch (_) {
+          return KetQuaDangKy(
+            thanhCong: false,
+            thongBaoLoi: 'Email, CCCD hoặc số điện thoại không hợp lệ',
           );
         }
       } else if (response.statusCode == 409) {

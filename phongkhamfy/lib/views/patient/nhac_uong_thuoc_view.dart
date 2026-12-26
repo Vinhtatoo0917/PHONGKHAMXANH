@@ -619,7 +619,7 @@ class _NhacUongThuocViewState extends State<NhacUongThuocView> {
     final bs = item['TenBacSi']?.toString() ?? '';
     final maLk = int.tryParse('${item['MaLichKham'] ?? ''}');
     final rxStatus = item['TrangThaiDonThuoc']?.toString() ?? '';
-    final dispensed = rxStatus == 'da_cap_phat' || rxStatus == 'completed';
+    final dispensed = rxStatus == 'da_cap' || rxStatus == 'da_cap_phat' || rxStatus == 'completed';
     final itemSessions = _sessionsForItem(item);
 
     return Container(

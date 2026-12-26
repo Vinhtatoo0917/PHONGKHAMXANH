@@ -3,22 +3,70 @@
 // MÔ TẢ: Check token khi khởi động app
 // ═══════════════════════════════════════════════════════════════
 
+import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 import 'views/auth/login_view.dart';
 import 'views/home/home_view.dart';
-import 'views/admin/admin_home_view.dart';
-import 'views/doctor/doctor_home_view.dart';
-import 'views/nurse/nurse_home_view.dart';
-import 'views/cashier/cashier_home_view.dart';
-import 'views/reception/reception_home_view.dart';
-import 'views/pharmacy/pharmacist_home_view.dart';
-import 'views/lab/lab_tech_home_view.dart';
+import 'views/shared/staff_portal_mobile_view.dart';
 import 'theme/app_theme.dart';
 import 'controllers/auth_controller.dart';
+import 'services/app_update_service.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Giới hạn bộ nhớ đệm ảnh hợp lý (60MB / 120 ảnh) tránh tràn RAM trên máy Android tầm trung
+  PaintingBinding.instance.imageCache.maximumSize = 120;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 60 << 20;
+
+  // Chặn crash toàn cục cho lỗi Flutter UI & lỗi bất đồng bộ ngoài ý muốn
+  FlutterError.onError = (FlutterErrorDetails details) {
+    if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    return true;
+  };
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Material(
+      color: const Color(0xFFF3F6FA),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.info_outline_rounded, color: Color(0xFF0A4D7C), size: 36),
+                SizedBox(height: 10),
+                Text(
+                  'Đang làm mới giao diện',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Vui lòng quay lại hoặc kéo xuống để tải lại dữ liệu.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+
   runApp(const UngDungPhongKham());
 }
 
@@ -47,6 +95,13 @@ class UngDungPhongKham extends StatelessWidget {
         scaffoldBackgroundColor: AppColors.bg,
         useMaterial3: true,
         fontFamily: 'Roboto',
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: ZoomPageTransitionsBuilder(),
+            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+            TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+          },
+        ),
         cardTheme: CardThemeData(
           color: AppColors.surface,
           elevation: 0,
@@ -88,6 +143,13 @@ class UngDungPhongKham extends StatelessWidget {
           ),
         ),
       ),
+      builder: (context, child) {
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const ManHinhKhoiDong(),
     );
   }
@@ -110,88 +172,67 @@ class _TrangThaiManHinhKhoiDong extends State<ManHinhKhoiDong> {
   void initState() {
     super.initState();
     _kiemTraToken();
+    AppUpdateService.checkForUpdate();
   }
 
   Future<void> _kiemTraToken() async {
-    // Đợi 1 giây (splash screen)
-    await Future.delayed(const Duration(seconds: 1));
+    // Khởi động nhanh mượt mà, luôn bọc try/catch chống treo màn hình splash
+    await Future.delayed(const Duration(milliseconds: 350));
 
-    // Check token với database
-    final userData = await _dichVuXacThuc.kiemTraToken();
+    Map<String, dynamic>? userData;
+    try {
+      userData = await _dichVuXacThuc
+          .kiemTraToken()
+          .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    } catch (_) {
+      userData = null;
+    }
 
     if (!mounted) return;
 
     if (userData != null) {
+      final safeUser = userData;
       // Token hợp lệ - kiểm tra vai trò
-      final vaiTro = userData['VaiTro'] ?? 'BenhNhan';
+      final vaiTro = safeUser['VaiTro'] ?? 'BenhNhan';
 
       // DEBUG: In ra vai trò để kiểm tra
       print('🔍 [DEBUG MAIN] VaiTro từ API: "$vaiTro"');
-      print('🔍 [DEBUG MAIN] Toàn bộ userData: $userData');
+      print('🔍 [DEBUG MAIN] Toàn bộ userData: $safeUser');
 
       if (!mounted) return;
 
-      // So sánh không phân biệt hoa thường
-      if (vaiTro.toString().toLowerCase() == 'admin') {
-        print('✅ [DEBUG MAIN] Đang chuyển đến màn hình Admin');
+      final roleLower = vaiTro.toString().toLowerCase();
+      if ([
+        'admin',
+        'bacsi',
+        'yta',
+        'thungan',
+        'checkin',
+        'nhanvien',
+        'receptionist',
+        'duocsi',
+        'ktv_xn',
+        'ktv_cdha',
+      ].contains(roleLower)) {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => AdminHomeView(
-              tenNguoiDung: userData['email'] ?? userData['sdt'] ?? 'Admin',
-              email: userData['email'] ?? userData['sdt'] ?? '',
+            builder: (context) => StaffPortalMobileView(
+              vaiTro: roleLower,
+              tenNguoiDung: safeUser['ten'] ?? safeUser['name'] ?? safeUser['email'] ?? safeUser['sdt'] ?? 'Nhân viên',
+              email: safeUser['email'] ?? safeUser['sdt'] ?? '',
             ),
           ),
-        );
-      } else if (vaiTro.toString().toLowerCase() == 'bacsi') {
-        print('✅ [DEBUG MAIN] Đang chuyển đến màn hình Bác sĩ');
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => DoctorHomeView(
-              tenNguoiDung:
-                  userData['ten'] ?? userData['name'] ?? userData['email'] ?? 'Bác sĩ',
-              email: userData['email'] ?? userData['sdt'] ?? '',
-            ),
-          ),
-        );
-      } else if (vaiTro.toString().toLowerCase() == 'yta') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const NurseHomeView()),
-        );
-      } else if (vaiTro.toString().toLowerCase() == 'thungan') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const CashierHomeView()),
-        );
-      } else if (['checkin', 'nhanvien', 'receptionist'].contains(vaiTro.toString().toLowerCase())) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const ReceptionHomeView()),
-        );
-      } else if (vaiTro.toString().toLowerCase() == 'duocsi') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const PharmacistHomeView()),
-        );
-      } else if (['ktv_xn', 'ktv_cdha'].contains(vaiTro.toString().toLowerCase())) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const LabTechHomeView()),
         );
       } else {
-        print(
-          '❌ [DEBUG MAIN] Vai trò mặc định, chuyển đến màn hình bệnh nhân',
-        );
         // Vào màn hình Home bệnh nhân
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
             builder: (context) => HomeView(
               tenNguoiDung:
-                  userData['ten'] ?? userData['name'] ?? userData['email'] ?? 'Người dùng',
-              email: userData['email'] ?? userData['sdt'] ?? '',
+                  safeUser['ten'] ?? safeUser['name'] ?? safeUser['email'] ?? 'Người dùng',
+              email: safeUser['email'] ?? safeUser['sdt'] ?? '',
             ),
           ),
         );

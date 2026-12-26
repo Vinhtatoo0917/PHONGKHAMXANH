@@ -11,8 +11,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Thêm CORS middleware ở đầu tiên
+        // Thêm CORS, Security Headers & Gzip nén phản hồi
         $middleware->prepend(\App\Http\Middleware\Cors::class);
+        $middleware->append(\App\Http\Middleware\SecurityHeadersMiddleware::class);
+        $middleware->append(\App\Http\Middleware\GzipResponseMiddleware::class);
 
         $middleware->alias([
             'auth.token' => \App\Http\Middleware\AuthTokenMiddleware::class,
@@ -46,10 +48,31 @@ return Application::configure(basePath: dirname(__DIR__))
             '/cap-cuu/*',
             '/so-kham-benh/*',
             '/vnpay/*',
+            '/payos/*',
             '/tu-van/*',
             '/le-tan/*',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->render(function (\Illuminate\Http\Exceptions\ThrottleRequestsException $e, \Illuminate\Http\Request $request) {
+            return response()->json([
+                'success' => false,
+                'code' => 'TOO_MANY_REQUESTS',
+                'message' => 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.',
+            ], 429);
+        });
+
+        $exceptions->render(function (\Throwable $e, \Illuminate\Http\Request $request) {
+            if (
+                $request->expectsJson() &&
+                !config('app.debug') &&
+                !($e instanceof \Illuminate\Validation\ValidationException) &&
+                !($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Đã xảy ra lỗi hệ thống, vui lòng thử lại sau',
+                ], 500);
+            }
+        });
     })->create();

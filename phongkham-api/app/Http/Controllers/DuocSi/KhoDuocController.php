@@ -40,16 +40,20 @@ class KhoDuocController extends Controller
             ->leftJoin('khoa as k', 'bs.MaKhoa', '=', 'k.MaKhoa')
             ->leftJoin('ketluankham as kl', 'lk.MaLichKham', '=', 'kl.MaLichKham')
             ->leftJoin('hoadon as hd', function ($j) {
-                $j->on('lk.MaLichKham', '=', 'hd.MaLichKham')->whereNull('hd.deleted_at');
+                $j->on('lk.MaLichKham', '=', 'hd.MaLichKham')
+                  ->whereNotIn('hd.LoaiHoaDon', ['can_lam_sang', 'dat_coc'])
+                  ->whereNull('hd.deleted_at');
             })
             ->whereNull('dt.deleted_at')
             ->whereNotIn('dt.trang_thai', ['da_cap', 'da_huy'])
+            ->whereRaw("COALESCE(dt.nguon_cap_thuoc, 'tu_tuc_benh_vien') != 'mua_ngoai'")
             ->select(
                 'dt.MaDonThuoc',
                 'dt.MaLichKham',
                 'dt.MaBacSi',
                 'dt.NgayKe',
                 'dt.trang_thai',
+                'dt.nguon_cap_thuoc',
                 'dt.ly_do_override',
                 'bn.MaBenhNhan',
                 'bn.gioitinh',
@@ -66,14 +70,19 @@ class KhoDuocController extends Controller
                 'kl.ma_icd10_chinh',
                 DB::raw("COALESCE(hd.TrangThai, 'unpaid') as TrangThaiHoaDon")
             )
-            ->orderByDesc('dt.MaDonThuoc')
+            ->orderByRaw("CASE WHEN hd.TrangThai = 'paid' OR dt.nguon_cap_thuoc = 'bhyt' THEN 0 ELSE 1 END ASC")
+            ->orderBy('dt.MaDonThuoc')
             ->limit(60)
             ->get();
+
+        foreach ($orders as $idx => $ord) {
+            $ord->stt_chuan_bi = $idx + 1;
+        }
 
         // Tồn kho còn hạn theo từng MaThuoc để Dược sĩ biết ngay đủ thuốc phát hay thiếu
         $validStockByDrug = DB::table('lo_thuoc')
             ->where('so_don_vi_ton', '>', 0)
-            ->whereDate('ngay_het_han', '>=', $today)
+            ->where('ngay_het_han', '>=', $today)
             ->groupBy('MaThuoc')
             ->select('MaThuoc', DB::raw('SUM(so_don_vi_ton) as valid_ton'))
             ->pluck('valid_ton', 'MaThuoc');
@@ -342,12 +351,10 @@ class KhoDuocController extends Controller
 
         // Tổng hợp lô còn hạn & NCC gần nhất cho mỗi thuốc
         $batchMeta = DB::table('lo_thuoc')
-            ->select(
-                'MaThuoc',
-                DB::raw("SUM(CASE WHEN so_don_vi_ton > 0 AND DATE(ngay_het_han) >= '{$today}' THEN 1 ELSE 0 END) as so_lo_con_han"),
-                DB::raw("MIN(CASE WHEN so_don_vi_ton > 0 AND DATE(ngay_het_han) >= '{$today}' THEN ngay_het_han ELSE NULL END) as hsd_gan_nhat"),
-                DB::raw('MAX(id) as latest_batch_id')
-            )
+            ->select('MaThuoc')
+            ->selectRaw('SUM(CASE WHEN so_don_vi_ton > 0 AND DATE(ngay_het_han) >= ? THEN 1 ELSE 0 END) as so_lo_con_han', [$today])
+            ->selectRaw('MIN(CASE WHEN so_don_vi_ton > 0 AND DATE(ngay_het_han) >= ? THEN ngay_het_han ELSE NULL END) as hsd_gan_nhat', [$today])
+            ->selectRaw('MAX(id) as latest_batch_id')
             ->groupBy('MaThuoc')
             ->get()
             ->keyBy('MaThuoc');
@@ -383,7 +390,7 @@ class KhoDuocController extends Controller
         $loDaHetHan = DB::table('lo_thuoc as lt')
             ->join('thuoc as t', 'lt.MaThuoc', '=', 't.MaThuoc')
             ->where('lt.so_don_vi_ton', '>', 0)
-            ->whereDate('lt.ngay_het_han', '<', $today)
+            ->where('lt.ngay_het_han', '<', $today)
             ->orderBy('lt.ngay_het_han')
             ->get(['lt.*', 't.TenThuoc', 't.HamLuong', 't.DonViTinh', 't.Gia', 't.duoc_bhyt_chi_tra']);
 
@@ -428,12 +435,13 @@ class KhoDuocController extends Controller
         $hoaDon = DB::table('hoadon')
             ->where('MaLichKham', $donThuoc->MaLichKham)
             ->whereNull('deleted_at')
+            ->orderByDesc('MaHoaDon')
             ->first();
 
-        if ($hoaDon && $hoaDon->TrangThai !== 'paid' && !$xacNhanThuCong) {
+        if ((!$hoaDon || $hoaDon->TrangThai !== 'paid') && !$xacNhanThuCong) {
             return response()->json([
                 'success' => false,
-                'message' => 'Hóa đơn chưa thanh toán, không thể phát thuốc (hoặc cần xác nhận thủ công)',
+                'message' => 'Hóa đơn chưa được tạo hoặc chưa thanh toán, không thể phát thuốc (hoặc cần xác nhận thủ công)',
             ], 422);
         }
 
@@ -445,6 +453,22 @@ class KhoDuocController extends Controller
         $today = now()->toDateString();
 
         $exports = DB::transaction(function () use ($chiTiet, $maDonThuoc, $today, $account) {
+            $lockedDon = DB::table('donthuoc')
+                ->where('MaDonThuoc', $maDonThuoc)
+                ->whereNull('deleted_at')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$lockedDon) {
+                abort(404, 'Không tìm thấy đơn thuốc');
+            }
+            if ($lockedDon->trang_thai === 'da_cap') {
+                abort(422, 'Đơn thuốc này đã được cấp phát rồi');
+            }
+            if ($lockedDon->trang_thai === 'da_huy') {
+                abort(422, 'Đơn thuốc này đã bị hủy');
+            }
+
             $exported = [];
 
             foreach ($chiTiet as $item) {
@@ -452,7 +476,7 @@ class KhoDuocController extends Controller
                 $batches = DB::table('lo_thuoc')
                     ->where('MaThuoc', $item->MaThuoc)
                     ->where('so_don_vi_ton', '>', 0)
-                    ->whereDate('ngay_het_han', '>=', $today)
+                    ->where('ngay_het_han', '>=', $today)
                     ->orderBy('ngay_het_han', 'asc')
                     ->lockForUpdate()
                     ->get();
@@ -491,9 +515,10 @@ class KhoDuocController extends Controller
                     $remaining -= $take;
                 }
 
+                $curTon = (int) (DB::table('thuoc')->where('MaThuoc', $item->MaThuoc)->lockForUpdate()->value('SoLuongTon') ?? 0);
                 DB::table('thuoc')
                     ->where('MaThuoc', $item->MaThuoc)
-                    ->decrement('SoLuongTon', $needed);
+                    ->update(['SoLuongTon' => max(0, $curTon - $needed)]);
             }
 
             DB::table('donthuoc')
@@ -589,8 +614,9 @@ class KhoDuocController extends Controller
                 'so_don_vi_ton' => 0,
                 'updated_at' => now(),
             ]);
+            $curTon = (int) (DB::table('thuoc')->where('MaThuoc', $lo->MaThuoc)->lockForUpdate()->value('SoLuongTon') ?? 0);
             DB::table('thuoc')->where('MaThuoc', $lo->MaThuoc)->update([
-                'SoLuongTon' => DB::raw("GREATEST(0, SoLuongTon - {$qty})"),
+                'SoLuongTon' => max(0, $curTon - $qty),
             ]);
         });
 
@@ -816,6 +842,61 @@ class KhoDuocController extends Controller
             'summary' => $summary,
             'staff_stats' => array_values($staffMap),
             'data' => $merged,
+        ]);
+    }
+
+    /**
+     * Dược sĩ xác nhận đã chuẩn bị xong đơn thuốc và gọi bệnh nhân lại quầy nhận thuốc.
+     * POST /duoc/don-thuoc/{maDonThuoc}/goi-nhan-thuoc
+     */
+    public function goiNhanThuoc(Request $request, int $maDonThuoc)
+    {
+        $rx = DB::table('donthuoc as dt')
+            ->join('lichkham as lk', 'dt.MaLichKham', '=', 'lk.MaLichKham')
+            ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
+            ->where('dt.MaDonThuoc', $maDonThuoc)
+            ->whereNull('dt.deleted_at')
+            ->select(
+                'dt.MaDonThuoc',
+                'dt.MaLichKham',
+                'dt.trang_thai',
+                'dt.nguon_cap_thuoc',
+                'bn.MaTaiKhoan',
+                DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan")
+            )
+            ->first();
+
+        if (!$rx) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy đơn thuốc'], 404);
+        }
+        if (in_array($rx->trang_thai, ['da_cap', 'da_huy'], true)) {
+            return response()->json(['success' => false, 'message' => 'Đơn thuốc đã cấp hoặc đã hủy'], 422);
+        }
+
+        DB::table('donthuoc')->where('MaDonThuoc', $maDonThuoc)->update([
+            'trang_thai' => 'san_sang_nhan',
+        ]);
+
+        $quay = ($rx->nguon_cap_thuoc ?? '') === 'bhyt' ? 'Quầy phát thuốc BHYT' : 'Quầy phát thuốc Dịch vụ';
+        if (!empty($rx->MaTaiKhoan)) {
+            NotificationService::send(
+                (int) $rx->MaTaiKhoan,
+                'thong_bao_chung',
+                "Mời nhận thuốc — Đơn #DT{$maDonThuoc}",
+                "Đơn thuốc #DT{$maDonThuoc} đã chuẩn bị xong. Mời {$rx->TenBenhNhan} đến {$quay} để nhận thuốc.",
+                true
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Đã chuẩn bị xong & gọi {$rx->TenBenhNhan} lại {$quay} nhận thuốc",
+            'data' => [
+                'MaDonThuoc' => $maDonThuoc,
+                'trang_thai' => 'san_sang_nhan',
+                'TenBenhNhan' => $rx->TenBenhNhan,
+                'quay' => $quay,
+            ],
         ]);
     }
 }

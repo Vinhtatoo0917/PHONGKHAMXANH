@@ -12,6 +12,7 @@ use App\Services\AuditLogger;
 use App\Services\SlotService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
@@ -19,15 +20,18 @@ class LichKhamController extends Controller
 {
     private function currentAccount(Request $request)
     {
+        $cached = $request->attributes->get('auth_account');
+        if ($cached) {
+            return $cached;
+        }
+
         $token = $request->bearerToken();
 
         if (!$token) {
             return null;
         }
 
-        return DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        return \App\Services\TokenSecurityService::findAccountByAccessToken($token);
     }
 
     private function currentPatientId(Request $request): ?int
@@ -100,12 +104,24 @@ class LichKhamController extends Controller
             return null;
         }
 
-        return DB::table('khoa')
-            ->where('TenKhoa', $chuyenKhoa)
-            ->first();
+        $khoaArr = Cache::remember('catalog_khoa_arr_v2', 300, function () {
+            return DB::table('khoa')
+                ->select('MaKhoa', 'TenKhoa')
+                ->get()
+                ->map(fn ($k) => ['MaKhoa' => (int) $k->MaKhoa, 'TenKhoa' => (string) $k->TenKhoa])
+                ->all();
+        });
+
+        foreach ($khoaArr as $k) {
+            if (($k['TenKhoa'] ?? '') === $chuyenKhoa) {
+                return (object) $k;
+            }
+        }
+
+        return null;
     }
 
-    private function formatAppointment(LichKham $lich): array
+    private function formatAppointment(LichKham $lich, ?object $preloadedSlot = null, bool $slotPreloaded = false): array
     {
         $lich->loadMissing([
             'benhNhan.taiKhoan',
@@ -126,16 +142,33 @@ class LichKhamController extends Controller
         $khoa = $this->khoaTheoChuyenKhoa($bacSi?->ChuyenKhoa);
         $caKham = $lichLamViec?->caKham;
         $phongKham = $lichLamViec?->phongKham;
-        $bookedSlot = DB::table('slot_kham')
-            ->where('MaLichKham', $lich->MaLichKham)
-            ->first();
+        $bookedSlot = $slotPreloaded
+            ? $preloadedSlot
+            : DB::table('slot_kham')
+                ->where('MaLichKham', $lich->MaLichKham)
+                ->first();
+
+        $gioDuKien = null;
+        if ($bookedSlot && !empty($bookedSlot->gio_bat_dau)) {
+            $gioDuKien = substr((string) $bookedSlot->gio_bat_dau, 0, 5);
+        } elseif ($caKham && !empty($caKham->GioBatDau) && $lich->SoThuTu !== null) {
+            try {
+                $offsetMin = max(0, ((int) $lich->SoThuTu) - 1) * 15;
+                $gioDuKien = \Carbon\Carbon::parse($caKham->GioBatDau)->addMinutes($offsetMin)->format('H:i');
+            } catch (\Throwable $e) {
+                $gioDuKien = substr((string) $caKham->GioBatDau, 0, 5);
+            }
+        } elseif ($caKham && !empty($caKham->GioBatDau)) {
+            $gioDuKien = substr((string) $caKham->GioBatDau, 0, 5);
+        }
 
         return [
             'MaLichKham' => $lich->MaLichKham,
-            'MaQR' => 'MEDICORE:LK:' . $lich->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $lich->MaLichKham . '-' . $lich->MaBenhNhan), 0, 8)),
+            'MaQR' => null,
             'MaBenhNhan' => $lich->MaBenhNhan,
             'MaLichLamViec' => $lich->MaLichLamViec,
             'SoThuTu' => $lich->SoThuTu,
+            'gio_du_kien' => $gioDuKien,
             'TrangThai' => $lich->TrangThai,
             'TrangThaiThanhToan' => $lich->TrangThaiThanhToan,
             'TongTien' => (float) ($lich->TongTien ?? 0),
@@ -173,6 +206,13 @@ class LichKhamController extends Controller
             'TenKhoa' => $khoa?->TenKhoa,
             'ChuyenKhoa' => $bacSi?->ChuyenKhoa,
             'TenPhong' => $phongKham?->TenPhong,
+            'KhuPhong' => $phongKham?->Khu,
+            'TangPhong' => $phongKham?->Tang ?: (preg_match('/(\d)\d{2}/', (string) ($phongKham?->TenPhong ?? ''), $m) ? 'Tầng ' . $m[1] : 'Tầng 1'),
+            'LoaiHinhKham' => (str_contains((string) ($lich->ly_do_kham ?? ''), '[Có BHYT]') || !empty($benhNhan?->BHYT)) ? 'bhyt' : 'dich_vu',
+            'LoaiHinhKhamLabel' => (str_contains((string) ($lich->ly_do_kham ?? ''), '[Có BHYT]') || !empty($benhNhan?->BHYT)) ? 'Bảo hiểm y tế (BHYT)' : 'Dịch vụ / Không BHYT',
+            'HuongDanDieuHuong' => (str_contains((string) ($lich->ly_do_kham ?? ''), '[Có BHYT]') || !empty($benhNhan?->BHYT))
+                ? 'Đã cấp STT #' . ($lich->SoThuTu ?? '-') . ' — Vui lòng đến thẳng ' . ($phongKham?->TenPhong ?? 'phòng khám') . ' trước giờ hẹn 10–15 phút và mang theo CCCD + Thẻ BHYT để đối chiếu (không cần quét QR check-in).'
+                : 'Đã cấp STT #' . ($lich->SoThuTu ?? '-') . ' — Vui lòng đến thẳng khu vực chờ trước cửa ' . ($phongKham?->TenPhong ?? 'phòng khám') . ' trước giờ hẹn 10–15 phút (không cần quét QR hay xếp hàng check-in).',
             'DichVu' => $lich->chiTietLichKham->map(fn ($ct) => [
                 'MaDichVu' => $ct->MaDichVu,
                 'TenDichVu' => $ct->dichVu?->TenDichVu,
@@ -196,6 +236,8 @@ class LichKhamController extends Controller
             'DonThuoc' => $lich->donThuoc ? [
                 'MaDonThuoc' => $lich->donThuoc->MaDonThuoc,
                 'NgayKe' => $lich->donThuoc->NgayKe,
+                'trang_thai' => $lich->donThuoc->trang_thai ?? 'cho_cap',
+                'nguon_cap_thuoc' => $lich->donThuoc->nguon_cap_thuoc ?? 'tu_tuc_benh_vien',
                 'ChiTiet' => $lich->donThuoc->chiTiet->map(fn ($ct) => [
                     'TenThuoc' => $ct->thuoc?->TenThuoc,
                     'HamLuong' => $ct->thuoc?->HamLuong,
@@ -246,110 +288,185 @@ class LichKhamController extends Controller
             SlotService::cleanupExpiredSlots();
             $todayStr = now()->toDateString();
             $currentTimeStr = now()->format('H:i:s');
+            $kenhFilter = $request->query('kenh', 'online');
 
-            $query = LichLamViec::with([
-                'bacSi',
-                'caKham',
-                'phongKham',
-                'lichKham',
-            ])
+            $query = DB::table('lichlamviec as llv')
+                ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+                ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
                 ->where(function ($q) {
-                    $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+                    $q->whereNull('llv.trang_thai')->orWhere('llv.trang_thai', '!=', 'da_huy');
                 })
-                ->whereDate('Ngay', '>=', now()->toDateString())
-                ->whereBetween('Ngay', [$validated['ngay_bat_dau'], $validated['ngay_ket_thuc']])
-                ->whereHas('caKham', function ($q) {
-                    $q->where(function ($subQuery) {
-                        $subQuery->whereNull('TrangThai')
-                            ->orWhere('TrangThai', '!=', 'inactive');
-                    });
+                ->where('llv.Ngay', '>=', $todayStr)
+                ->whereBetween('llv.Ngay', [$validated['ngay_bat_dau'], $validated['ngay_ket_thuc']])
+                ->where(function ($q) {
+                    $q->whereNull('ck.TrangThai')->orWhere('ck.TrangThai', '!=', 'inactive');
                 });
 
             if (!empty($validated['ma_khoa'])) {
-                $query->whereHas('bacSi', function ($q) use ($validated) {
-                    $tenKhoa = DB::table('khoa')
-                        ->where('MaKhoa', $validated['ma_khoa'])
-                        ->value('TenKhoa');
-
-                    $q->where(function ($sub) use ($validated, $tenKhoa) {
-                        $sub->where('MaKhoa', $validated['ma_khoa']);
-                        if ($tenKhoa) {
-                            $sub->orWhere('ChuyenKhoa', $tenKhoa);
-                        }
-                    });
+                $tenKhoaFilter = DB::table('khoa')
+                    ->where('MaKhoa', $validated['ma_khoa'])
+                    ->value('TenKhoa');
+                $query->where(function ($sub) use ($validated, $tenKhoaFilter) {
+                    $sub->where('bs.MaKhoa', (int) $validated['ma_khoa']);
+                    if ($tenKhoaFilter) {
+                        $sub->orWhere('bs.ChuyenKhoa', $tenKhoaFilter);
+                    }
                 });
             }
 
             if (!empty($validated['ma_bac_si'])) {
-                $query->where('MaBacSi', (int) $validated['ma_bac_si']);
+                $query->where('llv.MaBacSi', (int) $validated['ma_bac_si']);
             }
 
-            $kenhFilter = $request->query('kenh', 'online');
+            $rows = $query
+                ->select(
+                    'llv.MaLichLamViec',
+                    'llv.MaBacSi',
+                    'llv.Ngay',
+                    'llv.MaCa',
+                    'bs.ho',
+                    'bs.ten',
+                    'bs.BangCap',
+                    'bs.KinhNghiem',
+                    'bs.la_truong_khoa',
+                    'bs.MaKhoa as BsMaKhoa',
+                    'bs.ChuyenKhoa',
+                    'ck.TenCa',
+                    'ck.GioBatDau',
+                    'ck.GioKetThuc',
+                    'ck.SoLuongToiDa',
+                    'pk.TenPhong'
+                )
+                ->orderBy('llv.Ngay')
+                ->orderBy('llv.MaCa')
+                ->get();
 
-            $schedules = $query
-                ->orderBy('Ngay')
-                ->orderBy('MaCa')
+            if ($rows->isEmpty()) {
+                return response()->json(['success' => true, 'data' => []], 200);
+            }
+
+            // 1. Nạp danh mục khoa 1 lần duy nhất dạng mảng thuần (an toàn với cache unserialize)
+            $khoaArr = Cache::remember('catalog_khoa_arr_v2', 300, function () {
+                return DB::table('khoa')
+                    ->select('MaKhoa', 'TenKhoa')
+                    ->get()
+                    ->map(fn ($k) => ['MaKhoa' => (int) $k->MaKhoa, 'TenKhoa' => (string) $k->TenKhoa])
+                    ->all();
+            });
+            $khoaById = [];
+            $khoaByName = [];
+            foreach ($khoaArr as $k) {
+                $khoaById[$k['MaKhoa']] = $k;
+                $khoaByName[mb_strtolower(trim($k['TenKhoa']))] = $k;
+            }
+
+            $scheduleIds = $rows->pluck('MaLichLamViec')->all();
+
+            // 2. Đếm tổng lịch đã đặt (khác cancelled) cho toàn bộ lịch trong 1 query GROUP BY
+            $bookedCounts = DB::table('lichkham')
+                ->whereIn('MaLichLamViec', $scheduleIds)
+                ->whereNull('deleted_at')
+                ->where('TrangThai', '!=', 'cancelled')
+                ->groupBy('MaLichLamViec')
+                ->select('MaLichLamViec', DB::raw('COUNT(*) as cnt'))
+                ->pluck('cnt', 'MaLichLamViec');
+
+            // 3. Thống kê slot_kham 1 lần duy nhất cho toàn bộ lịch
+            $freeSlotCond = $kenhFilter === 'online'
+                ? "SUM(CASE WHEN trang_thai = 'trong' AND kenh = 'online' THEN 1 ELSE 0 END)"
+                : "SUM(CASE WHEN trang_thai = 'trong' THEN 1 ELSE 0 END)";
+            $slotStats = DB::table('slot_kham')
+                ->whereIn('MaLichLamViec', $scheduleIds)
+                ->groupBy('MaLichLamViec')
+                ->select(
+                    'MaLichLamViec',
+                    DB::raw('COUNT(*) as total_slots'),
+                    DB::raw("{$freeSlotCond} as free_slots")
+                )
                 ->get()
-                ->map(function ($schedule) use ($todayStr, $currentTimeStr, $kenhFilter) {
-                    $scheduleDate = $this->dateValue($schedule->Ngay);
-                    $gioKetThuc = $this->timeValue($schedule->caKham?->GioKetThuc);
+                ->keyBy('MaLichLamViec');
+
+            // Sinh slot cho các ca HÔM NAY còn hiệu lực mà chưa có slot
+            $generatedToday = false;
+            foreach ($rows as $row) {
+                $dStr = $this->dateValue($row->Ngay);
+                $endStr = $this->timeValue($row->GioKetThuc);
+                if ($dStr === $todayStr && ($endStr === null || $endStr > $currentTimeStr)) {
+                    $st = $slotStats->get($row->MaLichLamViec);
+                    if (!$st || (int) $st->total_slots === 0) {
+                        SlotService::generateForSchedule((int) $row->MaLichLamViec);
+                        $generatedToday = true;
+                    }
+                }
+            }
+            if ($generatedToday) {
+                SlotService::cleanupExpiredSlots();
+                $todayIds = $rows->filter(fn ($r) => $this->dateValue($r->Ngay) === $todayStr)->pluck('MaLichLamViec')->all();
+                if (!empty($todayIds)) {
+                    $refreshed = DB::table('slot_kham')
+                        ->whereIn('MaLichLamViec', $todayIds)
+                        ->groupBy('MaLichLamViec')
+                        ->select(
+                            'MaLichLamViec',
+                            DB::raw('COUNT(*) as total_slots'),
+                            DB::raw("{$freeSlotCond} as free_slots")
+                        )
+                        ->get()
+                        ->keyBy('MaLichLamViec');
+                    foreach ($refreshed as $k => $v) {
+                        $slotStats->put($k, $v);
+                    }
+                }
+            }
+
+            $schedules = $rows
+                ->map(function ($row) use ($todayStr, $currentTimeStr, $khoaById, $khoaByName, $bookedCounts, $slotStats) {
+                    $scheduleDate = $this->dateValue($row->Ngay);
+                    $gioKetThuc = $this->timeValue($row->GioKetThuc);
 
                     // Ẩn ca đã kết thúc trong ngày hôm nay
                     if ($scheduleDate === $todayStr && $gioKetThuc !== null && $gioKetThuc <= $currentTimeStr) {
                         return null;
                     }
 
-                    $khoa = $this->khoaTheoChuyenKhoa($schedule->bacSi?->ChuyenKhoa);
-                    $soLuongDaDat = $schedule->lichKham
-                        ->where('TrangThai', '!=', 'cancelled')
-                        ->count();
-                    $soLuongToiDa = (int) ($schedule->caKham?->SoLuongToiDa ?? 0);
+                    $chuyenKhoaKey = mb_strtolower(trim((string) ($row->ChuyenKhoa ?? '')));
+                    $khoa = $khoaByName[$chuyenKhoaKey] ?? ($row->BsMaKhoa ? ($khoaById[(int) $row->BsMaKhoa] ?? null) : null);
 
-                    $totalSlots = DB::table('slot_kham')
-                        ->where('MaLichLamViec', $schedule->MaLichLamViec)
-                        ->count();
+                    $soLuongDaDat = (int) ($bookedCounts[$row->MaLichLamViec] ?? 0);
+                    $soLuongToiDa = (int) ($row->SoLuongToiDa ?? 0);
+                    $st = $slotStats->get($row->MaLichLamViec);
+                    $totalSlots = (int) ($st->total_slots ?? 0);
+                    $channelSlotsFree = (int) ($st->free_slots ?? 0);
 
-                    // Với ca hôm nay chưa sinh slot, tự sinh và dọn slot quá giờ ngay để số chỗ trống chính xác
-                    if ($totalSlots === 0 && $scheduleDate === $todayStr) {
-                        SlotService::generateForSchedule((int) $schedule->MaLichLamViec);
-                        SlotService::cleanupExpiredSlots();
-                        $totalSlots = DB::table('slot_kham')
-                            ->where('MaLichLamViec', $schedule->MaLichLamViec)
-                            ->count();
-                    }
-
-                    $slotQuery = DB::table('slot_kham')
-                        ->where('MaLichLamViec', $schedule->MaLichLamViec)
-                        ->where('trang_thai', 'trong');
-                    // Kênh online chỉ lấy slot online; kênh quầy lễ tân có thể đặt cả slot quầy lẫn slot online còn trống
-                    if ($kenhFilter === 'online') {
-                        $slotQuery->where('kenh', 'online');
-                    }
-                    $channelSlotsFree = $slotQuery->count();
                     $soChoTrong = $totalSlots > 0
                         ? $channelSlotsFree
                         : max($soLuongToiDa - $soLuongDaDat, 0);
 
+                    if ($soChoTrong <= 0) {
+                        return null;
+                    }
+
                     return [
-                        'MaLichLamViec' => $schedule->MaLichLamViec,
-                        'MaBacSi' => $schedule->MaBacSi,
-                        'TenBacSi' => $schedule->bacSi ? trim($schedule->bacSi->ho . ' ' . $schedule->bacSi->ten) : null,
-                        'BangCap' => $schedule->bacSi?->BangCap,
-                        'KinhNghiem' => $schedule->bacSi?->KinhNghiem,
-                        'LaTruongKhoa' => (bool) ($schedule->bacSi?->la_truong_khoa ?? false),
-                        'MaKhoa' => $khoa?->MaKhoa,
-                        'TenKhoa' => $khoa?->TenKhoa,
-                        'ChuyenKhoa' => $schedule->bacSi?->ChuyenKhoa,
+                        'MaLichLamViec' => $row->MaLichLamViec,
+                        'MaBacSi' => $row->MaBacSi,
+                        'TenBacSi' => trim(($row->ho ?? '') . ' ' . ($row->ten ?? '')) ?: null,
+                        'BangCap' => $row->BangCap,
+                        'KinhNghiem' => $row->KinhNghiem,
+                        'LaTruongKhoa' => (bool) ($row->la_truong_khoa ?? false),
+                        'MaKhoa' => $khoa['MaKhoa'] ?? $row->BsMaKhoa,
+                        'TenKhoa' => $khoa['TenKhoa'] ?? $row->ChuyenKhoa,
+                        'ChuyenKhoa' => $row->ChuyenKhoa,
                         'Ngay' => $scheduleDate,
-                        'TenCa' => $schedule->caKham?->TenCa,
-                        'GioBatDau' => $this->timeValue($schedule->caKham?->GioBatDau),
+                        'TenCa' => $row->TenCa,
+                        'GioBatDau' => $this->timeValue($row->GioBatDau),
                         'GioKetThuc' => $gioKetThuc,
-                        'TenPhong' => $schedule->phongKham?->TenPhong,
+                        'TenPhong' => $row->TenPhong,
                         'SoChoTrong' => $soChoTrong,
                         'SoLuongToiDa' => $soLuongToiDa,
                     ];
                 })
-                ->filter(fn ($schedule) => $schedule !== null && $schedule['SoChoTrong'] > 0)
+                ->filter()
                 ->values();
 
             return response()->json([
@@ -441,6 +558,8 @@ class LichKhamController extends Controller
                     ->where('MaLichLamViec', $validated['ma_lich_lam_viec'])
                     ->lockForUpdate()
                     ->firstOrFail();
+                // Khóa dòng bác sĩ để tuần tự hóa cấp STT giữa các ca/kênh (Online & Tại quầy) trong cùng ngày
+                DB::table('bacsi')->where('MaBacSi', $lichLamViec->MaBacSi)->lockForUpdate()->first();
                 $khoa = $this->khoaTheoChuyenKhoa($lichLamViec->bacSi?->ChuyenKhoa);
 
                 if ($lichLamViec->trang_thai === 'da_huy') {
@@ -550,7 +669,6 @@ class LichKhamController extends Controller
                 }
 
                 $policy = ChinhSachVaTaiKhamController::resolvePolicy($khoa?->MaKhoa, $lichLamViec->MaBacSi);
-                $requireDeposit = (bool) ($policy->yeu_cau_coc ?? false) && (float) ($policy->so_tien_coc ?? 0) > 0;
 
                 $doiTuongUuTien = isset($validated['doi_tuong_uu_tien']) && trim((string) $validated['doi_tuong_uu_tien']) !== ''
                     ? trim((string) $validated['doi_tuong_uu_tien'])
@@ -572,11 +690,13 @@ class LichKhamController extends Controller
                 }
                 $lyDoFinal = !empty($lyDoParts) ? mb_substr(implode(' • ', $lyDoParts), 0, 255) : null;
 
+                $nextStt = LichKham::nextQueueNumber((int) $validated['ma_lich_lam_viec']);
+
                 $lichKham = LichKham::create([
                     'MaBenhNhan' => $maBenhNhan,
                     'MaLichLamViec' => $validated['ma_lich_lam_viec'],
-                    'SoThuTu' => null,
-                    'TrangThai' => $requireDeposit ? 'pending' : 'confirmed',
+                    'SoThuTu' => $nextStt,
+                    'TrangThai' => 'confirmed',
                     'TrangThaiThanhToan' => 'unpaid',
                     'TongTien' => 0,
                     'loai_kham' => $loaiKham,
@@ -628,7 +748,14 @@ class LichKhamController extends Controller
                     }
                 }
 
-                $lichKham->update(['TongTien' => $tongTien]);
+                $requireDeposit = (bool) ($policy->yeu_cau_coc ?? false)
+                    && (float) ($policy->so_tien_coc ?? 0) > 0
+                    && $tongTien > 50000;
+
+                $lichKham->update([
+                    'TongTien' => $tongTien,
+                    'TrangThai' => $requireDeposit ? 'pending' : 'confirmed',
+                ]);
 
                 return $lichKham->fresh();
             });
@@ -639,14 +766,17 @@ class LichKhamController extends Controller
             try {
                 if ($account) {
                     $formatted = $this->formatAppointment($lichKham);
-                    $slotText = !empty($formatted['KhungGioSlot']['gio_bat_dau'])
-                        ? substr($formatted['KhungGioSlot']['gio_bat_dau'], 0, 5)
-                        : ($formatted['TenCa'] ?? '');
+                    $slotText = !empty($formatted['gio_du_kien'])
+                        ? $formatted['gio_du_kien']
+                        : (!empty($formatted['KhungGioSlot']['gio_bat_dau'])
+                            ? substr($formatted['KhungGioSlot']['gio_bat_dau'], 0, 5)
+                            : ($formatted['TenCa'] ?? ''));
+                    $sttText = $lichKham->SoThuTu !== null ? 'STT #' . $lichKham->SoThuTu . ' • ' : '';
                     DB::table('thong_bao')->insert([
                         'ma_tai_khoan' => $account->MaTaiKhoan,
                         'loai' => 'lich_kham',
                         'tieu_de' => 'Đặt lịch khám #' . $lichKham->MaLichKham . ' thành công',
-                        'noi_dung' => 'BS. ' . ($formatted['TenBacSi'] ?? '') . ' • ' . ($formatted['Ngay'] ?? '') . ' (' . $slotText . ') tại ' . ($formatted['TenPhong'] ?? 'Phòng khám') . '.',
+                        'noi_dung' => $sttText . 'BS. ' . ($formatted['TenBacSi'] ?? '') . ' • ' . ($formatted['Ngay'] ?? '') . ' (Dự kiến ' . $slotText . ') tại ' . ($formatted['TenPhong'] ?? 'Phòng khám') . '.',
                         'kenh' => 'app',
                         'la_khan_cap' => 0,
                         'trang_thai' => 'da_gui',
@@ -714,16 +844,30 @@ class LichKhamController extends Controller
                 $bnIds = [(int) $filterBn];
             }
 
-            $lichKhams = LichKham::whereIn('MaBenhNhan', $bnIds)
+            $rawLichKhams = LichKham::whereIn('MaBenhNhan', $bnIds)
                 ->with([
+                    'benhNhan.taiKhoan',
                     'lichLamViec.bacSi',
                     'lichLamViec.caKham',
                     'lichLamViec.phongKham',
                     'chiTietLichKham.dichVu',
+                    'ketLuanKham.benh',
+                    'donThuoc.chiTiet.thuoc',
+                    'phieuChiDinh.bacSi.lichLamViec.phongKham',
+                    'phieuChiDinh.chiTiet.dichVu.khoa',
                 ])
                 ->orderBy('MaLichKham', 'desc')
-                ->get()
-                ->map(fn ($lich) => $this->formatAppointment($lich));
+                ->get();
+
+            $slotsByAppt = $rawLichKhams->isEmpty()
+                ? collect()
+                : DB::table('slot_kham')
+                    ->whereIn('MaLichKham', $rawLichKhams->pluck('MaLichKham')->all())
+                    ->get()
+                    ->keyBy('MaLichKham');
+
+            $lichKhams = $rawLichKhams
+                ->map(fn ($lich) => $this->formatAppointment($lich, $slotsByAppt->get($lich->MaLichKham), true));
 
             return response()->json([
                 'success' => true,
@@ -780,8 +924,17 @@ class LichKhamController extends Controller
                 ], 422);
             }
 
-            DB::transaction(function () use ($lichKham) {
-                $lichKham->update(['TrangThai' => 'cancelled']);
+            DB::transaction(function () use ($lichKham, $account, $request) {
+                $updateData = [
+                    'TrangThai' => 'cancelled',
+                    'ly_do_huy' => $request->input('ly_do_huy', 'Bệnh nhân hủy lịch hẹn'),
+                    'nguoi_huy' => $account->MaTaiKhoan ?? null,
+                ];
+                if (in_array($lichKham->trang_thai_coc ?? null, ['da_coc', 'da_thu'], true) && (float) ($lichKham->tien_coc ?? 0) > 0) {
+                    $updateData['trang_thai_coc'] = 'can_hoan_tien';
+                }
+
+                $lichKham->update($updateData);
 
                 DB::table('slot_kham')
                     ->where('MaLichKham', $lichKham->MaLichKham)
@@ -791,6 +944,13 @@ class LichKhamController extends Controller
                         'MaLichKham' => null,
                         'updated_at' => now(),
                     ]);
+
+                DB::table('hoadon')
+                    ->where('MaLichKham', $lichKham->MaLichKham)
+                    ->where('LoaiHoaDon', 'dat_coc')
+                    ->whereIn('TrangThai', ['pending', 'unpaid'])
+                    ->whereNull('deleted_at')
+                    ->update(['TrangThai' => 'cancelled']);
             });
 
             return response()->json([
@@ -983,7 +1143,7 @@ class LichKhamController extends Controller
                 return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
             }
 
-            $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
+            $account = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
             if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
@@ -1110,7 +1270,7 @@ class LichKhamController extends Controller
 
             $lichKham = $rows->map(function ($row) use ($bhytMap, $referralSet) {
                 $arr = (array) $row;
-                $arr['MaQR'] = 'MEDICORE:LK:' . $row->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $row->MaLichKham . '-' . $row->MaBenhNhan), 0, 8));
+                $arr['MaQR'] = null;
                 $bhyt = $bhytMap->get($row->MaBenhNhan);
                 $arr['MucHuongBHYT'] = $bhyt?->MucHuong;
                 $arr['NoiDangKyKCB'] = $bhyt?->NoiDangKyKCB;
@@ -1142,7 +1302,7 @@ class LichKhamController extends Controller
                 return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
             }
 
-            $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
+            $account = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
             if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
@@ -1186,16 +1346,20 @@ class LichKhamController extends Controller
                     ], 422));
                 }
 
-                // RULE-06 & RULE-09: STT chỉ sinh khi check-in, tính theo bác sĩ trong ngày (không reset theo ca)
-                $maxStt = DB::table('lichkham as lk')
-                    ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
-                    ->where('llv.MaBacSi', $lichLamViec->MaBacSi)
-                    ->whereDate('llv.Ngay', $lichLamViec->Ngay)
-                    ->whereNotNull('lk.SoThuTu')
-                    ->lockForUpdate()
-                    ->max('lk.SoThuTu');
+                // Cấp STT nếu chưa có (lịch online mới đã có STT sẵn từ lúc đặt)
+                if ($lichKham->SoThuTu !== null) {
+                    $nextStt = (int) $lichKham->SoThuTu;
+                } else {
+                    $maxStt = DB::table('lichkham as lk')
+                        ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
+                        ->where('llv.MaBacSi', $lichLamViec->MaBacSi)
+                        ->whereDate('llv.Ngay', $lichLamViec->Ngay)
+                        ->whereNotNull('lk.SoThuTu')
+                        ->lockForUpdate()
+                        ->max('lk.SoThuTu');
 
-                $nextStt = ((int) $maxStt) + 1;
+                    $nextStt = ((int) $maxStt) + 1;
+                }
                 $maNhanVienCheckIn = DB::table('nhanviencheckin')
                     ->where('MaTaiKhoan', $account->MaTaiKhoan)
                     ->value('MaNhanVien');
@@ -1278,7 +1442,7 @@ class LichKhamController extends Controller
                     'TenBacSi' => $detail?->TenBacSi,
                     'TenPhong' => $detail?->TenPhong,
                     'TenCa' => $detail?->TenCa,
-                    'MaQR' => 'MEDICORE:LK:' . $updated->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $updated->MaLichKham . '-' . $updated->MaBenhNhan), 0, 8)),
+                    'MaQR' => null,
                 ]
             ]);
         } catch (HttpResponseException $e) {
@@ -1300,7 +1464,7 @@ class LichKhamController extends Controller
                 return response()->json(['success' => false, 'message' => 'Token không hợp lệ'], 401);
             }
 
-            $account = DB::table('taikhoan')->where('AccessToken', $token)->first();
+            $account = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
             if (!$account || !in_array($account->VaiTro, ['admin', 'nhanvien', 'receptionist', 'checkin', 'yta'], true)) {
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }

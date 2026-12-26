@@ -31,7 +31,7 @@ class _PharmacistHomeViewState extends State<PharmacistHomeView> {
   void initState() {
     super.initState();
     _loadAll();
-    _rtTimer = Timer.periodic(const Duration(seconds: 5), (_) => _loadAll(silent: true));
+    _rtTimer = Timer.periodic(const Duration(seconds: 12), (_) => _loadAll(silent: true));
   }
 
   @override
@@ -50,7 +50,7 @@ class _PharmacistHomeViewState extends State<PharmacistHomeView> {
         HospitalApiService.get('/duoc/lo-thuoc'),
         HospitalApiService.get('/duoc/canh-bao-ton-kho'),
         HospitalApiService.get('/duoc/don-thuoc-cho'),
-        HospitalApiService.get('/bacsi/thuoc'),
+        HospitalApiService.get('/duoc/thuoc'),
       ]);
       if (!mounted) return;
       setState(() {

@@ -48,8 +48,10 @@ class _EmergencyPanelState extends State<EmergencyPanel> {
   }
 
   Future<void> _openIntakeDialog() async {
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => const _EmergencyIntakeDialog(),
     );
     if (mounted && ok == true) _load();
@@ -138,75 +140,218 @@ class _EmergencyPanelState extends State<EmergencyPanel> {
     if (mounted && ok == true) _load();
   }
 
+  String _triageLabel(String? mau) {
+    switch ((mau ?? '').toLowerCase()) {
+      case 'do':
+        return 'ĐỎ • Nguy kịch';
+      case 'vang':
+        return 'VÀNG • Nguy hiểm';
+      case 'xanh':
+        return 'XANH • Ổn định';
+      case 'den':
+        return 'ĐEN • Ngưng TH';
+      default:
+        return (mau ?? 'Khác').toUpperCase();
+    }
+  }
+
+  String _outcomeLabel(String? st) {
+    switch ((st ?? '').toLowerCase()) {
+      case 'dang_cap_cuu':
+        return 'Đang cấp cứu';
+      case 'cho_ve':
+        return 'Cho về';
+      case 'nhap_vien':
+      case 'chuyen_khoa':
+        return 'Chuyển nội trú';
+      case 'chuyen_vien':
+        return 'Chuyển viện';
+      case 'tu_vong':
+        return 'Tử vong';
+      default:
+        return st ?? 'Đang theo dõi';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Expanded(
-                child: Text(
-                  'Danh sách Cấp cứu (Ưu tiên Đỏ -> Vàng -> Xanh -> Đen)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  overflow: TextOverflow.ellipsis,
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Danh sách Cấp cứu',
+                          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF102A43)),
+                        ),
+                        Text(
+                          'Ưu tiên: Đỏ → Vàng → Xanh → Đen',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF627D98)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh_rounded, color: Color(0xFF0A4D7C)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _openIntakeDialog,
+                  icon: const Icon(Icons.emergency_rounded, size: 18),
+                  label: const Text('Tiếp nhận Cấp cứu', style: TextStyle(fontWeight: FontWeight.w700)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                onPressed: _openIntakeDialog,
-                icon: const Icon(Icons.emergency),
-                label: const Text('Tiếp nhận Cấp cứu'),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-              ),
-              const SizedBox(width: 8),
-              IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
             ],
           ),
         ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
-              : _cases.isEmpty
-                  ? const Center(child: Text('Chưa có ca cấp cứu nào.'))
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: _cases.length,
-                      itemBuilder: (_, i) {
-                        final c = _cases[i];
-                        final bedText = c['MaGiuong'] != null
-                            ? '${c['TenPhong'] ?? 'Cấp cứu'} - Giường ${c['SoGiuong'] ?? c['MaGiuong']}'
-                            : 'Chưa xếp giường';
-                        final vitals = <String>[
-                          if (c['nhip_tim'] != null) 'Mạch ${c['nhip_tim']}',
-                          if (c['huyet_ap_tam_thu'] != null || c['huyet_ap_tam_truong'] != null)
-                            'HA ${c['huyet_ap_tam_thu'] ?? '-'}/${c['huyet_ap_tam_truong'] ?? '-'}',
-                          if (c['spo2'] != null) 'SpO2 ${c['spo2']}%',
-                          if (c['nhiet_do'] != null) '${c['nhiet_do']}°C',
-                          if (c['nhip_tho'] != null) 'Thở ${c['nhip_tho']}',
-                        ].join(' • ');
-                        return Card(
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: _triageColor(c['mau_triage']?.toString()),
-                              foregroundColor: Colors.white,
-                              child: Text((c['mau_triage'] ?? '').toString().toUpperCase()),
-                            ),
-                            title: Text('${c['TenBenhNhan']} • $bedText • Glasgow: ${c['diem_glasgow'] ?? '-'}/15'),
-                            subtitle: Text(
-                              '${vitals.isNotEmpty ? '$vitals\n' : ''}'
-                              '${c['hinh_thuc_den'] != null ? 'Đến: ${c['hinh_thuc_den']} | ' : ''}'
-                              'Trạng thái: ${c['ket_qua_dieu_tri']} | ${c['mo_ta_ban_dau'] ?? ''}',
-                            ),
-                            isThreeLine: vitals.isNotEmpty,
-                            trailing: widget.canUpdateOutcome
-                                ? OutlinedButton(onPressed: () => _openOutcomeDialog(c), child: const Text('Xử trí'))
-                                : null,
-                          ),
-                        );
-                      },
-                    ),
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: _cases.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 80),
+                            Center(child: Text('Chưa có ca cấp cứu nào.', style: TextStyle(color: Color(0xFF627D98)))),
+                          ],
+                        )
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          itemCount: _cases.length,
+                          itemBuilder: (_, i) {
+                            final c = _cases[i];
+                            final triageColor = _triageColor(c['mau_triage']?.toString());
+                            final bedText = c['MaGiuong'] != null
+                                ? '${c['TenPhong'] ?? 'Cấp cứu'} - Giường ${c['SoGiuong'] ?? c['MaGiuong']}'
+                                : 'Chưa xếp giường';
+                            final vitals = <String>[
+                              if (c['nhip_tim'] != null) 'Mạch ${c['nhip_tim']}',
+                              if (c['huyet_ap_tam_thu'] != null || c['huyet_ap_tam_truong'] != null)
+                                'HA ${c['huyet_ap_tam_thu'] ?? '-'}/${c['huyet_ap_tam_truong'] ?? '-'}',
+                              if (c['spo2'] != null) 'SpO2 ${c['spo2']}%',
+                              if (c['nhiet_do'] != null) '${c['nhiet_do']}°C',
+                              if (c['nhip_tho'] != null) 'Thở ${c['nhip_tho']}',
+                            ].join(' • ');
+
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: triageColor.withValues(alpha: 0.30)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: triageColor,
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          _triageLabel(c['mau_triage']?.toString()),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF3F6FA),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          _outcomeLabel(c['ket_qua_dieu_tri']?.toString()),
+                                          style: const TextStyle(
+                                            color: Color(0xFF102A43),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Glasgow ${c['diem_glasgow'] ?? '-'}/15',
+                                        style: const TextStyle(
+                                          color: Color(0xFF0A4D7C),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${c['TenBenhNhan'] ?? 'Bệnh nhân'} • $bedText',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFF102A43),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  if (vitals.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      vitals,
+                                      style: const TextStyle(color: Color(0xFF0F766E), fontSize: 12.5, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${c['hinh_thuc_den'] != null ? 'Đến: ${c['hinh_thuc_den']} • ' : ''}${c['mo_ta_ban_dau'] ?? ''}',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Color(0xFF627D98), fontSize: 12.5),
+                                  ),
+                                  if (widget.canUpdateOutcome) ...[
+                                    const SizedBox(height: 10),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: OutlinedButton(
+                                        onPressed: () => _openOutcomeDialog(c),
+                                        child: const Text('Xử trí'),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
         ),
       ],
     );
@@ -314,133 +459,205 @@ class _EmergencyIntakeDialogState extends State<_EmergencyIntakeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Tiếp nhận Cấp cứu Triage'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _mau,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Màu phân loại Triage', border: OutlineInputBorder(), isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'do', child: Text('Đỏ - Nguy kịch')),
-                  DropdownMenuItem(value: 'vang', child: Text('Vàng - Nguy hiểm')),
-                  DropdownMenuItem(value: 'xanh', child: Text('Xanh - Ổn định')),
-                  DropdownMenuItem(value: 'den', child: Text('Đen - Tử vong / Ngưng tuần hoàn')),
-                ],
-                onChanged: (v) => setState(() => _mau = v ?? 'do'),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _arrival,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Hình thức đến', border: OutlineInputBorder(), isDense: true),
-                      items: const [
-                        DropdownMenuItem(value: 'Xe cấp cứu 115', child: Text('Xe cấp cứu 115')),
-                        DropdownMenuItem(value: 'Người nhà đưa', child: Text('Người nhà đưa')),
-                        DropdownMenuItem(value: 'Công an / Người đi đường', child: Text('Công an / Người đi đường')),
-                        DropdownMenuItem(value: 'Tự đến', child: Text('Tự đến')),
+    return SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 520,
+            maxHeight: MediaQuery.of(context).size.height * 0.90,
+          ),
+          child: Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              MediaQuery.of(context).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tiếp nhận Cấp cứu Triage',
+                  style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800, color: Color(0xFF102A43)),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          initialValue: _mau,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Màu phân loại Triage', border: OutlineInputBorder(), isDense: true),
+                          items: const [
+                            DropdownMenuItem(value: 'do', child: Text('Đỏ - Nguy kịch')),
+                            DropdownMenuItem(value: 'vang', child: Text('Vàng - Nguy hiểm')),
+                            DropdownMenuItem(value: 'xanh', child: Text('Xanh - Ổn định')),
+                            DropdownMenuItem(value: 'den', child: Text('Đen - Tử vong / Ngưng tuần hoàn')),
+                          ],
+                          onChanged: (v) => setState(() => _mau = v ?? 'do'),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _arrival,
+                                isExpanded: true,
+                                decoration: const InputDecoration(labelText: 'Hình thức đến', border: OutlineInputBorder(), isDense: true),
+                                items: const [
+                                  DropdownMenuItem(value: 'Xe cấp cứu 115', child: Text('Xe cấp cứu 115')),
+                                  DropdownMenuItem(value: 'Người nhà đưa', child: Text('Người nhà đưa')),
+                                  DropdownMenuItem(value: 'Công an / Người đi đường', child: Text('Công an / Người đi đường')),
+                                  DropdownMenuItem(value: 'Tự đến', child: Text('Tự đến')),
+                                ],
+                                onChanged: (v) => setState(() => _arrival = v ?? 'Xe cấp cứu 115'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DropdownButtonFormField<int?>(
+                                initialValue: _selectedBedId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(labelText: 'Giường cấp cứu', border: OutlineInputBorder(), isDense: true),
+                                items: [
+                                  const DropdownMenuItem<int?>(value: null, child: Text('Chưa xếp giường')),
+                                  ..._beds.map((b) => DropdownMenuItem<int?>(
+                                        value: b['MaGiuong'] as int?,
+                                        child: Text('Giường ${b['SoGiuong'] ?? b['MaGiuong']} (${b['TenPhong'] ?? ''})'),
+                                      )),
+                                ],
+                                onChanged: (v) => setState(() => _selectedBedId = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        // 2-column rows so labels never truncate on 430px phones
+                        Row(
+                          children: [
+                            Expanded(child: TextField(controller: _hrCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mạch (l/p)', border: OutlineInputBorder(), isDense: true))),
+                            const SizedBox(width: 10),
+                            Expanded(child: TextField(controller: _spo2Ctrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'SpO2 (%)', border: OutlineInputBorder(), isDense: true))),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(child: TextField(controller: _tempCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Nhiệt độ (°C)', border: OutlineInputBorder(), isDense: true))),
+                            const SizedBox(width: 10),
+                            Expanded(child: TextField(controller: _rrCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nhịp thở (l/p)', border: OutlineInputBorder(), isDense: true))),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(child: TextField(controller: _sbpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'HA Tâm thu', border: OutlineInputBorder(), isDense: true))),
+                            const SizedBox(width: 10),
+                            Expanded(child: TextField(controller: _dbpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'HA Tâm trương', border: OutlineInputBorder(), isDense: true))),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _eye,
+                                isExpanded: true,
+                                decoration: const InputDecoration(labelText: 'Mắt (E)', border: OutlineInputBorder(), isDense: true),
+                                items: [1, 2, 3, 4].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
+                                onChanged: (v) => setState(() => _eye = v ?? 4),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _verbal,
+                                isExpanded: true,
+                                decoration: const InputDecoration(labelText: 'Lời nói (V)', border: OutlineInputBorder(), isDense: true),
+                                items: [1, 2, 3, 4, 5].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
+                                onChanged: (v) => setState(() => _verbal = v ?? 5),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<int>(
+                          initialValue: _motor,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Vận động (M)', border: OutlineInputBorder(), isDense: true),
+                          items: [1, 2, 3, 4, 5, 6].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
+                          onChanged: (v) => setState(() => _motor = v ?? 6),
+                        ),
+                        const SizedBox(height: 8),
+                        Text('Tổng điểm Glasgow: ${_eye + _verbal + _motor}/15', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0A4D7C))),
+                        const SizedBox(height: 10),
+                        TextField(controller: _moTaCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Tình trạng / Mô tả ban đầu', border: OutlineInputBorder(), isDense: true)),
+                        const SizedBox(height: 10),
+                        TextField(controller: _xuTriCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Xử trí ban đầu', hintText: 'Thở oxy, truyền dịch...', border: OutlineInputBorder(), isDense: true)),
+                        const SizedBox(height: 10),
+                        TextField(controller: _identCtrl, decoration: const InputDecoration(labelText: 'Nhận dạng (nếu vô danh)', hintText: 'Nam/Nữ, ~tuổi...', border: OutlineInputBorder(), isDense: true)),
+                        const SizedBox(height: 10),
+                        TextField(controller: _maBnCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mã BN (tùy chọn)', hintText: 'Bỏ trống nếu chưa rõ danh tính', border: OutlineInputBorder(), isDense: true)),
                       ],
-                      onChanged: (v) => setState(() => _arrival = v ?? 'Xe cấp cứu 115'),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<int?>(
-                      initialValue: _selectedBedId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Giường cấp cứu', border: OutlineInputBorder(), isDense: true),
-                      items: [
-                        const DropdownMenuItem<int?>(value: null, child: Text('-- Chưa xếp giường --')),
-                        ..._beds.map((b) => DropdownMenuItem<int?>(
-                              value: b['MaGiuong'] as int?,
-                              child: Text('Giường ${b['SoGiuong'] ?? b['MaGiuong']} (${b['TenPhong'] ?? ''})'),
-                            )),
-                      ],
-                      onChanged: (v) => setState(() => _selectedBedId = v),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _saving ? null : () => Navigator.pop(context, false),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text('Hủy'),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _hrCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mạch (l/p)', border: OutlineInputBorder(), isDense: true))),
-                  const SizedBox(width: 6),
-                  Expanded(child: TextField(controller: _spo2Ctrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'SpO2 (%)', border: OutlineInputBorder(), isDense: true))),
-                  const SizedBox(width: 6),
-                  Expanded(child: TextField(controller: _tempCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Nhiệt độ (°C)', border: OutlineInputBorder(), isDense: true))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _sbpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'HA Tâm thu', border: OutlineInputBorder(), isDense: true))),
-                  const SizedBox(width: 6),
-                  Expanded(child: TextField(controller: _dbpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'HA Tâm trương', border: OutlineInputBorder(), isDense: true))),
-                  const SizedBox(width: 6),
-                  Expanded(child: TextField(controller: _rrCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nhịp thở (l/p)', border: OutlineInputBorder(), isDense: true))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _eye,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Mắt (E)', border: OutlineInputBorder(), isDense: true),
-                      items: [1, 2, 3, 4].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
-                      onChanged: (v) => setState(() => _eye = v ?? 4),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _submit,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFDC2626),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: Text(_saving ? 'Đang lưu...' : 'Tiếp nhận ngay'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _verbal,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Lời nói (V)', border: OutlineInputBorder(), isDense: true),
-                      items: [1, 2, 3, 4, 5].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
-                      onChanged: (v) => setState(() => _verbal = v ?? 5),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _motor,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Vận động (M)', border: OutlineInputBorder(), isDense: true),
-                      items: [1, 2, 3, 4, 5, 6].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
-                      onChanged: (v) => setState(() => _motor = v ?? 6),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text('Tổng điểm Glasgow: ${_eye + _verbal + _motor}/15', style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              TextField(controller: _moTaCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Tình trạng / Mô tả ban đầu', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: _xuTriCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Xử trí ban đầu (thở oxy, truyền dịch...)', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: _identCtrl, decoration: const InputDecoration(labelText: 'Nhận dạng (nếu vô danh: Nam/Nữ, ~tuổi...)', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: _maBnCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mã BN (tùy chọn - bỏ trống nếu chưa rõ danh tính)', border: OutlineInputBorder(), isDense: true)),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Hủy')),
-        ElevatedButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'Đang lưu...' : 'Tiếp nhận ngay')),
-      ],
     );
   }
 }
@@ -660,7 +877,7 @@ class _InpatientPanelState extends State<InpatientPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hoàn tất vệ sinh giường (bao_tri -> trong)'),
+        title: const Text('Hoàn tất vệ sinh giường (Chờ vệ sinh → Trống)'),
         content: TextField(controller: bedCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mã Giường', border: OutlineInputBorder())),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
@@ -695,71 +912,150 @@ class _InpatientPanelState extends State<InpatientPanel> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  'Nội trú (${_inpatients.length} đang nằm | ${_beds.length} giường trống)',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  overflow: TextOverflow.ellipsis,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Quản lý Nội trú',
+                          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF102A43)),
+                        ),
+                        Text(
+                          '${_inpatients.length} đang nằm • ${_beds.length} giường trống',
+                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF627D98), fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh_rounded, color: Color(0xFF0A4D7C)),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Wrap(
+              if (widget.canCleanBeds || widget.canAdmit) ...[
+                const SizedBox(height: 8),
+                Wrap(
                   spacing: 8,
                   runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (widget.canCleanBeds)
-                      OutlinedButton.icon(onPressed: _openCleanBedDialog, icon: const Icon(Icons.cleaning_services), label: const Text('Vệ sinh giường')),
+                      OutlinedButton.icon(
+                        onPressed: _openCleanBedDialog,
+                        icon: const Icon(Icons.cleaning_services_rounded, size: 17),
+                        label: const Text('Vệ sinh giường'),
+                      ),
                     if (widget.canAdmit)
-                      ElevatedButton.icon(onPressed: _openAdmitDialog, icon: const Icon(Icons.local_hospital), label: const Text('Nhập viện')),
-                    IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+                      FilledButton.icon(
+                        onPressed: _openAdmitDialog,
+                        icon: const Icon(Icons.local_hospital_rounded, size: 17),
+                        label: const Text('Nhập viện'),
+                      ),
                   ],
                 ),
-              ),
+              ],
             ],
           ),
         ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
-              : _inpatients.isEmpty
-                  ? const Center(child: Text('Hiện không có bệnh nhân nội trú nào.'))
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: _inpatients.length,
-                      itemBuilder: (_, i) {
-                        final item = _inpatients[i];
-                        return Card(
-                          child: ListTile(
-                            title: Text('${item['TenBenhNhan']} • ${item['TenPhong'] ?? 'Phòng ?'} (Giường ${item['MaGiuong'] ?? '-'})'),
-                            subtitle: Text('Lý do: ${item['LyDo'] ?? ''}'),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (widget.canMonitor)
-                                  OutlinedButton(
-                                    onPressed: () => _openMonitorDialog(item['MaNhapVien']),
-                                    child: const Text('Theo dõi'),
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: _inpatients.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 80),
+                            Center(child: Text('Hiện không có bệnh nhân nội trú nào.', style: TextStyle(color: Color(0xFF627D98)))),
+                          ],
+                        )
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          itemCount: _inpatients.length,
+                          itemBuilder: (_, i) {
+                            final item = _inpatients[i];
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: const Color(0xFFE6ECF4)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${item['TenBenhNhan'] ?? 'Bệnh nhân'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xFF102A43),
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE6F0F8),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          '${item['TenPhong'] ?? 'Phòng ?'} • G.${item['MaGiuong'] ?? '-'}',
+                                          style: const TextStyle(
+                                            color: Color(0xFF0A4D7C),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                if (widget.canOrderAndDischarge) ...[
-                                  const SizedBox(width: 8),
-                                  OutlinedButton(
-                                    onPressed: () => _openOrderDialog(item['MaNhapVien']),
-                                    child: const Text('Y lệnh'),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    'Lý do: ${item['LyDo'] ?? '-'}',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Color(0xFF627D98), fontSize: 12.5),
                                   ),
-                                  const SizedBox(width: 8),
-                                  ElevatedButton(
-                                    onPressed: () async {
-                                      try {
-                                        final res = await HospitalApiService.post('/noi-tru/${item['MaNhapVien']}/xuat-vien', {
-                                          'TinhTrangRaVien': 'Ổn định',
-                                          'kieu_xuat_vien': 'khoi_phuc',
-                                        });
+                                  if (widget.canMonitor || widget.canOrderAndDischarge) ...[
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (widget.canMonitor)
+                                          OutlinedButton(
+                                            onPressed: () => _openMonitorDialog(item['MaNhapVien']),
+                                            child: const Text('Theo dõi'),
+                                          ),
+                                        if (widget.canOrderAndDischarge) ...[
+                                          OutlinedButton(
+                                            onPressed: () => _openOrderDialog(item['MaNhapVien']),
+                                            child: const Text('Y lệnh'),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () async {
+                                              try {
+                                                final res = await HospitalApiService.post('/noi-tru/${item['MaNhapVien']}/xuat-vien', {
+                                                  'TinhTrangRaVien': 'Ổn định',
+                                                  'kieu_xuat_vien': 'khoi_phuc',
+                                                });
                                         if (!context.mounted) return;
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(
@@ -781,10 +1077,13 @@ class _InpatientPanelState extends State<InpatientPanel> {
                                 ],
                               ],
                             ),
-                          ),
-                        );
-                      },
-                    ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
         ),
       ],
     );

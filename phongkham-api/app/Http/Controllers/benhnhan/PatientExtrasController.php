@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class PatientExtrasController extends Controller
@@ -42,6 +43,43 @@ class PatientExtrasController extends Controller
         $maKhoa = $request->query('ma_khoa');
         $bhytOnly = $request->query('bhyt_only');
         $sort = trim((string) $request->query('sort', ''));
+
+        $isUnfiltered = $q === ''
+            && $loai === ''
+            && ($maKhoa === null || $maKhoa === '')
+            && $bhytOnly !== '1'
+            && $bhytOnly !== 'true'
+            && $sort === '';
+
+        if ($isUnfiltered) {
+            $rows = Cache::remember('public_dichvu_banggia_v1', 120, function () {
+                return DB::table('dichvu as dv')
+                    ->leftJoin('khoa as k', 'dv.MaKhoa', '=', 'k.MaKhoa')
+                    ->select(
+                        'dv.MaDichVu',
+                        'dv.MaKhoa',
+                        'dv.madichvuyte',
+                        'dv.TenDichVu',
+                        'dv.Gia',
+                        'dv.loai_dich_vu',
+                        'dv.don_vi_ket_qua',
+                        'dv.gia_tri_tham_chieu_min',
+                        'dv.gia_tri_tham_chieu_max',
+                        'dv.duoc_bhyt_chi_tra',
+                        'k.TenKhoa'
+                    )
+                    ->orderBy('dv.loai_dich_vu')
+                    ->orderBy('dv.TenDichVu')
+                    ->get()
+                    ->map(fn ($r) => (array) $r)
+                    ->all();
+            });
+
+            return response()->json([
+                'success' => true,
+                'data' => $rows,
+            ]);
+        }
 
         $query = DB::table('dichvu as dv')
             ->leftJoin('khoa as k', 'dv.MaKhoa', '=', 'k.MaKhoa')
@@ -644,6 +682,8 @@ class PatientExtrasController extends Controller
                 'lk.TrangThai',
                 'lk.TrangThaiThanhToan',
                 'lk.TongTien',
+                'lk.tien_coc',
+                'lk.trang_thai_coc',
                 'lk.loai_kham',
                 'lk.ly_do_kham',
                 'llv.Ngay',
@@ -699,10 +739,13 @@ class PatientExtrasController extends Controller
             ->select(
                 'dt.MaDonThuoc',
                 'dt.trang_thai as TrangThaiDonThuoc',
+                'dt.nguon_cap_thuoc',
                 't.TenThuoc',
                 't.HamLuong',
                 't.DonViTinh',
+                't.Gia as DonGia',
                 'ct.SoLuong',
+                DB::raw('ct.SoLuong * t.Gia as ThanhTien'),
                 'ct.LieuDung',
                 'ct.so_ngay_dung'
             )
@@ -710,10 +753,108 @@ class PatientExtrasController extends Controller
 
         $hoaDon = DB::table('hoadon')
             ->where('MaLichKham', $maLichKham)
+            ->where('LoaiHoaDon', '!=', 'dat_coc')
             ->whereNull('deleted_at')
             ->orderByDesc('MaHoaDon')
-            ->select('MaHoaDon', 'LoaiHoaDon', 'TongTien', 'GiamBHYT', 'SoTienPhaiTra', 'TrangThai', 'NgayTao')
+            ->select('MaHoaDon', 'LoaiHoaDon', 'TongTien', 'GiamBHYT', 'da_coc', 'SoTienPhaiTra', 'TrangThai', 'NgayTao')
             ->first();
+
+        $nhapVien = DB::table('nhapvien as nv')
+            ->leftJoin('giuongbenh as gb', 'nv.MaGiuong', '=', 'gb.MaGiuong')
+            ->leftJoin('phongbenh as pb', 'gb.MaPhong', '=', 'pb.MaPhong')
+            ->leftJoin('khu_dieu_tri as kdt', 'pb.MaKhu', '=', 'kdt.id')
+            ->where('nv.MaLichKham', $maLichKham)
+            ->select('nv.MaNhapVien', 'nv.TrangThai', 'gb.MaGiuong as SoGiuong', 'pb.TenPhong as TenPhongBenh', 'kdt.ten_khu as TenKhu')
+            ->first();
+
+        $hasUnpaidCls = $canLamSang->contains(fn ($c) => ($c->TrangThai ?? '') !== 'completed');
+        $nguonThuoc = $donThuoc->first()->nguon_cap_thuoc ?? 'tu_tuc_benh_vien';
+        $rxStatus = $donThuoc->first()->TrangThaiDonThuoc ?? '';
+        $rxReady = $rxStatus === 'san_sang_nhan';
+        $rxDispensed = in_array($rxStatus, ['da_cap', 'da_cap_phat', 'completed'], true);
+        $unpaidBill = $hoaDon && ($hoaDon->TrangThai ?? '') !== 'paid' && (float) ($hoaDon->SoTienPhaiTra ?? 0) > 0;
+
+        $steps = [];
+        if ($nhapVien) {
+            $loc = trim(($nhapVien->TenKhu ? $nhapVien->TenKhu . ' • ' : '') . ($nhapVien->TenPhongBenh ?? 'Phòng bệnh') . ($nhapVien->SoGiuong ? ' • Giường ' . $nhapVien->SoGiuong : ''));
+            $steps = [
+                ['title' => 'Di chuyển đến khu điều trị nội trú', 'detail' => $loc, 'done' => true, 'action' => null],
+                ['title' => 'Theo dõi nội trú & đóng tạm ứng', 'detail' => 'Thực hiện tạm ứng viện phí theo hướng dẫn của điều dưỡng/thu ngân.', 'done' => false, 'action' => 'inpatient'],
+            ];
+            $nextStep = [
+                'action' => 'inpatient',
+                'title' => 'Nhập viện điều trị nội trú',
+                'location' => $loc,
+                'description' => 'Vui lòng di chuyển tới khoa/phòng điều trị nội trú theo phân giường và làm thủ tục tạm ứng.',
+                'steps' => $steps,
+            ];
+        } elseif ($visit->TrangThai === 'cho_ket_qua_xn' || ($visit->TrangThai !== 'completed' && $hasUnpaidCls)) {
+            $clsDone = !$hasUnpaidCls && $canLamSang->isNotEmpty();
+            $steps = [
+                ['title' => 'Thanh toán chỉ định Cận lâm sàng', 'detail' => $unpaidBill ? 'Thanh toán online qua PayOS QR hoặc tại quầy thu ngân.' : 'Đã hoàn tất thanh toán CLS.', 'done' => !$unpaidBill, 'action' => $unpaidBill ? 'pay_invoice' : null],
+                ['title' => 'Thực hiện Xét nghiệm / Chụp chiếu', 'detail' => 'Đến Phòng Xét nghiệm / CĐHA theo hướng dẫn.', 'done' => $clsDone, 'action' => null],
+                ['title' => 'Quay lại phòng khám đọc kết quả', 'detail' => 'Quay lại ' . ($visit->TenPhong ?? 'Phòng khám ban đầu') . ' để bác sĩ kết luận.', 'done' => $visit->TrangThai === 'completed', 'action' => null],
+            ];
+            $nextStep = [
+                'action' => $unpaidBill ? 'pay_invoice' : 'do_cls',
+                'title' => 'Thực hiện Cận lâm sàng (Xét nghiệm / CĐHA)',
+                'location' => 'Phòng Xét nghiệm / Chẩn đoán hình ảnh → ' . ($visit->TenPhong ?? 'Phòng khám ban đầu'),
+                'description' => 'Hoàn thành các bước dưới đây để bác sĩ đọc kết quả và kê đơn cho bạn.',
+                'steps' => $steps,
+            ];
+        } elseif ($donThuoc->isNotEmpty() && $nguonThuoc === 'bhyt') {
+            $steps = [
+                ['title' => 'Thanh toán phần đồng chi trả (nếu có)', 'detail' => $unpaidBill ? 'Thanh toán số tiền còn lại qua PayOS QR.' : 'Không còn khoản phải trả.', 'done' => !$unpaidBill, 'action' => $unpaidBill ? 'pay_invoice' : null],
+                ['title' => $rxReady ? 'Dược sĩ đã chuẩn bị xong — Mời lại quầy!' : 'Chờ Dược sĩ chuẩn bị đơn thuốc', 'detail' => 'Quầy phát thuốc BHYT sẽ gọi khi đơn #DT' . ($donThuoc->first()->MaDonThuoc ?? '') . ' sẵn sàng.', 'done' => $rxReady || $rxDispensed, 'action' => null],
+                ['title' => 'Nhận thuốc tại Quầy phát thuốc BHYT', 'detail' => 'Xuất trình mã phiếu #' . $maLichKham . ' tại Quầy BHYT.', 'done' => $rxDispensed, 'action' => null],
+                ['title' => 'Uống thuốc đúng giờ theo đơn', 'detail' => 'Mở mục Nhắc uống thuốc để theo dõi liều dùng hàng ngày.', 'done' => false, 'action' => 'med_reminder'],
+            ];
+            $nextStep = [
+                'action' => $unpaidBill ? 'pay_invoice' : 'pharmacy_bhyt',
+                'title' => $rxReady ? 'Mời đến Quầy phát thuốc BHYT nhận thuốc!' : 'Nhận thuốc theo danh mục BHYT',
+                'location' => 'Quầy phát thuốc BHYT (Nhà thuốc Bệnh viện)',
+                'description' => 'Làm theo từng bước bên dưới để nhận thuốc nhanh chóng.',
+                'steps' => $steps,
+            ];
+        } elseif ($donThuoc->isNotEmpty() && $nguonThuoc === 'mua_ngoai') {
+            $steps = [
+                ['title' => 'Thanh toán tiền khám (nếu còn)', 'detail' => $unpaidBill ? 'Thanh toán trực tuyến qua PayOS QR.' : 'Đã hoàn tất thanh toán.', 'done' => !$unpaidBill, 'action' => $unpaidBill ? 'pay_invoice' : null],
+                ['title' => 'Mua thuốc theo toa điện tử bên ngoài', 'detail' => 'Toa thuốc đã lưu sẵn trên app để bạn đối chiếu khi mua.', 'done' => true, 'action' => 'med_reminder'],
+            ];
+            $nextStep = [
+                'action' => $unpaidBill ? 'pay_invoice' : 'done',
+                'title' => 'Hoàn tất khám • Toa thuốc mua ngoài',
+                'location' => 'Đã hoàn tất tại bệnh viện',
+                'description' => 'Toa thuốc điện tử đã đồng bộ trên ứng dụng.',
+                'steps' => $steps,
+            ];
+        } elseif ($donThuoc->isNotEmpty()) {
+            $steps = [
+                ['title' => 'Thanh toán tiền khám & đơn thuốc', 'detail' => $unpaidBill ? 'Bấm thanh toán ngay qua PayOS QR (đã trừ cọc nếu có).' : 'Đã thanh toán đầy đủ.', 'done' => !$unpaidBill, 'action' => $unpaidBill ? 'pay_invoice' : null],
+                ['title' => $rxReady ? 'Dược sĩ đã chuẩn bị xong — Mời lại quầy!' : 'Chờ Dược sĩ chuẩn bị đơn thuốc', 'detail' => 'Hệ thống tự báo Dược sĩ ngay khi bạn thanh toán xong.', 'done' => $rxReady || $rxDispensed, 'action' => null],
+                ['title' => 'Nhận thuốc tại Quầy phát thuốc Dịch vụ', 'detail' => 'Đến Quầy phát thuốc Dịch vụ xuất trình mã phiếu #' . $maLichKham . '.', 'done' => $rxDispensed, 'action' => null],
+                ['title' => 'Theo dõi Nhắc uống thuốc', 'detail' => 'Xem liều dùng & giờ uống thuốc tự động trên ứng dụng.', 'done' => false, 'action' => 'med_reminder'],
+            ];
+            $nextStep = [
+                'action' => $unpaidBill ? 'pay_invoice' : 'pharmacy_service',
+                'title' => $unpaidBill ? 'Thanh toán đơn thuốc & chờ gọi nhận thuốc' : ($rxReady ? 'Mời đến Quầy Dịch vụ nhận thuốc ngay!' : 'Chờ Dược sĩ gọi nhận thuốc'),
+                'location' => 'Quầy phát thuốc Dịch vụ (Nhà thuốc Bệnh viện)',
+                'description' => 'Hoàn tất từng bước theo thứ tự dưới đây.',
+                'steps' => $steps,
+            ];
+        } else {
+            $steps = [
+                ['title' => 'Hoàn tất thanh toán viện phí', 'detail' => $unpaidBill ? 'Thanh toán trực tuyến qua PayOS QR hoặc quầy Thu ngân.' : 'Đã hoàn tất thanh toán.', 'done' => !$unpaidBill, 'action' => $unpaidBill ? 'pay_invoice' : null],
+                ['title' => 'Theo dõi sức khỏe & tái khám', 'detail' => 'Đặt lịch tái khám theo dặn dò của bác sĩ khi cần.', 'done' => !$unpaidBill, 'action' => null],
+            ];
+            $nextStep = [
+                'action' => $unpaidBill ? 'pay_invoice' : 'done',
+                'title' => $unpaidBill ? 'Hoàn tất thanh toán viện phí' : 'Đã hoàn tất quy trình khám',
+                'location' => $unpaidBill ? 'Thanh toán online trên App hoặc Quầy Thu ngân' : 'Theo dõi sức khỏe tại nhà',
+                'description' => 'Xem kết luận bác sĩ và hoàn tất các bước dưới đây.',
+                'steps' => $steps,
+            ];
+        }
 
         return response()->json([
             'success' => true,
@@ -724,6 +865,8 @@ class PatientExtrasController extends Controller
                 'can_lam_sang' => $canLamSang,
                 'don_thuoc' => $donThuoc,
                 'hoa_don' => $hoaDon,
+                'nhap_vien' => $nhapVien,
+                'next_step' => $nextStep,
             ],
         ]);
     }
@@ -1228,6 +1371,53 @@ class PatientExtrasController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Đã cập nhật thông tin định danh & ghi Audit Log',
+        ]);
+    }
+
+    /**
+     * Tổng hợp dữ liệu Trang chủ Bệnh nhân trong 1 request duy nhất.
+     * GET /benhnhan/home-summary
+     */
+    public function homeSummary(Request $request)
+    {
+        $extract = static function (callable $fn): array {
+            try {
+                $res = $fn();
+                if ($res instanceof \Illuminate\Http\JsonResponse) {
+                    $data = $res->getData(true);
+                    return is_array($data['data'] ?? null) ? $data['data'] : [];
+                }
+            } catch (\Throwable $e) {
+                // Fallback gracefully per section
+            }
+            return [];
+        };
+
+        $appointments = $extract(fn () => app(\App\Http\Controllers\benhnhan\LichKhamController::class)->getMyAppointments($request));
+        $notifReq = clone $request;
+        $notifReq->query->set('limit', 15);
+        $notifications = $extract(fn () => app(\App\Http\Controllers\ThongBaoController::class)->index($notifReq));
+        $followUps = $extract(fn () => app(\App\Http\Controllers\ChinhSachVaTaiKhamController::class)->followUpReminders($request));
+        $profiles = $extract(fn () => app(\App\Http\Controllers\benhnhan\ProfileController::class)->familyProfiles($request));
+
+        $doctors = Cache::remember('catalog_doctors_public_v1', 180, function () use ($extract, $request) {
+            return $extract(fn () => app(\App\Http\Controllers\Admin\BacSiController::class)->index($request));
+        });
+        // Reuse BannerController & KhoaController caches directly so Admin updates invalidate home-summary immediately
+        $banners = $extract(fn () => app(\App\Http\Controllers\Admin\BannerController::class)->publicIndex());
+        $departments = $extract(fn () => app(\App\Http\Controllers\Admin\KhoaController::class)->index($request));
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'appointments' => $appointments,
+                'notifications' => $notifications,
+                'follow_ups' => $followUps,
+                'profiles' => $profiles,
+                'doctors' => $doctors,
+                'banners' => $banners,
+                'departments' => $departments,
+            ],
         ]);
     }
 }

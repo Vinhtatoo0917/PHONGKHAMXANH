@@ -115,4 +115,54 @@ class NotificationService
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Thông báo cho bệnh nhân & lễ tân khi bác sĩ được đổi do sự cố đột xuất.
+     */
+    public static function notifyDoctorSwapped(int $maLichLamViec, int $newDoctorId, ?string $reason = null): int
+    {
+        $llv = DB::table('lichlamviec as lv')
+            ->leftJoin('cakham as ck', 'lv.MaCa', '=', 'ck.MaCa')
+            ->leftJoin('phongkham as pk', 'lv.MaPhong', '=', 'pk.MaPhong')
+            ->where('lv.MaLichLamViec', $maLichLamViec)
+            ->first(['lv.Ngay', 'ck.TenCa', 'pk.TenPhong']);
+
+        $doc = DB::table('bacsi')->where('MaBacSi', $newDoctorId)->first(['ho', 'ten']);
+        $docName = $doc ? trim(($doc->ho ?? '') . ' ' . ($doc->ten ?? '')) : "BS #{$newDoctorId}";
+
+        $affected = DB::table('lichkham as lk')
+            ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
+            ->where('lk.MaLichLamViec', $maLichLamViec)
+            ->whereNotIn('lk.TrangThai', ['cancelled', 'rejected', 'da_huy', 'completed'])
+            ->whereNotNull('bn.MaTaiKhoan')
+            ->select('lk.MaLichKham', 'lk.SoThuTu', 'bn.MaTaiKhoan')
+            ->get();
+
+        $ngay = $llv ? substr((string) $llv->Ngay, 0, 10) : '';
+        $ca = $llv->TenCa ?? '';
+        $phong = $llv->TenPhong ?? '';
+        $lyDoTxt = $reason ? " Lý do: {$reason}." : '';
+
+        $count = 0;
+        foreach ($affected as $row) {
+            $sttTxt = $row->SoThuTu ? " (STT #{$row->SoThuTu})" : '';
+            $sent = self::send(
+                (int) $row->MaTaiKhoan,
+                'doi_bac_si',
+                'Thay đổi bác sĩ khám đột xuất',
+                "Lịch khám #{$row->MaLichKham}{$sttTxt} ngày {$ngay} ({$ca} - {$phong}) được điều chuyển sang BS. {$docName} do bác sĩ ban đầu có việc đột xuất. STT và giờ dự kiến của bạn vẫn giữ nguyên.{$lyDoTxt}",
+                true
+            );
+            if ($sent !== null) {
+                $count++;
+            }
+        }
+
+        self::notifyReception(
+            'Đổi bác sĩ trực phòng',
+            "Lịch làm việc #{$maLichLamViec} ngày {$ngay} ({$ca} - {$phong}) đã đổi sang BS. {$docName}. Đã gửi thông báo tới {$count} bệnh nhân."
+        );
+
+        return $count;
+    }
 }

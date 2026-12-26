@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\AuditLogger;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -12,28 +13,36 @@ class ChinhSachVaTaiKhamController extends Controller
 {
     public static function resolvePolicy(?int $maKhoa = null, ?int $maBacSi = null): object
     {
+        $all = Cache::remember('booking_policies_all_v1', 300, function () {
+            return DB::table('chinh_sach_dat_lich')
+                ->get()
+                ->map(fn ($r) => (array) $r)
+                ->all();
+        });
+
         if ($maBacSi) {
-            $p = DB::table('chinh_sach_dat_lich')
-                ->where('pham_vi', 'bac_si')
-                ->where('pham_vi_id', $maBacSi)
-                ->first();
-            if ($p) return $p;
+            foreach ($all as $row) {
+                if (($row['pham_vi'] ?? null) === 'bac_si' && (int) ($row['pham_vi_id'] ?? 0) === $maBacSi) {
+                    return (object) $row;
+                }
+            }
         }
 
         if ($maKhoa) {
-            $p = DB::table('chinh_sach_dat_lich')
-                ->where('pham_vi', 'khoa')
-                ->where('pham_vi_id', $maKhoa)
-                ->first();
-            if ($p) return $p;
+            foreach ($all as $row) {
+                if (($row['pham_vi'] ?? null) === 'khoa' && (int) ($row['pham_vi_id'] ?? 0) === $maKhoa) {
+                    return (object) $row;
+                }
+            }
         }
 
-        $global = DB::table('chinh_sach_dat_lich')
-            ->where('pham_vi', 'toan_vien')
-            ->whereNull('pham_vi_id')
-            ->first();
+        foreach ($all as $row) {
+            if (($row['pham_vi'] ?? null) === 'toan_vien' && ($row['pham_vi_id'] ?? null) === null) {
+                return (object) $row;
+            }
+        }
 
-        return $global ?? (object) [
+        return (object) [
             'pham_vi' => 'toan_vien',
             'pham_vi_id' => null,
             'yeu_cau_coc' => false,
@@ -96,6 +105,8 @@ class ChinhSachVaTaiKhamController extends Controller
             $record = DB::table('chinh_sach_dat_lich')->where('id', $id)->first();
         }
 
+        Cache::forget('booking_policies_all_v1');
+
         AuditLogger::log('upsert_policy', 'chinh_sach_dat_lich', $record->id, $existing, $record, $request);
 
         return response()->json([
@@ -113,7 +124,7 @@ class ChinhSachVaTaiKhamController extends Controller
     {
         $validated = $request->validate([
             'so_tien_coc' => 'nullable|numeric|min:1000',
-            'phuong_thuc' => 'nullable|in:vnpay,cash',
+            'phuong_thuc' => 'nullable|in:payos,vnpay,cash',
             'app_return_url' => 'nullable|string|max:500',
         ]);
 
@@ -121,7 +132,7 @@ class ChinhSachVaTaiKhamController extends Controller
         $role = strtolower((string) ($account->VaiTro ?? ''));
         $isCashier = in_array($role, ['admin', 'thungan', 'cashier'], true);
         $isStaff = in_array($role, ['admin', 'checkin', 'receptionist', 'cashier', 'thungan', 'nhanvien'], true);
-        $method = $validated['phuong_thuc'] ?? 'vnpay';
+        $method = $validated['phuong_thuc'] ?? 'payos';
 
         if ($method === 'cash' && !$isCashier) {
             return response()->json([
@@ -328,14 +339,22 @@ class ChinhSachVaTaiKhamController extends Controller
             return $maHd;
         });
 
-        $vnpPayload = (new \App\Http\Controllers\cashier\VNPayController())->buildPaymentPayload(
-            $hoaDonId,
-            $depositAmount,
-            $request,
-            $validated['app_return_url'] ?? null
-        );
+        $isPayos = ($method === 'payos');
+        $payPayload = $isPayos
+            ? (new \App\Http\Controllers\cashier\PayOSController())->buildPaymentPayload(
+                $hoaDonId,
+                $depositAmount,
+                $request,
+                $validated['app_return_url'] ?? null
+            )
+            : (new \App\Http\Controllers\cashier\VNPayController())->buildPaymentPayload(
+                $hoaDonId,
+                $depositAmount,
+                $request,
+                $validated['app_return_url'] ?? null
+            );
 
-        AuditLogger::log('init_deposit_vnpay', 'lichkham', $maLichKham, null, [
+        AuditLogger::log($isPayos ? 'init_deposit_payos' : 'init_deposit_vnpay', 'lichkham', $maLichKham, null, [
             'MaHoaDon' => $hoaDonId,
             'SoTienCoc' => $depositAmount,
             'trang_thai_coc' => 'cho_coc',
@@ -344,15 +363,19 @@ class ChinhSachVaTaiKhamController extends Controller
         return response()->json([
             'success' => true,
             'requires_payment' => true,
-            'message' => 'Đã tạo hóa đơn cọc. Vui lòng hoàn tất thanh toán qua VNPay để xác nhận lịch khám.',
+            'message' => $isPayos
+                ? 'Đã tạo hóa đơn cọc. Vui lòng hoàn tất thanh toán qua PayOS để xác nhận lịch khám.'
+                : 'Đã tạo hóa đơn cọc. Vui lòng hoàn tất thanh toán qua VNPay để xác nhận lịch khám.',
             'data' => [
                 'MaLichKham' => (int) $maLichKham,
                 'MaHoaDon' => $hoaDonId,
                 'SoTienCoc' => $depositAmount,
                 'trang_thai_coc' => 'cho_coc',
                 'TrangThai' => $lichKham->TrangThai,
-                'payment_url' => $vnpPayload['payment_url'],
-                'vnp_TxnRef' => $vnpPayload['vnp_TxnRef'],
+                'payment_url' => $payPayload['payment_url'],
+                'orderCode' => $payPayload['orderCode'] ?? null,
+                'qrCode' => $payPayload['qrCode'] ?? null,
+                'vnp_TxnRef' => $payPayload['vnp_TxnRef'] ?? null,
             ],
         ]);
     }

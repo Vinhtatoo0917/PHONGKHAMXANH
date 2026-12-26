@@ -151,6 +151,17 @@ class _KetQuaClsViewState extends State<KetQuaClsView> {
                 child: Image.network(
                   resolved,
                   fit: BoxFit.contain,
+                  cacheWidth: 1440,
+                  gaplessPlayback: true,
+                  loadingBuilder: (_, child, progress) {
+                    if (progress == null) return child;
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: Colors.white70,
+                      ),
+                    );
+                  },
                   errorBuilder: (_, _, _) => const Center(
                     child: Text('Không tải được ảnh phim xem trước', style: TextStyle(color: Colors.white70)),
                   ),
@@ -902,7 +913,11 @@ class _KetQuaClsViewState extends State<KetQuaClsView> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '$chiSo${donVi.isNotEmpty && donVi != 'Định tính' ? ' $donVi' : ''}',
+                                  (donVi.isNotEmpty &&
+                                          donVi != 'Định tính' &&
+                                          !chiSo.trim().toLowerCase().endsWith(donVi.trim().toLowerCase()))
+                                      ? '$chiSo $donVi'
+                                      : chiSo,
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w900,
@@ -994,6 +1009,21 @@ class _KetQuaClsViewState extends State<KetQuaClsView> {
                             height: 145,
                             width: double.infinity,
                             fit: BoxFit.cover,
+                            cacheWidth: 640,
+                            gaplessPlayback: true,
+                            loadingBuilder: (_, child, progress) {
+                              if (progress == null) return child;
+                              return Container(
+                                height: 145,
+                                color: _surfaceBg,
+                                alignment: Alignment.center,
+                                child: const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2.2, color: _brandBlue),
+                                ),
+                              );
+                            },
                             errorBuilder: (_, _, _) => Container(
                               height: 70,
                               color: _surfaceBg,

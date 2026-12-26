@@ -22,9 +22,7 @@ class PhongKhamController extends Controller
             ], 401);
         }
 
-        $taikhoan = DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        $taikhoan = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
 
         if (!$taikhoan) {
             return response()->json([

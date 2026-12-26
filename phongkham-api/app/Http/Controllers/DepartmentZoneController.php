@@ -364,6 +364,7 @@ class DepartmentZoneController extends Controller
             ->join('taikhoan as tk', 'cc.MaTaiKhoan', '=', 'tk.MaTaiKhoan')
             ->leftJoin('bacsi as bs', 'tk.MaTaiKhoan', '=', 'bs.MaTaiKhoan')
             ->leftJoin('taikhoan as app_tk', 'cc.duyet_boi', '=', 'app_tk.MaTaiKhoan')
+            ->leftJoin('nhan_vien_khuon_mat as km', 'cc.MaTaiKhoan', '=', 'km.MaTaiKhoan')
             ->whereIn('cc.MaTaiKhoan', $allAccountIds)
             ->whereDate('cc.ngay', $ngay)
             ->select(
@@ -373,6 +374,8 @@ class DepartmentZoneController extends Controller
                 'tk.VaiTro',
                 'bs.ChuyenKhoa',
                 'app_tk.email as nguoi_duyet_email',
+                'km.anh_chuan_url',
+                'km.dang_ky_luc as anh_chuan_luc',
                 DB::raw("COALESCE(NULLIF(TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))), ''), NULLIF(tk.ho_ten, ''), tk.email) as HoTen")
             )
             ->orderBy('cc.gio_checkin')
@@ -614,19 +617,44 @@ class DepartmentZoneController extends Controller
             return response()->json(['success' => false, 'message' => 'Không tìm thấy bản ghi chấm công'], 404);
         }
 
+        if ((int) $row->MaTaiKhoan === (int) $account->MaTaiKhoan) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Trưởng khoa không thể tự duyệt chấm công của chính mình (do Admin duyệt).',
+            ], 403);
+        }
+
+        $deptStaffIds = DB::table('bacsi')->where('MaKhoa', $doc->MaKhoa)->pluck('MaTaiKhoan')->all();
+        $deptNurseIds = DB::table('taikhoan as tk')
+            ->leftJoin('khu_dieu_tri as kz', 'tk.MaKhu', '=', 'kz.id')
+            ->where('tk.VaiTro', 'yta')
+            ->where(function ($q) use ($doc) {
+                $q->where('tk.MaKhoa', $doc->MaKhoa)->orWhere('kz.MaKhoa', $doc->MaKhoa);
+            })
+            ->pluck('tk.MaTaiKhoan')
+            ->all();
+        $deptDutyIds = DB::table('phan_cong_truc')->where('MaKhoa', $doc->MaKhoa)->whereDate('ngay', $row->ngay)->pluck('MaTaiKhoan')->all();
+        $allowedIds = array_values(array_unique(array_merge($deptStaffIds, $deptNurseIds, $deptDutyIds)));
+        if (!in_array((int) $row->MaTaiKhoan, array_map('intval', $allowedIds), true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nhân sự này (bác sĩ/y tá) không thuộc khoa phụ trách của bạn.',
+            ], 403);
+        }
+
         DB::table('cham_cong_nhan_vien')->where('id', $id)->update([
             'trang_thai_duyet' => $v['trang_thai_duyet'],
             'duyet_boi' => $account->MaTaiKhoan,
             'duyet_luc' => now(),
-            'ghi_chu_duyet' => $v['ghi_chu_duyet'] ?? null,
+            'ghi_chu_duyet' => $v['ghi_chu_duyet'] ?? 'Trưởng khoa duyệt công',
             'updated_at' => now(),
         ]);
 
-        return response()->json(['success' => true, 'message' => 'Đã cập nhật duyệt chấm công']);
+        return response()->json(['success' => true, 'message' => 'Trưởng khoa đã cập nhật duyệt chấm công']);
     }
 
     /**
-     * Trưởng khoa duyệt tất cả chấm công trong ngày của khoa mình.
+     * Trưởng khoa duyệt tất cả chấm công trong ngày của khoa mình (gồm Bác sĩ & Y tá thuộc khoa, không tự duyệt bản thân).
      * POST /bacsi/truong-khoa/cham-cong/duyet-tat-ca
      */
     public function chiefApproveAllAttendance(Request $request)
@@ -639,8 +667,19 @@ class DepartmentZoneController extends Controller
 
         $ngay = $request->input('ngay', today()->toDateString());
         $staffAccountIds = DB::table('bacsi')->where('MaKhoa', $doc->MaKhoa)->pluck('MaTaiKhoan')->all();
+        $nurseAccountIds = DB::table('taikhoan as tk')
+            ->leftJoin('khu_dieu_tri as kz', 'tk.MaKhu', '=', 'kz.id')
+            ->where('tk.VaiTro', 'yta')
+            ->where(function ($q) use ($doc) {
+                $q->where('tk.MaKhoa', $doc->MaKhoa)->orWhere('kz.MaKhoa', $doc->MaKhoa);
+            })
+            ->pluck('tk.MaTaiKhoan')
+            ->all();
         $dutyAccountIds = DB::table('phan_cong_truc')->where('MaKhoa', $doc->MaKhoa)->whereDate('ngay', $ngay)->pluck('MaTaiKhoan')->all();
-        $allIds = array_values(array_unique(array_merge($staffAccountIds, $dutyAccountIds)));
+        $allIds = array_values(array_filter(
+            array_unique(array_merge($staffAccountIds, $nurseAccountIds, $dutyAccountIds)),
+            fn ($accId) => (int) $accId !== (int) $account->MaTaiKhoan
+        ));
 
         $count = empty($allIds) ? 0 : DB::table('cham_cong_nhan_vien')
             ->whereIn('MaTaiKhoan', $allIds)
@@ -682,12 +721,35 @@ class DepartmentZoneController extends Controller
             return response()->json(['success' => false, 'message' => 'Không tìm thấy đơn'], 404);
         }
 
-        $belongsToDept = DB::table('bacsi')
+        $belongsDoc = DB::table('bacsi')
             ->where('MaTaiKhoan', $row->MaTaiKhoan)
             ->where('MaKhoa', $doc->MaKhoa)
             ->exists();
-        if (!$belongsToDept) {
+        $belongsNurse = DB::table('taikhoan as tk')
+            ->leftJoin('khu_dieu_tri as kz', 'tk.MaKhu', '=', 'kz.id')
+            ->where('tk.MaTaiKhoan', $row->MaTaiKhoan)
+            ->where('tk.VaiTro', 'yta')
+            ->where(function ($q) use ($doc) {
+                $q->where('tk.MaKhoa', $doc->MaKhoa)->orWhere('kz.MaKhoa', $doc->MaKhoa);
+            })
+            ->exists();
+        if (!$belongsDoc && !$belongsNurse) {
             return response()->json(['success' => false, 'message' => 'Nhân sự này không thuộc khoa bạn quản lý'], 403);
+        }
+
+        if ($v['trang_thai'] === 'da_duyet' && $row->loai === 'doi_ca' && $row->phan_cong_truc_id && $row->nguoi_nhan_thay_id) {
+            $duty = DB::table('phan_cong_truc')->where('id', $row->phan_cong_truc_id)->first();
+            if ($duty) {
+                $dupDuty = DB::table('phan_cong_truc')
+                    ->where('MaTaiKhoan', $row->nguoi_nhan_thay_id)
+                    ->whereDate('ngay', $duty->ngay)
+                    ->where('MaCa', $duty->MaCa)
+                    ->where('id', '!=', $duty->id)
+                    ->exists();
+                if ($dupDuty) {
+                    return response()->json(['success' => false, 'message' => 'Nhân sự nhận thay đã có ca trực trùng trong ngày/ca này'], 422);
+                }
+            }
         }
 
         DB::transaction(function () use ($row, $v, $account, $id) {
@@ -812,8 +874,8 @@ class DepartmentZoneController extends Controller
     public function cashierInvoiceDetail(int $maHoaDon)
     {
         $hd = DB::table('hoadon as hd')
-            ->join('lichkham as lk', 'hd.MaLichKham', '=', 'lk.MaLichKham')
-            ->join('benhnhan as bn', 'lk.MaBenhNhan', '=', 'bn.MaBenhNhan')
+            ->join('benhnhan as bn', 'hd.MaBenhNhan', '=', 'bn.MaBenhNhan')
+            ->leftJoin('lichkham as lk', 'hd.MaLichKham', '=', 'lk.MaLichKham')
             ->leftJoin('taikhoan as tk', 'bn.MaTaiKhoan', '=', 'tk.MaTaiKhoan')
             ->where('hd.MaHoaDon', $maHoaDon)
             ->select(
@@ -821,7 +883,7 @@ class DepartmentZoneController extends Controller
                 'bn.MaBenhNhan',
                 'bn.BHYT',
                 'bn.diachi',
-                'tk.sdt as SdtBenhNhan',
+                DB::raw("COALESCE(NULLIF(bn.sdt_lien_he, ''), tk.sdt) as SdtBenhNhan"),
                 DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan")
             )
             ->first();
@@ -983,6 +1045,8 @@ class DepartmentZoneController extends Controller
                 'duoc_duyet_luc' => now(),
             ]);
         });
+
+        \App\Services\AuditLogger::log('duyet_xuat_noi_tru', 'y_lenh_noi_tru', $id, null, ['trang_thai_duoc' => 'da_xuat_kho'], $request);
 
         return response()->json([
             'success' => true,
@@ -1340,6 +1404,32 @@ class DepartmentZoneController extends Controller
         ]);
     }
 
+    private function hasActiveRoomConflict(string $date, int $maCa, int $maPhong, ?int $excludeLlvId = null): bool
+    {
+        return DB::table('lichlamviec')
+            ->whereDate('Ngay', $date)
+            ->where('MaCa', $maCa)
+            ->where('MaPhong', $maPhong)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
+            ->when($excludeLlvId, fn ($q) => $q->where('MaLichLamViec', '!=', $excludeLlvId))
+            ->exists();
+    }
+
+    private function hasActiveDoctorConflict(int $maBacSi, string $date, int $maCa, ?int $excludeLlvId = null): bool
+    {
+        return DB::table('lichlamviec')
+            ->where('MaBacSi', $maBacSi)
+            ->whereDate('Ngay', $date)
+            ->where('MaCa', $maCa)
+            ->where(function ($q) {
+                $q->whereNull('trang_thai')->orWhere('trang_thai', '!=', 'da_huy');
+            })
+            ->when($excludeLlvId, fn ($q) => $q->where('MaLichLamViec', '!=', $excludeLlvId))
+            ->exists();
+    }
+
     /**
      * Trưởng khoa xếp lịch làm việc trực tiếp cho bác sĩ cùng khoa.
      * POST /bacsi/truong-khoa/lich-lam-viec
@@ -1375,6 +1465,10 @@ class DepartmentZoneController extends Controller
             ->where('MaCa', $v['MaCa'])
             ->first();
 
+        if ($this->hasActiveRoomConflict((string) $v['Ngay'], (int) $v['MaCa'], (int) $v['MaPhong'], $exists?->MaLichLamViec)) {
+            return response()->json(['success' => false, 'message' => 'Phòng khám đã có bác sĩ khác trực trong ca này'], 422);
+        }
+
         if ($exists) {
             DB::table('lichlamviec')->where('MaLichLamViec', $exists->MaLichLamViec)->update([
                 'MaPhong' => $v['MaPhong'],
@@ -1398,7 +1492,13 @@ class DepartmentZoneController extends Controller
             'la_truc_le' => 0,
         ]);
 
-        return response()->json(['success' => true, 'message' => 'Đã xếp lịch làm việc cho bác sĩ thành công', 'data' => ['id' => $id]], 201);
+        $slotsCreated = \App\Services\SlotService::generateForSchedule((int) $id, $v['quota_online'] ?? null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Đã xếp lịch làm việc cho bác sĩ thành công (sinh {$slotsCreated} slot)",
+            'data' => ['id' => $id, 'slots_created' => $slotsCreated],
+        ], 201);
     }
 
     /**
@@ -1416,10 +1516,18 @@ class DepartmentZoneController extends Controller
             ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
             ->where('llv.MaLichLamViec', $id)
             ->where('bs.MaKhoa', $doc->MaKhoa)
-            ->first(['llv.MaLichLamViec']);
+            ->first(['llv.MaLichLamViec', 'llv.MaBacSi', 'llv.Ngay', 'llv.MaCa']);
 
         if (!$row) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch làm việc thuộc khoa bạn'], 404);
+        }
+
+        if ((int) $row->MaBacSi === (int) $v['MaBacSi']) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế trùng với bác sĩ hiện tại'], 422);
+        }
+
+        if ($this->hasActiveDoctorConflict((int) $v['MaBacSi'], substr((string) $row->Ngay, 0, 10), (int) $row->MaCa, $id)) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế đã có lịch ở phòng khác trong ca này'], 422);
         }
 
         $booked = DB::table('lichkham')
@@ -1568,16 +1676,11 @@ class DepartmentZoneController extends Controller
             $dateStr = $cursor->toDateString();
             if (in_array($cursor->dayOfWeekIso, $daysWanted, true) && !in_array($dateStr, $holidays, true)) {
                 foreach ($caIds as $maCa) {
-                    $exists = DB::table('lichlamviec')
-                        ->where('MaBacSi', $v['MaBacSi'])
-                        ->whereDate('Ngay', $dateStr)
-                        ->where('MaCa', $maCa)
-                        ->exists();
-                    if ($exists) {
+                    if ($this->hasActiveDoctorConflict((int) $v['MaBacSi'], $dateStr, (int) $maCa) || $this->hasActiveRoomConflict($dateStr, (int) $maCa, (int) $v['MaPhong'])) {
                         $skipped++;
                         continue;
                     }
-                    DB::table('lichlamviec')->insert([
+                    $newId = DB::table('lichlamviec')->insertGetId([
                         'MaBacSi' => $v['MaBacSi'],
                         'Ngay' => $dateStr,
                         'MaCa' => $maCa,
@@ -1587,6 +1690,7 @@ class DepartmentZoneController extends Controller
                         'quota_quay' => 8,
                         'la_truc_le' => 0,
                     ]);
+                    \App\Services\SlotService::generateForSchedule((int) $newId);
                     $created++;
                 }
             }
@@ -1645,15 +1749,10 @@ class DepartmentZoneController extends Controller
             if (in_array($newDate, $holidays, true)) {
                 continue;
             }
-            $exists = DB::table('lichlamviec')
-                ->where('MaBacSi', $row->MaBacSi)
-                ->whereDate('Ngay', $newDate)
-                ->where('MaCa', $row->MaCa)
-                ->exists();
-            if ($exists) {
+            if ($this->hasActiveDoctorConflict((int) $row->MaBacSi, $newDate, (int) $row->MaCa) || $this->hasActiveRoomConflict($newDate, (int) $row->MaCa, (int) $row->MaPhong)) {
                 continue;
             }
-            DB::table('lichlamviec')->insert([
+            $newId = DB::table('lichlamviec')->insertGetId([
                 'MaBacSi' => $row->MaBacSi,
                 'Ngay' => $newDate,
                 'MaCa' => $row->MaCa,
@@ -1664,6 +1763,7 @@ class DepartmentZoneController extends Controller
                 'quota_quay' => $row->quota_quay ?? 8,
                 'la_truc_le' => 0,
             ]);
+            \App\Services\SlotService::generateForSchedule((int) $newId);
             $created++;
         }
 
@@ -1698,10 +1798,18 @@ class DepartmentZoneController extends Controller
             ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
             ->where('llv.MaLichLamViec', $id)
             ->where('bs.MaKhoa', $doc->MaKhoa)
-            ->first(['llv.MaLichLamViec']);
+            ->first(['llv.MaLichLamViec', 'llv.MaBacSi', 'llv.Ngay', 'llv.MaCa']);
 
         if (!$row) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch làm việc thuộc khoa bạn'], 404);
+        }
+
+        if ((int) $row->MaBacSi === (int) $v['MaBacSi']) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế trùng với bác sĩ hiện tại'], 422);
+        }
+
+        if ($this->hasActiveDoctorConflict((int) $v['MaBacSi'], substr((string) $row->Ngay, 0, 10), (int) $row->MaCa, $id)) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế đã có lịch ở phòng khác trong ca này'], 422);
         }
 
         DB::table('lichlamviec')->where('MaLichLamViec', $id)->update([
@@ -1709,7 +1817,9 @@ class DepartmentZoneController extends Controller
             'ghi_chu' => $v['ghi_chu'] ?? 'Trưởng khoa điều chuyển bác sĩ',
         ]);
 
-        return response()->json(['success' => true, 'message' => 'Đã đổi bác sĩ khám thay thế thành công']);
+        $notified = \App\Services\NotificationService::notifyDoctorSwapped($id, (int) $v['MaBacSi'], $v['ghi_chu'] ?? null);
+
+        return response()->json(['success' => true, 'message' => "Đã đổi bác sĩ khám thay thế và thông báo tới {$notified} bệnh nhân"]);
     }
 
     /**
@@ -1727,10 +1837,18 @@ class DepartmentZoneController extends Controller
             ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
             ->where('llv.MaLichLamViec', $id)
             ->where('bs.MaKhoa', $doc->MaKhoa)
-            ->first(['llv.MaLichLamViec']);
+            ->first(['llv.MaLichLamViec', 'llv.MaBacSi', 'llv.Ngay', 'llv.MaCa']);
 
         if (!$row) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch làm việc thuộc khoa bạn'], 404);
+        }
+
+        if ((int) $row->MaBacSi === (int) $v['MaBacSi']) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế trùng với bác sĩ hiện tại'], 422);
+        }
+
+        if ($this->hasActiveDoctorConflict((int) $v['MaBacSi'], substr((string) $row->Ngay, 0, 10), (int) $row->MaCa, $id)) {
+            return response()->json(['success' => false, 'message' => 'Bác sĩ thay thế đã có lịch ở phòng khác trong ca này'], 422);
         }
 
         DB::table('lichlamviec')->where('MaLichLamViec', $id)->update([

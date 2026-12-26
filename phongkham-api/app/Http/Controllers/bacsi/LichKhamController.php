@@ -27,7 +27,7 @@ class LichKhamController extends Controller
         $token = $request->bearerToken();
         if (!$token) return null;
 
-        return DB::table('taikhoan')->where('AccessToken', $token)->first();
+        return \App\Services\TokenSecurityService::findAccountByAccessToken($token);
     }
 
     private function currentDoctorId(Request $request): ?int
@@ -69,7 +69,7 @@ class LichKhamController extends Controller
 
             $query = LichLamViec::where('MaBacSi', $maBacSi)
                 ->with(['caKham', 'phongKham.khoa', 'lichKham' => function($q) {
-                    $q->whereIn('TrangThai', ['confirmed', 'examining', 'cho_ket_qua_xn', 'completed', 'no-show', 'vang_mat']);
+                    $q->whereIn('TrangThai', ['pending', 'confirmed', 'examining', 'cho_ket_qua_xn', 'completed', 'no-show', 'vang_mat']);
                 }, 'lichKham.benhNhan.taiKhoan', 'lichKham.chiTietLichKham.dichVu', 'lichKham.ketLuanKham.benh', 'lichKham.donThuoc.chiTiet.thuoc', 'lichKham.phieuChiDinh.bacSi', 'lichKham.phieuChiDinh.chiTiet.dichVu.khoa']);
 
             if (!empty($validated['ngay_bat_dau'])) {
@@ -603,6 +603,7 @@ class LichKhamController extends Controller
                 'huong_dieu_tri' => 'required|string',
                 'ma_icd10_chinh' => 'nullable|string|max:20',
                 'ngay_tai_kham' => 'nullable|date',
+                'nguon_cap_thuoc' => 'nullable|in:bhyt,tu_tuc_benh_vien,mua_ngoai',
             ]);
 
             $existingKetLuan = KetLuanKham::where('MaLichKham', $validated['ma_lich_kham'])->first();
@@ -656,17 +657,26 @@ class LichKhamController extends Controller
                         ->value('di_ung') ?? ''));
                     $seenThuoc = [];
 
-                    // Xoa don thuoc cu neu co
+                    // Xoa don thuoc cu neu co (chan neu da cap phat)
                     $oldDonThuoc = DonThuoc::where('MaLichKham', $validated['ma_lich_kham'])->first();
                     if ($oldDonThuoc) {
+                        if ($oldDonThuoc->trang_thai === 'da_cap') {
+                            DB::rollBack();
+                            return response()->json([
+                                'success' => false,
+                                'message' => 'Đơn thuốc đã được Dược sĩ cấp phát, không thể sửa hoặc ghi đè',
+                            ], 422);
+                        }
                         CtDonThuoc::where('MaDonThuoc', $oldDonThuoc->MaDonThuoc)->delete();
                         $oldDonThuoc->delete();
                     }
 
+                    $nguonCapThuoc = $validated['nguon_cap_thuoc'] ?? 'tu_tuc_benh_vien';
                     $donThuoc = DonThuoc::create([
                         'MaLichKham' => $validated['ma_lich_kham'],
                         'MaBacSi' => $maBacSi,
                         'NgayKe' => Carbon::now(),
+                        'nguon_cap_thuoc' => $nguonCapThuoc,
                     ]);
 
                     $thuocIds = array_map(fn ($i) => (int) $i['ma_thuoc'], $request->don_thuoc);
@@ -713,9 +723,41 @@ class LichKhamController extends Controller
 
                 DB::commit();
 
+                // Thông báo kết luận & hướng dẫn nhận thuốc theo Nguồn cấp thuốc (UMC Care Bước 5)
+                try {
+                    $patAcc = DB::table('benhnhan')->where('MaBenhNhan', $lichKham->MaBenhNhan)->value('MaTaiKhoan');
+                    if ($patAcc) {
+                        $nguon = $validated['nguon_cap_thuoc'] ?? 'tu_tuc_benh_vien';
+                        $rxMsg = match ($nguon) {
+                            'bhyt' => 'Đơn thuốc BHYT: Vui lòng đến Quầy phát thuốc BHYT nộp mã phiếu để nhận thuốc.',
+                            'mua_ngoai' => 'Đơn thuốc mua ngoài: Đã đồng bộ toa điện tử trên App, bạn đã hoàn tất quy trình khám.',
+                            default => 'Đơn thuốc tự túc tại BV: Bạn có thể thanh toán tiền thuốc qua App → Đến Quầy phát thuốc dịch vụ nhận thuốc.',
+                        };
+                        \App\Services\NotificationService::send(
+                            (int) $patAcc,
+                            'thong_bao_chung',
+                            'Bác sĩ đã hoàn tất khám & xuất đơn thuốc',
+                            "Ca khám #{$validated['ma_lich_kham']} đã có kết luận. " . ($request->has('don_thuoc') && !empty($request->don_thuoc) ? $rxMsg : 'Chúc bạn mau khỏe!')
+                        );
+                    }
+                    if ($request->has('don_thuoc') && !empty($request->don_thuoc) && ($validated['nguon_cap_thuoc'] ?? 'tu_tuc_benh_vien') !== 'mua_ngoai') {
+                        $rxRow = DB::table('donthuoc')->where('MaLichKham', $validated['ma_lich_kham'])->whereNull('deleted_at')->orderByDesc('MaDonThuoc')->first(['MaDonThuoc']);
+                        $rxLabel = ($validated['nguon_cap_thuoc'] ?? 'tu_tuc_benh_vien') === 'bhyt' ? 'BHYT (chuẩn bị ngay)' : 'Dịch vụ (chờ BN thanh toán)';
+                        if ($rxRow) {
+                            \App\Services\NotificationService::sendToRole(
+                                'duocsi',
+                                'don_thuoc_moi',
+                                "Đơn thuốc mới #DT{$rxRow->MaDonThuoc}",
+                                "Bác sĩ vừa kê đơn #DT{$rxRow->MaDonThuoc} (Lịch #{$validated['ma_lich_kham']}) • {$rxLabel}."
+                            );
+                        }
+                    }
+                } catch (\Throwable $e) {
+                }
+
                 return response()->json([
                     'success' => true,
-                    'message' => 'Ket luan kham va ke don thanh cong',
+                    'message' => 'Kết luận khám và kê đơn thành công',
                     'data' => $ketLuan,
                     'canh_bao_ke_don' => $canhBaoKeDon,
                 ]);
@@ -848,7 +890,51 @@ class LichKhamController extends Controller
                     ->whereIn('TrangThai', ['confirmed', 'examining'])
                     ->update(['TrangThai' => 'cho_ket_qua_xn']);
 
+                // UMC Care Bước 4: Tự động tạo hóa đơn Cận lâm sàng để bệnh nhân thanh toán trực tuyến trên App
+                $maBenhNhanCls = DB::table('lichkham')->where('MaLichKham', $validated['ma_lich_kham'])->value('MaBenhNhan');
+                $clsIds = array_map(fn ($i) => (int) $i['ma_dich_vu'], $validated['dich_vu']);
+                $clsServices = DB::table('dichvu')->whereIn('MaDichVu', $clsIds)->get(['MaDichVu', 'TenDichVu', 'Gia']);
+                $clsTotal = $clsServices->sum(fn ($s) => (float) ($s->Gia ?? 0));
+                if ($maBenhNhanCls && $clsTotal > 0) {
+                    $maHdCls = DB::table('hoadon')->insertGetId([
+                        'MaBenhNhan' => $maBenhNhanCls,
+                        'MaLichKham' => $validated['ma_lich_kham'],
+                        'LoaiHoaDon' => 'can_lam_sang',
+                        'TongTien' => $clsTotal,
+                        'GiamBHYT' => 0,
+                        'SoTienPhaiTra' => $clsTotal,
+                        'TrangThai' => 'pending',
+                        'NgayTao' => Carbon::now(),
+                    ]);
+                    foreach ($clsServices as $sv) {
+                        $gia = (float) ($sv->Gia ?? 0);
+                        DB::table('ct_hoadon')->insert([
+                            'MaHoaDon' => $maHdCls,
+                            'Loai' => 'xet_nghiem',
+                            'MaThamChieu' => $sv->MaDichVu,
+                            'TenHienThi' => $sv->TenDichVu,
+                            'SoLuong' => 1,
+                            'DonGia' => $gia,
+                            'ThanhTien' => $gia,
+                        ]);
+                    }
+                }
+
                 DB::commit();
+
+                try {
+                    $patAcc = $maBenhNhanCls ? DB::table('benhnhan')->where('MaBenhNhan', $maBenhNhanCls)->value('MaTaiKhoan') : null;
+                    if ($patAcc) {
+                        \App\Services\NotificationService::send(
+                            (int) $patAcc,
+                            'thong_bao_chung',
+                            'Có chỉ định Cận lâm sàng mới',
+                            "Ca khám #{$validated['ma_lich_kham']} có chỉ định Cận lâm sàng. Vui lòng mở mục Thanh toán viện phí trên App để thanh toán online trước khi đến phòng chức năng."
+                        );
+                    }
+                } catch (\Throwable $e) {
+                }
+
                 AuditLogger::log('create', 'phieuchidinh', $phieu->MaPhieu, null, $phieu->toArray(), $request);
                 return response()->json(['success' => true, 'message' => 'Tao phieu chi dinh thanh cong', 'data' => $phieu]);
             } catch (\Exception $e) {
@@ -889,11 +975,11 @@ class LichKhamController extends Controller
             }
 
             if (!empty($validated['ngay_bat_dau'])) {
-                $query->whereDate('NgayChiDinh', '>=', $validated['ngay_bat_dau']);
+                $query->where('NgayChiDinh', '>=', $validated['ngay_bat_dau'] . ' 00:00:00');
             }
 
             if (!empty($validated['ngay_ket_thuc'])) {
-                $query->whereDate('NgayChiDinh', '<=', $validated['ngay_ket_thuc']);
+                $query->where('NgayChiDinh', '<=', $validated['ngay_ket_thuc'] . ' 23:59:59');
             }
 
             $phieus = $query->orderBy('NgayChiDinh', 'desc')->get()->map(function ($phieu) {
@@ -1118,8 +1204,13 @@ class LichKhamController extends Controller
                 ->get()
                 ->map(fn($r) => (array)$r + ['Loai' => 'dich_vu']);
 
-            // 2. Dịch vụ xét nghiệm từ phiếu chỉ định (đã hoàn thành)
-            $xetNghiem = DB::table('phieuchidinh as pc')
+            // 2. Dịch vụ xét nghiệm từ phiếu chỉ định (loại trừ nếu đã có hóa đơn can_lam_sang riêng)
+            $hasClsInvoice = DB::table('hoadon')
+                ->where('MaLichKham', $maLichKham)
+                ->where('LoaiHoaDon', 'can_lam_sang')
+                ->whereNull('deleted_at')
+                ->exists();
+            $xetNghiem = $hasClsInvoice ? collect() : DB::table('phieuchidinh as pc')
                 ->join('chitietphieuchidinh as ctpc', 'pc.MaPhieu', '=', 'ctpc.MaPhieu')
                 ->join('dichvu as dv', 'ctpc.MaDichVu', '=', 'dv.MaDichVu')
                 ->where('pc.MaLichKham', $maLichKham)
@@ -1134,17 +1225,19 @@ class LichKhamController extends Controller
                 ->get()
                 ->map(fn($r) => (array)$r + ['Loai' => 'xet_nghiem']);
 
-            // 3. Thuốc từ đơn thuốc
+            // 3. Thuốc từ đơn thuốc (chỉ tính tiền tại BV nếu không phải mua_ngoai)
             $thuoc = DB::table('donthuoc as dt')
                 ->join('ct_donthuoc as ctdt', 'dt.MaDonThuoc', '=', 'ctdt.MaDonThuoc')
                 ->join('thuoc as t', 'ctdt.MaThuoc', '=', 't.MaThuoc')
                 ->where('dt.MaLichKham', $maLichKham)
+                ->whereRaw("COALESCE(dt.nguon_cap_thuoc, 'tu_tuc_benh_vien') != 'mua_ngoai'")
                 ->select(
                     'ctdt.MaThuoc as MaThamChieu',
                     't.TenThuoc as TenHienThi',
                     'ctdt.SoLuong',
                     't.Gia as DonGia',
-                    DB::raw('ctdt.SoLuong * t.Gia as ThanhTien')
+                    DB::raw('ctdt.SoLuong * t.Gia as ThanhTien'),
+                    DB::raw('COALESCE(t.duoc_bhyt_chi_tra, 1) as duoc_bhyt_chi_tra')
                 )
                 ->get()
                 ->map(fn($r) => (array)$r + ['Loai' => 'thuoc']);
@@ -1158,14 +1251,40 @@ class LichKhamController extends Controller
                 return;
             }
 
-            $tongTien = $tatCaChiTiet->sum('ThanhTien');
+            $tongTien = (float) $tatCaChiTiet->sum('ThanhTien');
 
-            // Xóa hoá đơn cũ nếu có (khi bác sĩ kết luận lại)
-            $hoaDonCu = DB::table('hoadon')->where('MaLichKham', $maLichKham)->first();
+            // Chỉ xóa hoá đơn khám ngoại trú CHƯA thanh toán (không xóa hóa đơn đã paid hoặc hóa đơn CLS riêng)
+            $hoaDonCu = DB::table('hoadon')
+                ->where('MaLichKham', $maLichKham)
+                ->where('LoaiHoaDon', 'khám_ngoại_trú')
+                ->where('TrangThai', 'pending')
+                ->whereNull('deleted_at')
+                ->first();
             if ($hoaDonCu) {
                 DB::table('ct_hoadon')->where('MaHoaDon', $hoaDonCu->MaHoaDon)->delete();
                 DB::table('hoadon')->where('MaHoaDon', $hoaDonCu->MaHoaDon)->delete();
             }
+
+            // Khấu trừ tiền cọc đã đóng (tránh trừ trùng nếu đã có hóa đơn paid trừ cọc trước đó)
+            $lichKhamRow = DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
+            $alreadyDeducted = DB::table('hoadon')
+                ->where('MaLichKham', $maLichKham)
+                ->where('LoaiHoaDon', 'khám_ngoại_trú')
+                ->where('TrangThai', 'paid')
+                ->where('da_coc', '>', 0)
+                ->whereNull('deleted_at')
+                ->exists();
+            $daCoc = 0.0;
+            if (
+                !$alreadyDeducted &&
+                $lichKhamRow &&
+                in_array($lichKhamRow->trang_thai_coc ?? null, ['da_coc', 'da_thu'], true) &&
+                (float) ($lichKhamRow->tien_coc ?? 0) > 0
+            ) {
+                $daCoc = min((float) $lichKhamRow->tien_coc, $tongTien);
+            }
+            $soTienPhaiTra = max(0.0, round($tongTien - $daCoc, 2));
+            $trangThaiHd = $soTienPhaiTra <= 0 ? 'paid' : 'pending';
 
             $maHoaDon = DB::table('hoadon')->insertGetId([
                 'MaBenhNhan' => $maBenhNhan,
@@ -1173,8 +1292,9 @@ class LichKhamController extends Controller
                 'LoaiHoaDon' => 'khám_ngoại_trú',
                 'TongTien' => $tongTien,
                 'GiamBHYT' => 0,
-                'SoTienPhaiTra' => $tongTien,
-                'TrangThai' => 'pending',
+                'da_coc' => $daCoc,
+                'SoTienPhaiTra' => $soTienPhaiTra,
+                'TrangThai' => $trangThaiHd,
                 'NgayTao' => Carbon::now(),
             ]);
 
@@ -1187,6 +1307,7 @@ class LichKhamController extends Controller
                     'SoLuong' => $item['SoLuong'],
                     'DonGia' => $item['DonGia'],
                     'ThanhTien' => $item['ThanhTien'],
+                    'duoc_bhyt_chi_tra' => (int) ($item['duoc_bhyt_chi_tra'] ?? 1),
                 ]);
             }
         } catch (\Exception $e) {
@@ -1354,11 +1475,11 @@ class LichKhamController extends Controller
     public function getAllInvoicesToday(Request $request)
     {
         try {
-            $today = Carbon::today();
+            $todayStr = Carbon::today()->toDateString();
 
             $invoices = DB::table('hoadon as hd')
                 ->leftJoin('benhnhan as bn', 'hd.MaBenhNhan', '=', 'bn.MaBenhNhan')
-                ->whereDate('hd.NgayTao', $today)
+                ->whereBetween('hd.NgayTao', [$todayStr . ' 00:00:00', $todayStr . ' 23:59:59'])
                 ->select(
                     'hd.MaHoaDon',
                     'hd.MaBenhNhan',
@@ -1538,7 +1659,7 @@ class LichKhamController extends Controller
             ->where('llv.MaBacSi', $maBacSi)
             ->whereNull('p.deleted_at')
             ->where('ct.TrangThai', 'completed')
-            ->whereDate('ct.NgayCoKetQua', today()->toDateString())
+            ->whereBetween('ct.NgayCoKetQua', [today()->toDateString() . ' 00:00:00', today()->toDateString() . ' 23:59:59'])
             ->select(
                 'ct.MaChiTietPhieu',
                 'ct.MaPhieu',

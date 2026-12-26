@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../services/hospital_api_service.dart';
 import '../../services/hospital_print_service.dart';
+import '../../widgets/qr_code_box.dart';
 import 'vnpay_payment_view.dart';
 
 class HoaDonCuaToiView extends StatefulWidget {
@@ -140,8 +141,10 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
 
   String _paymentMethodLabel(String? raw) {
     switch ((raw ?? '').toLowerCase()) {
+      case 'payos':
+        return 'PayOS (VietQR)';
       case 'vnpay':
-        return 'VNPay';
+        return 'VNPay / PayOS';
       case 'vietqr':
         return 'VietQR';
       case 'chuyen_khoan':
@@ -216,9 +219,9 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
           final inv = Map<String, dynamic>.from(e);
           return {
             ...inv,
-            'NgayTaoDate': inv['NgayTao'] is String
-                ? DateTime.tryParse(inv['NgayTao'] as String)
-                : (inv['NgayTao'] as DateTime?),
+            'NgayTaoDate': inv['NgayTao'] is DateTime
+                ? inv['NgayTao'] as DateTime
+                : DateTime.tryParse(inv['NgayTao']?.toString() ?? ''),
             'ChiTiet': (inv['ChiTiet'] as List?)
                     ?.whereType<Map>()
                     .map((item) => Map<String, dynamic>.from(item))
@@ -273,7 +276,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
               children: [
                 CircularProgressIndicator(color: _brandBlue),
                 SizedBox(height: 12),
-                Text('Đang khởi tạo cổng VNPay...',
+                Text('Đang khởi tạo cổng PayOS...',
                     style: TextStyle(fontWeight: FontWeight.w700, color: _ink)),
               ],
             ),
@@ -283,7 +286,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
     );
 
     try {
-      final res = await HospitalApiService.post('/vnpay/create-payment', {
+      final res = await HospitalApiService.post('/payos/create-payment', {
         'maHoaDon': maHoaDon.toString(),
         'soTien': amount,
         if (kIsWeb) 'app_return_url': Uri.base.origin,
@@ -298,22 +301,22 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
 
       if (res['success'] == true) {
         final paymentUrl = res['data']?['payment_url']?.toString() ?? '';
-        final serverAmount = _toDouble(res['data']?['SoTien'] ?? amount);
+        final orderCode = res['data']?['orderCode']?.toString();
+        final qrCode = res['data']?['qrCode']?.toString();
+        final serverAmount = _toDouble(res['data']?['amount'] ?? res['data']?['SoTien'] ?? amount);
         if (paymentUrl.isEmpty) {
-          throw Exception('Không nhận được liên kết thanh toán VNPay');
+          throw Exception('Không nhận được liên kết thanh toán PayOS');
         }
-        final result = await Navigator.push<bool>(
+        final result = await showPayosQrModal(
           context,
-          MaterialPageRoute(
-            builder: (_) => VNPayPaymentView(
-              paymentUrl: paymentUrl,
-              maHoaDon: maHoaDon.toString(),
-              soTien: serverAmount,
-              loaiHoaDon:
-                  _invoiceTypeLabel(inv['LoaiHoaDon']?.toString() ?? ''),
-              tenBenhNhan: inv['TenBenhNhan']?.toString(),
-            ),
-          ),
+          paymentUrl: paymentUrl,
+          maHoaDon: maHoaDon.toString(),
+          orderCode: orderCode,
+          qrCode: qrCode,
+          soTien: serverAmount,
+          loaiHoaDon:
+              _invoiceTypeLabel(inv['LoaiHoaDon']?.toString() ?? ''),
+          tenBenhNhan: inv['TenBenhNhan']?.toString(),
         );
         if (!mounted) return;
         await _loadInvoices();
@@ -330,7 +333,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
           SnackBar(
             content: Text(
               res['message']?.toString() ??
-                  'Không thể tạo liên kết thanh toán VNPay',
+                  'Không thể tạo liên kết thanh toán PayOS',
             ),
             backgroundColor: const Color(0xFFDC2626),
           ),
@@ -356,9 +359,12 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
   }
 
   Future<void> _openVietQrSheet(Map<String, dynamic> inv) async {
+    if (_creatingPayment) return;
     final maHoaDon = int.tryParse(inv['MaHoaDon']?.toString() ?? '') ?? 0;
     if (maHoaDon <= 0) return;
 
+    setState(() => _creatingPayment = true);
+    bool dialogOpen = true;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -369,10 +375,14 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
 
     try {
       final res = await HospitalApiService.post('/benhnhan/vietqr/tao-ma', {
-        'MaHoaDon': maHoaDon,
+        'ma_hoa_don': maHoaDon,
       });
       if (!mounted) return;
-      Navigator.pop(context);
+      if (dialogOpen) {
+        dialogOpen = false;
+        Navigator.pop(context);
+      }
+      setState(() => _creatingPayment = false);
 
       if (res['success'] != true || res['data'] is! Map) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -386,8 +396,10 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
 
       final qr = Map<String, dynamic>.from(res['data'] as Map);
       final qrUrl = qr['qr_image_url']?.toString() ?? '';
+      final qrPayload = qr['qr_payload']?.toString() ?? '';
       final bank = qr['bank_name']?.toString() ??
           qr['bank_code']?.toString() ??
+          qr['bank_id']?.toString() ??
           'Ngân hàng';
       final accountNo = qr['account_no']?.toString() ?? '—';
       final accountName = qr['account_name']?.toString() ?? '—';
@@ -398,7 +410,8 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (ctx) => Center(
+        builder: (ctx) => Align(
+          alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Container(
@@ -458,7 +471,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      if (qrUrl.isNotEmpty)
+                      if (qrUrl.isNotEmpty || qrPayload.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -468,18 +481,37 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
-                            child: Image.network(
-                              qrUrl,
-                              height: 220,
-                              width: 220,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const SizedBox(
-                                height: 120,
-                                child: Center(
-                                  child: Text('Không tải được ảnh QR'),
-                                ),
-                              ),
-                            ),
+                            child: (!kIsWeb && qrUrl.isNotEmpty) || qrPayload.isEmpty
+                                ? Image.network(
+                                    qrUrl,
+                                    height: 220,
+                                    width: 220,
+                                    fit: BoxFit.contain,
+                                    cacheWidth: 480,
+                                    gaplessPlayback: true,
+                                    loadingBuilder: (_, child, progress) {
+                                      if (progress == null) return child;
+                                      return const SizedBox(
+                                        height: 220,
+                                        width: 220,
+                                        child: Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: _brandBlue,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    errorBuilder: (_, _, _) => qrPayload.isNotEmpty
+                                        ? QrCodeBox(data: qrPayload, size: 180)
+                                        : const SizedBox(
+                                            height: 120,
+                                            child: Center(
+                                              child: Text('Không tải được ảnh QR'),
+                                            ),
+                                          ),
+                                  )
+                                : QrCodeBox(data: qrPayload, size: 180),
                           ),
                         ),
                       const SizedBox(height: 16),
@@ -515,7 +547,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Sau khi chuyển khoản thành công, Thu ngân sẽ đối soát hoặc bạn bấm "Tải lại" để cập nhật trạng thái.',
+                                'Sau khi chuyển khoản thành công, Thu ngân sẽ đối soát hoặc bạn bấm "Đã chuyển khoản" để cập nhật trạng thái.',
                                 style: TextStyle(
                                     fontSize: 11.5, color: _brandDark),
                               ),
@@ -568,7 +600,11 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
       );
     } catch (e) {
       if (!mounted) return;
-      Navigator.pop(context);
+      if (dialogOpen) {
+        dialogOpen = false;
+        Navigator.pop(context);
+      }
+      setState(() => _creatingPayment = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -680,7 +716,8 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Center(
+      builder: (ctx) => Align(
+        alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
           child: Container(
@@ -1097,7 +1134,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                                   icon: const Icon(Icons.payment_rounded,
                                       size: 18),
                                   label: const Text(
-                                    'Thanh toán VNPay',
+                                    'Thanh toán PayOS',
                                     style:
                                         TextStyle(fontWeight: FontWeight.w800),
                                   ),
@@ -1279,7 +1316,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                                     ),
                                   ),
                                   Text(
-                                    'Đồng bộ trực tiếp với Thu ngân & VNPay',
+                                    'Đồng bộ trực tiếp với Thu ngân & PayOS',
                                     style: TextStyle(
                                       color: Colors.white70,
                                       fontSize: 11.5,
@@ -1487,6 +1524,8 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                                     ],
                                   )
                                 : ListView.builder(
+                                    keyboardDismissBehavior:
+                                        ScrollViewKeyboardDismissBehavior.onDrag,
                                     padding: const EdgeInsets.fromLTRB(
                                         14, 4, 14, 24),
                                     itemCount: filtered.length,
@@ -1558,6 +1597,28 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
     final remaining = _remainingAmount(inv);
     final displayAmount = isPartial ? remaining : _toDouble(inv['SoTienPhaiTra']);
     final details = List<Map<String, dynamic>>.from(inv['ChiTiet'] ?? []);
+    final daCoc = _toDouble(inv['da_coc']);
+    final invLoai = inv['LoaiHoaDon']?.toString().toLowerCase() ?? '';
+    bool isDrugDetail(Map<String, dynamic> d) {
+      final loai = d['Loai']?.toString().toLowerCase() ?? '';
+      return loai == 'thuoc' ||
+          loai.contains('thuoc') ||
+          d['MaThuoc'] != null ||
+          (invLoai.contains('thuoc') && loai != 'dich_vu' && loai != 'kham' && loai != 'dat_coc');
+    }
+    final tienKham = details
+        .where((d) => !isDrugDetail(d) && (d['Loai'] == 'dich_vu' || d['Loai'] == 'kham'))
+        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
+    final tienThuoc = details
+        .where(isDrugDetail)
+        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
+    final tienPhatSinh = details
+        .where((d) =>
+            !isDrugDetail(d) &&
+            d['Loai'] != 'dich_vu' &&
+            d['Loai'] != 'kham' &&
+            d['Loai'] != 'dat_coc')
+        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
     final doctor = (inv['TenBacSi']?.toString() ?? '').trim();
     final method = inv['PhuongThucGanNhat']?.toString();
 
@@ -1674,7 +1735,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                     ),
                 ],
               ),
-              if (details.isNotEmpty) ...[
+              if (details.isNotEmpty || daCoc > 0 || bhytGiam > 0) ...[
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
@@ -1684,22 +1745,71 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                     color: _bg,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Text(
-                    details
-                            .take(2)
-                            .map((d) =>
-                                d['TenHienThi']?.toString() ?? 'Dịch vụ')
-                            .join(' • ') +
-                        (details.length > 2
-                            ? ' (+${details.length - 2} mục)'
-                            : ''),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF334E68),
-                      fontWeight: FontWeight.w500,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (details.isNotEmpty)
+                        Text(
+                          details
+                                  .take(2)
+                                  .map((d) =>
+                                      d['TenHienThi']?.toString() ?? 'Dịch vụ')
+                                  .join(' • ') +
+                              (details.length > 2
+                                  ? ' (+${details.length - 2} mục)'
+                                  : ''),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334E68),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      if (tienKham > 0 ||
+                          tienThuoc > 0 ||
+                          tienPhatSinh > 0 ||
+                          daCoc > 0 ||
+                          bhytGiam > 0) ...[
+                        if (details.isNotEmpty) const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          children: [
+                            if (tienKham > 0)
+                              Text('Khám: ${_vnd(tienKham)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _ink)),
+                            if (tienThuoc > 0)
+                              Text('Thuốc: ${_vnd(tienThuoc)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF7E22CE))),
+                            if (tienPhatSinh > 0)
+                              Text('Phát sinh/CLS: ${_vnd(tienPhatSinh)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0369A1))),
+                            if (daCoc > 0)
+                              Text('Đã cọc: -${_vnd(daCoc)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFB45309))),
+                            if (bhytGiam > 0)
+                              Text('BHYT: -${_vnd(bhytGiam)}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0F766E))),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -1768,7 +1878,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                     FilledButton.icon(
                       onPressed: () => _payWithVnPay(inv),
                       icon: const Icon(Icons.payment_rounded, size: 15),
-                      label: const Text('VNPay',
+                      label: const Text('PayOS',
                           style: TextStyle(
                               fontSize: 12.5, fontWeight: FontWeight.w800)),
                       style: FilledButton.styleFrom(

@@ -1,10 +1,7 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:intl/intl.dart';
-import 'package:phongkhamfy/controllers/profile_controller.dart';
-import 'package:phongkhamfy/widgets/loading_view.dart';
-import 'package:phongkhamfy/theme/app_theme.dart';
+import '../../services/hospital_api_service.dart';
+import '../../widgets/actor_avatar_button.dart';
 
 class EditProfileView extends StatefulWidget {
   const EditProfileView({super.key});
@@ -14,421 +11,565 @@ class EditProfileView extends StatefulWidget {
 }
 
 class _EditProfileViewState extends State<EditProfileView> {
-  final controller = Get.put(ProfileController());
+  static const Color _bg = Color(0xFFF3F6FA);
+  static const Color _brandDark = Color(0xFF072E54);
+  static const Color _brandBlue = Color(0xFF0A4D7C);
+  static const Color _brandTeal = Color(0xFF0E7C94);
+  static const Color _ink = Color(0xFF102A43);
+  static const Color _muted = Color(0xFF627D98);
+
+  static const List<String> _genders = ['Nam', 'Nữ', 'Khác'];
+  static const List<String> _bloodTypes = [
+    'O+',
+    'A+',
+    'B+',
+    'AB+',
+    'O-',
+    'A-',
+    'B-',
+    'AB-',
+  ];
+
   final _formKey = GlobalKey<FormState>();
+  final _hoCtrl = TextEditingController();
+  final _tenCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _sdtLienHeCtrl = TextEditingController();
+  final _cccdCtrl = TextEditingController();
+  final _bhytCtrl = TextEditingController();
+  final _diachiCtrl = TextEditingController();
+  final _diUngCtrl = TextEditingController();
+  final _khanTenCtrl = TextEditingController();
+  final _khanSdtCtrl = TextEditingController();
 
-  late TextEditingController _hoController;
-  late TextEditingController _tenController;
-  late TextEditingController _emailController;
-  late TextEditingController _cccdController;
-  late TextEditingController _diachiController;
-  late TextEditingController _bhytController;
-  
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  String _accountPhone = '';
+  String _maSoKham = '';
+  bool _isIdentityLocked = false;
   String? _gioiTinh;
+  String? _nhomMau;
   DateTime? _ngaySinh;
-  StreamSubscription? _profileSub;
-
-  bool get _isIdentityLocked {
-    final p = controller.profile.value?['BenhNhan'];
-    if (p is Map) {
-      final cccd = p['cccd']?.toString().trim() ?? '';
-      return cccd.isNotEmpty;
-    }
-    return false;
-  }
 
   @override
   void initState() {
     super.initState();
-    _initControllers();
-    controller.getProfile();
-    
-    // Lắng nghe sự thay đổi của profile để cập nhật controller
-    _profileSub = controller.profile.listen((p) {
-      if (mounted) {
-        setState(() {
-          _updateControllerValues();
-        });
-      }
-    });
-  }
-
-  void _initControllers() {
-    _hoController = TextEditingController();
-    _tenController = TextEditingController();
-    _emailController = TextEditingController();
-    _cccdController = TextEditingController();
-    _diachiController = TextEditingController();
-    _bhytController = TextEditingController();
-    _updateControllerValues();
-  }
-
-  void _updateControllerValues() {
-    final p = controller.profile.value?['BenhNhan'] ?? {};
-    final account = controller.profile.value ?? {};
-    
-    _hoController.text = p['ho']?.toString() ?? '';
-    _tenController.text = p['ten']?.toString() ?? '';
-    _emailController.text = account['email']?.toString() ?? '';
-    _cccdController.text = p['cccd']?.toString() ?? '';
-    _diachiController.text = p['diachi']?.toString() ?? '';
-    _bhytController.text = p['BHYT']?.toString() ?? '';
-    
-    _gioiTinh = p['gioitinh']?.toString();
-    _ngaySinh = p['ngaysinh'] != null
-        ? DateTime.tryParse(p['ngaysinh'].toString())
-        : null;
+    _loadProfile();
   }
 
   @override
   void dispose() {
-    _profileSub?.cancel();
-    _hoController.dispose();
-    _tenController.dispose();
-    _emailController.dispose();
-    _cccdController.dispose();
-    _diachiController.dispose();
-    _bhytController.dispose();
+    _hoCtrl.dispose();
+    _tenCtrl.dispose();
+    _emailCtrl.dispose();
+    _sdtLienHeCtrl.dispose();
+    _cccdCtrl.dispose();
+    _bhytCtrl.dispose();
+    _diachiCtrl.dispose();
+    _diUngCtrl.dispose();
+    _khanTenCtrl.dispose();
+    _khanSdtCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _selectDate() async {
+  String _initials() {
+    final full = '${_hoCtrl.text} ${_tenCtrl.text}'.trim();
+    if (full.isEmpty) return 'BN';
+    final parts = full.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await HospitalApiService.get('/profile');
+      if (!mounted) return;
+      if (res['success'] == true && res['data'] is Map) {
+        final data = Map<String, dynamic>.from(res['data'] as Map);
+        final bn = data['BenhNhan'] is Map
+            ? Map<String, dynamic>.from(data['BenhNhan'] as Map)
+            : <String, dynamic>{};
+
+        final cccd = (bn['cccd']?.toString() ?? '').trim();
+        final gender = (bn['gioitinh']?.toString() ?? '').trim();
+        final blood = (bn['nhom_mau']?.toString() ?? '').trim();
+
+        setState(() {
+          _accountPhone = (data['sdt']?.toString() ?? '').trim();
+          _maSoKham = (bn['ma_so_kham']?.toString() ?? '').trim();
+          _isIdentityLocked = cccd.isNotEmpty;
+
+          _hoCtrl.text = (bn['ho']?.toString() ?? '').trim();
+          _tenCtrl.text = (bn['ten']?.toString() ?? '').trim();
+          _emailCtrl.text = (data['email']?.toString() ?? '').trim();
+          _sdtLienHeCtrl.text = (bn['sdt_lien_he']?.toString() ?? _accountPhone).trim();
+          _cccdCtrl.text = cccd;
+          _bhytCtrl.text = (bn['BHYT']?.toString() ?? '').trim();
+          _diachiCtrl.text = (bn['diachi']?.toString() ?? '').trim();
+          _diUngCtrl.text = (bn['tien_su_di_ung']?.toString() ?? '').trim();
+          _khanTenCtrl.text = (bn['nguoi_lien_he_khan']?.toString() ?? '').trim();
+          _khanSdtCtrl.text = (bn['sdt_khan_cap']?.toString() ?? '').trim();
+
+          _gioiTinh = _genders.contains(gender) ? gender : null;
+          _nhomMau = _bloodTypes.contains(blood) ? blood : null;
+          _ngaySinh = bn['ngaysinh'] != null
+              ? DateTime.tryParse(bn['ngaysinh'].toString())
+              : null;
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _error = res['message']?.toString() ?? 'Không tải được hồ sơ cá nhân';
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Lỗi kết nối: ${e.toString().replaceFirst('Exception: ', '')}';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _pickDob() async {
+    if (_isIdentityLocked) return;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _ngaySinh ?? DateTime(2000),
+      initialDate: _ngaySinh ?? DateTime(1995, 1, 1),
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(primary: AppColors.primary),
-          ),
-          child: child!,
-        );
-      },
     );
-
+    if (!mounted) return;
     if (picked != null) {
       setState(() => _ngaySinh = picked);
     }
   }
 
-  void _onSave() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _onSave() async {
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
 
-    final data = {
-      'ho': _hoController.text.trim(),
-      'ten': _tenController.text.trim(),
-      'email': _emailController.text.trim(),
-      'ngaysinh': _ngaySinh != null ? DateFormat('yyyy-MM-dd').format(_ngaySinh!) : null,
-      'gioitinh': _gioiTinh,
-      'cccd': _cccdController.text.trim(),
-      'diachi': _diachiController.text.trim(),
-      'BHYT': _bhytController.text.trim(),
-    };
-
-    final success = await controller.updateProfile(data);
-    if (success) {
+    try {
+      final res = await HospitalApiService.post('/profile/update', {
+        'ho': _hoCtrl.text.trim(),
+        'ten': _tenCtrl.text.trim(),
+        'email': _emailCtrl.text.trim(),
+        'sdt_lien_he': _sdtLienHeCtrl.text.trim(),
+        'ngaysinh': _ngaySinh != null ? DateFormat('yyyy-MM-dd').format(_ngaySinh!) : null,
+        'gioitinh': _gioiTinh,
+        'cccd': _cccdCtrl.text.trim(),
+        'BHYT': _bhytCtrl.text.trim(),
+        'diachi': _diachiCtrl.text.trim(),
+        'nhom_mau': _nhomMau,
+        'tien_su_di_ung': _diUngCtrl.text.trim(),
+        'nguoi_lien_he_khan': _khanTenCtrl.text.trim(),
+        'sdt_khan_cap': _khanSdtCtrl.text.trim(),
+      });
       if (!mounted) return;
-      
-      await showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
+      setState(() => _saving = false);
+
+      if (res['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'Cập nhật thông tin cá nhân thành công'),
+            backgroundColor: const Color(0xFF0F766E),
+          ),
+        );
+        Navigator.pop(context, true);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'Cập nhật thất bại'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lỗi lưu hồ sơ: ${e.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
+  InputDecoration _decor(String label, IconData icon, {bool locked = false, String? hint}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: const TextStyle(fontSize: 13, color: _muted),
+      hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+      prefixIcon: Icon(icon, size: 19, color: locked ? _muted : _brandBlue),
+      suffixIcon: locked ? const Icon(Icons.lock_outline_rounded, size: 16, color: _muted) : null,
+      filled: true,
+      fillColor: locked ? const Color(0xFFE2E8F0).withValues(alpha: 0.55) : _bg,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFD9E2EC)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFD9E2EC)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _brandBlue, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _sectionCard(String title, IconData icon, List<Widget> children) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 64),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'Thành công!',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Thông tin cá nhân của bạn đã được cập nhật thành công.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 14),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
+              Icon(icon, size: 18, color: _brandBlue),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _ink),
               ),
             ],
           ),
-        ),
-      );
-      
-      Get.back();
-    }
+          const SizedBox(height: 14),
+          ...children,
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: iosAppBar(
-        title: 'Thông tin cá nhân',
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-          onPressed: () => Get.back(),
-        ),
-      ),
-      body: Obx(() {
-        if (controller.isLoading.value) {
-          return const LoadingView(
-            message: 'Đang tải hồ sơ...',
-            isOverlay: false,
-          );
-        }
+    final fullName = '${_hoCtrl.text} ${_tenCtrl.text}'.trim();
 
-        return Stack(
-          children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                          Center(
-                            child: Stack(
+    return Scaffold(
+      backgroundColor: _bg,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            children: [
+              // Curved ocean-teal header
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [_brandDark, _brandBlue, _brandTeal],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 12, 18),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                            ),
+                            const Expanded(
+                              child: Text(
+                                'Thông tin cá nhân',
+                                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: _loadProfile,
+                              tooltip: 'Làm mới',
+                              icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                            ),
+                          ],
+                        ),
+                        if (!_loading && _error == null) ...[
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(color: AppColors.primary.withValues(alpha: 0.1), blurRadius: 20, offset: const Offset(0, 10)),
-                                    ],
-                                  ),
-                                  child: const CircleAvatar(
-                                    radius: 50,
-                                    backgroundColor: AppColors.fill,
-                                    child: Icon(Icons.person_rounded, size: 50, color: AppColors.separator),
-                                  ),
+                                ActorAvatarButton(
+                                  size: 54,
+                                  fallbackInitials: _initials(),
+                                  accentColor: _brandBlue,
                                 ),
-                                Positioned(
-                                  bottom: 0,
-                                  right: 0,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(color: AppColors.primary, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-                                    child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 18),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        fullName.isNotEmpty ? fullName : 'Bệnh nhân MediCore',
+                                        style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (_maSoKham.isNotEmpty) _headerPill(_maSoKham),
+                                          if (_accountPhone.isNotEmpty) _headerPill('TK: $_accountPhone'),
+                                          if (_isIdentityLocked) _headerPill('Đã xác thực CCCD'),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 24),
-                          if (_isIdentityLocked) ...[
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: AppColors.infoBg,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: AppColors.primary.withValues(alpha: 0.25),
-                                ),
-                              ),
-                              child: const Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: _brandBlue))
+                    : _error != null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.verified_user_rounded, color: AppColors.primary, size: 20),
-                                  SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      'Hồ sơ đã định danh theo CCCD. Bạn chỉ có thể tự cập nhật Email, Địa chỉ và Số thẻ BHYT. Nếu cần sửa Họ tên, Ngày sinh, Giới tính hoặc CCCD, vui lòng mang CCCD gốc đến quầy Lễ tân.',
-                                      style: TextStyle(fontSize: 12.5, color: AppColors.primary, height: 1.35),
-                                    ),
+                                  Text(_error!, textAlign: TextAlign.center),
+                                  const SizedBox(height: 12),
+                                  FilledButton(
+                                    onPressed: _loadProfile,
+                                    style: FilledButton.styleFrom(backgroundColor: _brandBlue),
+                                    child: const Text('Thử lại'),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 20),
-                          ],
-                          _buildSectionHeader('Thông tin cơ bản'),
-                          const SizedBox(height: 16),
-                          _panel(
-                            child: Column(
+                          )
+                        : Form(
+                            key: _formKey,
+                            child: ListView(
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(child: _textField(_hoController, 'Họ', Icons.person_outline, locked: _isIdentityLocked)),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: _textField(_tenController, 'Tên', Icons.person_outline, locked: _isIdentityLocked)),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                _textField(_emailController, 'Email', Icons.email_outlined, keyboardType: TextInputType.emailAddress),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    Expanded(child: _datePickerField('Ngày sinh', _ngaySinh, _selectDate, locked: _isIdentityLocked)),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: _dropdownField('Giới tính', Icons.wc_outlined, ['Nam', 'Nữ', 'Khác'], locked: _isIdentityLocked)),
-                                  ],
+                                if (_isIdentityLocked)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 14),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFFBEB),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: const Color(0xFFFDE68A)),
+                                    ),
+                                    child: const Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(Icons.verified_user_rounded, color: Color(0xFFB45309), size: 19),
+                                        SizedBox(width: 9),
+                                        Expanded(
+                                          child: Text(
+                                            'Hồ sơ đã định danh CCCD theo chuẩn bệnh viện. Bạn có thể tự cập nhật Email, SĐT liên hệ, Địa chỉ, BHYT & Thông tin y tế. Liên hệ Lễ tân nếu cần sửa Họ tên / Ngày sinh / CCCD.',
+                                            style: TextStyle(fontSize: 12, color: Color(0xFF92400E), height: 1.4),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                _sectionCard('Thông tin định danh', Icons.badge_outlined, [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: TextFormField(
+                                          controller: _hoCtrl,
+                                          enabled: !_isIdentityLocked,
+                                          decoration: _decor('Họ & tên đệm *', Icons.person_outline, locked: _isIdentityLocked),
+                                          validator: (v) => (!_isIdentityLocked && (v == null || v.trim().isEmpty)) ? 'Nhập họ' : null,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        flex: 2,
+                                        child: TextFormField(
+                                          controller: _tenCtrl,
+                                          enabled: !_isIdentityLocked,
+                                          decoration: _decor('Tên *', Icons.person_outline, locked: _isIdentityLocked),
+                                          validator: (v) => (!_isIdentityLocked && (v == null || v.trim().isEmpty)) ? 'Nhập tên' : null,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: _isIdentityLocked ? null : _pickDob,
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: InputDecorator(
+                                            decoration: _decor('Ngày sinh', Icons.calendar_today_outlined, locked: _isIdentityLocked),
+                                            child: Text(
+                                              _ngaySinh != null ? DateFormat('dd/MM/yyyy').format(_ngaySinh!) : 'Chưa cập nhật',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: _isIdentityLocked ? _muted : _ink,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue: _gioiTinh,
+                                          decoration: _decor('Giới tính', Icons.wc_outlined, locked: _isIdentityLocked),
+                                          items: _genders.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                                          onChanged: _isIdentityLocked ? null : (v) => setState(() => _gioiTinh = v),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _cccdCtrl,
+                                    enabled: !_isIdentityLocked,
+                                    keyboardType: TextInputType.number,
+                                    decoration: _decor('Số CCCD / Định danh', Icons.credit_card_outlined, locked: _isIdentityLocked),
+                                  ),
+                                ]),
+                                _sectionCard('Liên hệ & Bảo hiểm y tế', Icons.contact_mail_outlined, [
+                                  TextFormField(
+                                    controller: _emailCtrl,
+                                    keyboardType: TextInputType.emailAddress,
+                                    decoration: _decor('Email *', Icons.email_outlined),
+                                    validator: (v) {
+                                      final t = (v ?? '').trim();
+                                      if (t.isEmpty || !t.contains('@')) return 'Vui lòng nhập email hợp lệ';
+                                      return null;
+                                    },
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _sdtLienHeCtrl,
+                                    keyboardType: TextInputType.phone,
+                                    decoration: _decor('SĐT liên hệ', Icons.phone_outlined),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _bhytCtrl,
+                                    decoration: _decor('Số thẻ BHYT', Icons.health_and_safety_outlined, hint: 'VD: DN4012024100299'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _diachiCtrl,
+                                    maxLines: 2,
+                                    decoration: _decor('Địa chỉ cư trú', Icons.location_on_outlined),
+                                  ),
+                                ]),
+                                _sectionCard('Thông tin y tế & Khẩn cấp', Icons.medical_information_outlined, [
+                                  DropdownButtonFormField<String>(
+                                    initialValue: _nhomMau,
+                                    decoration: _decor('Nhóm máu', Icons.bloodtype_outlined),
+                                    items: _bloodTypes.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                                    onChanged: (v) => setState(() => _nhomMau = v),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _diUngCtrl,
+                                    decoration: _decor('Tiền sử dị ứng thuốc / thức ăn', Icons.warning_amber_outlined, hint: 'VD: Không / Hải sản / Penicillin'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: _khanTenCtrl,
+                                          decoration: _decor('Người liên hệ khẩn', Icons.person_pin_outlined),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: _khanSdtCtrl,
+                                          keyboardType: TextInputType.phone,
+                                          decoration: _decor('SĐT khẩn cấp', Icons.phone_in_talk_outlined),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ]),
+                                const SizedBox(height: 6),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 50,
+                                  child: FilledButton.icon(
+                                    onPressed: _saving ? null : _onSave,
+                                    icon: _saving
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                          )
+                                        : const Icon(Icons.save_rounded, size: 19),
+                                    label: Text(
+                                      _saving ? 'Đang lưu...' : 'Lưu thay đổi',
+                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: _brandBlue,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 24),
-                          _buildSectionHeader('Thông tin định danh'),
-                          const SizedBox(height: 16),
-                          _panel(
-                            child: Column(
-                              children: [
-                                _textField(_cccdController, 'Số CCCD/Passport', Icons.badge_outlined, locked: _isIdentityLocked),
-                                const SizedBox(height: 16),
-                                _textField(_bhytController, 'Số thẻ BHYT (nếu có)', Icons.health_and_safety_outlined, required: false),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          _buildSectionHeader('Địa chỉ liên lạc'),
-                          const SizedBox(height: 16),
-                          _panel(
-                            child: _textField(_diachiController, 'Địa chỉ hiện tại', Icons.location_on_outlined, maxLines: 2),
-                          ),
-                          const SizedBox(height: 40),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 58,
-                            child: FilledButton(
-                              onPressed: controller.isUpdating.value ? null : _onSave,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                elevation: 8,
-                                shadowColor: AppColors.primary.withValues(alpha: 0.3),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                              ),
-                              child: const Text('Lưu thay đổi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-            if (controller.isUpdating.value) const LoadingView(message: 'Đang lưu thông tin...'),
-          ],
-        );
-      }),
-    );
-  }
-
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: const TextStyle(color: AppColors.label, fontSize: 16, fontWeight: FontWeight.w900),
-      ),
-    );
-  }
-
-  Widget _panel({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 20, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: child,
-    );
-  }
-
-  Widget _textField(
-    TextEditingController controller,
-    String label,
-    IconData icon, {
-    TextInputType? keyboardType,
-    int? maxLines = 1,
-    bool locked = false,
-    bool required = true,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      maxLines: maxLines,
-      readOnly: locked,
-      enabled: !locked,
-      style: TextStyle(
-        color: locked ? AppColors.subLabel : AppColors.label,
-        fontWeight: FontWeight.w700,
-      ),
-      decoration: _inputDecoration(label, icon, locked: locked),
-      validator: (v) {
-        if (!required || locked) return null;
-        return v == null || v.trim().isEmpty ? 'Vui lòng nhập $label' : null;
-      },
-    );
-  }
-
-  Widget _datePickerField(String label, DateTime? value, VoidCallback onTap, {bool locked = false}) {
-    return InkWell(
-      onTap: locked ? null : onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: InputDecorator(
-        decoration: _inputDecoration(label, Icons.calendar_today_outlined, locked: locked),
-        child: Text(
-          value != null ? DateFormat('dd/MM/yyyy').format(value) : 'Chọn ngày',
-          style: TextStyle(
-            color: locked ? AppColors.subLabel : AppColors.label,
-            fontWeight: FontWeight.w700,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _dropdownField(String label, IconData icon, List<String> options, {bool locked = false}) {
-    final safeValue = options.contains(_gioiTinh) ? _gioiTinh : null;
-    return DropdownButtonFormField<String>(
-      key: ValueKey('gender_${safeValue ?? "none"}'),
-      initialValue: safeValue,
-      items: options.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-      decoration: _inputDecoration(label, icon, locked: locked),
-      style: TextStyle(
-        color: locked ? AppColors.subLabel : AppColors.label,
-        fontWeight: FontWeight.w700,
+  Widget _headerPill(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(10),
       ),
-      onChanged: locked ? null : (v) => setState(() => _gioiTinh = v),
-    );
-  }
-
-  InputDecoration _inputDecoration(String label, IconData icon, {bool locked = false}) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(color: AppColors.subLabel, fontWeight: FontWeight.w500, fontSize: 14),
-      prefixIcon: Icon(icon, color: locked ? AppColors.subLabel : AppColors.primary, size: 20),
-      suffixIcon: locked ? const Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.subLabel) : null,
-      filled: true,
-      fillColor: locked ? AppColors.fillSecond : AppColors.fill,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: AppColors.primary, width: 1.5)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Text(
+        text,
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }

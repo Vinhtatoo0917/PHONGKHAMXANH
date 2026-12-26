@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="418" viewBox="0 0 900 418">
+  <rect x="0" y="0" width="900" height="418" fill="#FFFFFF"/>
+  <text x="450" y="34" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="bold" fill="#000000">BIỂU ĐỒ USE CASE — THU NGÂN</text>
+  <text x="450" y="55" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12.5" fill="#000000">Hệ thống Quản lý Bệnh viện MedicCore</text>
+  <rect x="260" y="72" width="595" height="316" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+  <text x="557" y="98" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="bold" fill="#000000">Hệ thống Quản lý Bệnh viện MedicCore</text>
+  <line x1="149" y1="247" x2="342" y2="148" stroke="#000000" stroke-width="1.5"/>
+  <line x1="149" y1="247" x2="342" y2="214" stroke="#000000" stroke-width="1.5"/>
+  <line x1="149" y1="247" x2="342" y2="280" stroke="#000000" stroke-width="1.5"/>
+  <line x1="149" y1="247" x2="342" y2="346" stroke="#000000" stroke-width="1.5"/>
+  <circle cx="125" cy="219" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="125" y1="233" x2="125" y2="261" stroke="#000000" stroke-width="2.2"/>
+  <line x1="105" y1="245" x2="145" y2="245" stroke="#000000" stroke-width="2.2"/>
+  <line x1="125" y1="261" x2="108" y2="287" stroke="#000000" stroke-width="2.2"/>
+  <line x1="125" y1="261" x2="142" y2="287" stroke="#000000" stroke-width="2.2"/>
+  <text x="125" y="309" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="bold" fill="#000000">Thu ngân</text>
+  <ellipse cx="557" cy="148" rx="215" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="557" y="153" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Lập hóa đơn dịch vụ &amp; Đơn thuốc</text>
+  <ellipse cx="557" cy="214" rx="215" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="557" y="219" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Thu viện phí (Tiền mặt / Chuyển khoản)</text>
+  <ellipse cx="557" cy="280" rx="215" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="557" y="285" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Thu tạm ứng nội trú</text>
+  <ellipse cx="557" cy="346" rx="215" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="557" y="351" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Xử lý yêu cầu hoàn tiền</text>
+</svg>

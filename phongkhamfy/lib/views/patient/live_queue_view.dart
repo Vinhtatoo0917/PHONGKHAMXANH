@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../services/hospital_api_service.dart';
-import '../../widgets/qr_code_box.dart';
 import 'dat_lich_kham_view.dart';
 
 class LiveQueueView extends StatefulWidget {
@@ -79,6 +80,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
   }
 
   Future<void> _initAll() async {
+    if (!kIsWeb) HapticFeedback.lightImpact();
     await Future.wait([
       _loadMyQueue(),
       _loadDoctors(),
@@ -206,85 +208,6 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
     final b = _cleanTime(item['GioKetThuc']);
     if (a.isNotEmpty) return b.isNotEmpty ? '$a - $b' : a;
     return item['TenCa']?.toString() ?? '';
-  }
-
-  void _showQrSheet(Map<String, dynamic> item) {
-    final qrData = item['MaQR']?.toString() ?? 'MEDICORE:LK:${item['MaLichKham']}';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(14, 20, 14, 20),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [_navyDark, _tealBright]),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                  ),
-                  child: Column(
-                    children: [
-                      const Text('Mã QR Check-in Lấy Số Thứ Tự', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 3),
-                      Text('Phiếu #${item['MaLichKham']} • ${item['TenBenhNhan'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _surfaceBg,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          children: [
-                            QrCodeBox(data: qrData, size: 172),
-                            const SizedBox(height: 8),
-                            SelectableText(qrData, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _brandBlue)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${item['TenPhong'] ?? 'Phòng khám'} • BS. ${item['TenBacSi'] ?? ''}\n${_fmtDate(item['Ngay'])} • ${_displaySlot(item)}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _inkPrimary, height: 1.4),
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _brandBlue,
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _openJourneySheet(int maLichKham) async {
@@ -429,9 +352,13 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                               decoration: const BoxDecoration(color: Color(0xFF34D399), shape: BoxShape.circle),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              _lastUpdated.isNotEmpty ? 'Đồng bộ trực tiếp • $_lastUpdated' : 'Đồng bộ tự động mỗi 10 giây',
-                              style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                            Expanded(
+                              child: Text(
+                                _lastUpdated.isNotEmpty ? 'Đồng bộ trực tiếp • $_lastUpdated' : 'Đồng bộ tự động mỗi 10 giây',
+                                style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
@@ -563,13 +490,15 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
             const Text('Bạn chưa có lượt chờ nào hôm nay', textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
             const SizedBox(height: 6),
             const Text(
-              'Khi đặt lịch và check-in tại quầy Lễ tân, số thứ tự và thời gian chờ thực tế sẽ hiển thị tự động tại đây.',
+              'Ngay sau khi đặt lịch khám thành công, số thứ tự (STT) và thời gian chờ thực tế sẽ hiển thị tự động tại đây.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: _inkMuted, height: 1.45),
             ),
             const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
               children: [
                 FilledButton.icon(
                   onPressed: () async {
@@ -584,7 +513,6 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
-                const SizedBox(width: 10),
                 OutlinedButton(
                   onPressed: () => setState(() => _tabIndex = 1),
                   style: OutlinedButton.styleFrom(
@@ -642,12 +570,12 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
     } else if (isWaitingCls) {
       accentColor = const Color(0xFF7C3AED);
       statusTitle = 'Đang chờ kết quả CLS';
-    } else if (checkedIn) {
+    } else if (checkedIn || item['SoThuTu'] != null) {
       accentColor = _brandBlue;
-      statusTitle = 'Đã check-in • Đang chờ gọi';
+      statusTitle = 'Đã cấp STT • Đang chờ gọi';
     } else {
       accentColor = const Color(0xFFD97706);
-      statusTitle = 'Chưa check-in tại quầy';
+      statusTitle = 'Đang chờ xếp số thứ tự';
     }
 
     String guidanceText;
@@ -657,10 +585,10 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
       guidanceText = clsPending > 0
           ? 'Còn $clsPending chỉ định CLS đang thực hiện. Khi có kết quả, vui lòng quay lại ${item['TenPhong'] ?? 'phòng khám'}.'
           : 'Kết quả CLS đã sẵn sàng, vui lòng quay lại ${item['TenPhong'] ?? 'phòng khám'} để bác sĩ kết luận.';
-    } else if (!checkedIn) {
-      guidanceText = 'Xuất trình mã QR tại quầy Lễ tân trước giờ khám 15 phút để check-in và nhận số thứ tự.';
+    } else if (item['SoThuTu'] == null && !checkedIn) {
+      guidanceText = 'Vui lòng chờ hệ thống xác nhận và cấp số thứ tự tự động.';
     } else {
-      guidanceText = 'Dự kiến chờ khoảng $eta phút (TB $avgMin phút/ca • $totalWaiting người đang chờ tại phòng).';
+      guidanceText = 'Đã cấp STT trực tiếp (không cần check-in). Dự kiến chờ khoảng $eta phút (TB $avgMin phút/ca • $totalWaiting người đang chờ tại phòng).';
     }
 
     final maLk = int.tryParse('${item['MaLichKham'] ?? ''}');
@@ -784,7 +712,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                 // Mini 3-step hospital sync tracker
                 Row(
                   children: [
-                    _miniStepBadge('Check-in', checkedIn),
+                    _miniStepBadge('Đã cấp STT', checkedIn || item['SoThuTu'] != null),
                     Expanded(child: Container(height: 1.5, color: checkedIn ? _emerald : const Color(0xFFE2E8F0))),
                     _miniStepBadge('Sinh hiệu', hasVitals),
                     Expanded(child: Container(height: 1.5, color: isExamining || isWaitingCls ? _emerald : const Color(0xFFE2E8F0))),
@@ -857,17 +785,6 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton.icon(
-                      onPressed: () => _showQrSheet(item),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                      label: Text(checkedIn ? 'Mã QR' : 'QR Check-in', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _brandBlue,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
                     if (maBs != null)
                       OutlinedButton.icon(
                         onPressed: () {
@@ -1152,7 +1069,7 @@ class _LiveQueueViewState extends State<LiveQueueView> with WidgetsBindingObserv
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Danh sách chờ đã check-in', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
+                      const Text('Danh sách chờ tại phòng khám', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _inkPrimary)),
                       Text('${waitingList.length} lượt', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _brandBlue)),
                     ],
                   ),

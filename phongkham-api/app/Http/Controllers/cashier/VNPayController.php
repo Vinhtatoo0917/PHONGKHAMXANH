@@ -12,12 +12,26 @@ class VNPayController extends Controller
 {
     private function tmnCode(): string
     {
-        return (string) (config('services.vnpay.tmn_code') ?: env('VNPAY_TMN_CODE', 'NCXQSKDA'));
+        $val = config('services.vnpay.tmn_code') ?: env('VNPAY_TMN_CODE');
+        if (!empty($val)) {
+            return (string) $val;
+        }
+        if (app()->environment('local', 'testing')) {
+            return 'NCXQSKDA';
+        }
+        throw new \RuntimeException('VNPAY_TMN_CODE chưa được cấu hình');
     }
 
     private function hashSecret(): string
     {
-        return (string) (config('services.vnpay.hash_secret') ?: env('VNPAY_HASH_SECRET', '3JZUEQJSDQTNQE1I0S2XUKH4WHWNE8L8'));
+        $val = config('services.vnpay.hash_secret') ?: env('VNPAY_HASH_SECRET');
+        if (!empty($val)) {
+            return (string) $val;
+        }
+        if (app()->environment('local', 'testing')) {
+            return '3JZUEQJSDQTNQE1I0S2XUKH4WHWNE8L8';
+        }
+        throw new \RuntimeException('VNPAY_HASH_SECRET chưa được cấu hình');
     }
 
     private function vnpUrl(): string
@@ -57,7 +71,13 @@ class VNPayController extends Controller
             if ($hoaDon->TrangThai === 'paid') {
                 return ['ok' => true, 'code' => 'already_paid'];
             }
-            if (in_array(strtolower((string) $hoaDon->TrangThai), ['cancelled', 'da_huy', 'da_hoan_tien', 'refunded'], true)) {
+            $isDeposit = ($hoaDon->LoaiHoaDon === 'dat_coc');
+            $isCancelledInvoice = in_array(strtolower((string) $hoaDon->TrangThai), ['cancelled', 'da_huy'], true);
+
+            if (in_array(strtolower((string) $hoaDon->TrangThai), ['da_hoan_tien', 'refunded'], true)) {
+                return ['ok' => false, 'code' => 'invoice_cancelled'];
+            }
+            if ($isCancelledInvoice && !$isDeposit) {
                 return ['ok' => false, 'code' => 'invoice_cancelled'];
             }
 
@@ -72,8 +92,6 @@ class VNPayController extends Controller
                 return ['ok' => false, 'code' => 'invalid_amount'];
             }
 
-            $isDeposit = ($hoaDon->LoaiHoaDon === 'dat_coc');
-
             // SUP-03A: Với hóa đơn cọc, khóa và kiểm tra lịch khám chưa bị hủy trước khi chốt tiền cọc
             if ($isDeposit && !empty($hoaDon->MaLichKham)) {
                 $lk = DB::table('lichkham')
@@ -82,7 +100,7 @@ class VNPayController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if (!$lk || in_array($lk->TrangThai, ['cancelled', 'rejected'], true)) {
+                if ($isCancelledInvoice || !$lk || in_array($lk->TrangThai, ['cancelled', 'rejected'], true)) {
                     // Ghi nhận giao dịch trễ để Thu ngân đối soát hoàn tiền thủ công (idempotent), KHÔNG đổi sang da_coc/confirmed
                     $lateKey = 'vnpay_late_hd_' . $maHoaDon;
                     $existsLate = DB::table('thanhtoan')

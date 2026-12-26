@@ -2,9 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\TokenSecurityService;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthTokenMiddleware
@@ -24,9 +24,7 @@ class AuthTokenMiddleware
             ], 401);
         }
 
-        $account = DB::table('taikhoan')
-            ->where('AccessToken', $token)
-            ->first();
+        $account = TokenSecurityService::findAccountByAccessToken($token);
 
         if (!$account) {
             return response()->json([

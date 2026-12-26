@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 class ChamCongLuongController extends Controller
 {
     private const STAFF_ROLES = ['bacsi', 'yta', 'checkin', 'thungan', 'duocsi', 'ktv_xn', 'ktv_cdha', 'admin'];
+    private const FACE_MATCH_THRESHOLD = 0.65;
 
     private function defaultSalaryByRole(string $role): array
     {
@@ -66,43 +68,232 @@ class ChamCongLuongController extends Controller
         return $request->attributes->get('auth_account');
     }
 
-    private function saveAttendanceImage(Request $request, string $fileKey, string $base64Key, string $prefix): ?string
+    /**
+     * Chỉ cho phép chấm công từ ứng dụng điện thoại bật camera trực tiếp; chặn mọi request từ Website/trình duyệt.
+     */
+    private function rejectIfWebClient(Request $request)
     {
-        $dir = public_path('uploads/cham_cong');
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        $platform = strtolower(trim((string) $request->header('X-Client-Platform', '')));
+        $isBrowserOrigin = $request->headers->has('Sec-Fetch-Mode') || $request->headers->has('Origin');
+        $ua = (string) $request->userAgent();
+        $isBrowserUa = str_contains($ua, 'Mozilla/') && $platform !== 'mobile';
+
+        if ($platform === 'web' || $isBrowserOrigin || $isBrowserUa) {
+            return response()->json([
+                'success' => false,
+                'code' => 'WEB_ATTENDANCE_DISABLED',
+                'message' => 'Website không hỗ trợ chấm công quét khuôn mặt. Vui lòng sử dụng ứng dụng trên điện thoại và bật camera để chấm công.',
+            ], 403);
         }
 
+        return null;
+    }
+
+    private function saveAttendanceImage(Request $request, string $fileKey, string $base64Key, string $prefix): ?string
+    {
         if ($request->hasFile($fileKey)) {
-            $file = $request->file($fileKey);
-            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                $ext = 'jpg';
-            }
-            $name = "{$prefix}_" . time() . '_' . bin2hex(random_bytes(4)) . ".{$ext}";
-            $file->move($dir, $name);
-            return '/uploads/cham_cong/' . $name;
+            return \App\Services\SecureImageService::storeUploadedFile(
+                $request->file($fileKey),
+                'cham_cong',
+                $prefix
+            );
         }
 
         $b64 = trim((string) $request->input($base64Key, ''));
         if ($b64 !== '') {
-            $ext = 'jpg';
-            if (preg_match('/^data:image\/(\w+);base64,/', $b64, $m)) {
-                $ext = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
-                $b64 = substr($b64, strpos($b64, ',') + 1);
-            }
-            $bin = base64_decode($b64, true);
-            if ($bin !== false && strlen($bin) > 100) {
-                if (!in_array($ext, ['jpg', 'png', 'webp'], true)) {
-                    $ext = 'jpg';
-                }
-                $name = "{$prefix}_" . time() . '_' . bin2hex(random_bytes(4)) . ".{$ext}";
-                file_put_contents($dir . DIRECTORY_SEPARATOR . $name, $bin);
-                return '/uploads/cham_cong/' . $name;
-            }
+            return \App\Services\SecureImageService::storeBase64Image($b64, 'cham_cong', $prefix);
         }
 
         return null;
+    }
+
+    /**
+     * Chuẩn hóa vector đặc trưng khuôn mặt theo chuẩn L2.
+     */
+    private function normalizeDescriptor(array $raw): array
+    {
+        $vec = array_map(fn ($x) => (float) $x, array_values($raw));
+        $norm = 0.0;
+        foreach ($vec as $v) {
+            $norm += $v * $v;
+        }
+        $norm = sqrt($norm);
+        if ($norm <= 1e-9) {
+            return [];
+        }
+        return array_map(fn ($v) => round($v / $norm, 6), $vec);
+    }
+
+    private function cosineSimilarity(array $a, array $b): float
+    {
+        $n = min(count($a), count($b));
+        if ($n === 0) {
+            return 0.0;
+        }
+        $dot = 0.0;
+        $na = 0.0;
+        $nb = 0.0;
+        for ($i = 0; $i < $n; $i++) {
+            $va = (float) $a[$i];
+            $vb = (float) $b[$i];
+            $dot += $va * $vb;
+            $na += $va * $va;
+            $nb += $vb * $vb;
+        }
+        $denom = sqrt($na) * sqrt($nb);
+        if ($denom <= 1e-9) {
+            return 0.0;
+        }
+        return round($dot / $denom, 4);
+    }
+
+    private function decodeStoredDescriptor(string $stored): array
+    {
+        try {
+            $plain = Crypt::decryptString($stored);
+        } catch (\Throwable $e) {
+            $plain = $stored;
+        }
+        $arr = json_decode($plain, true);
+        return is_array($arr) ? $arr : [];
+    }
+
+    private function verifyEnrolledFace(int $maTaiKhoan, array $liveRaw): array
+    {
+        $row = DB::table('nhan_vien_khuon_mat')->where('MaTaiKhoan', $maTaiKhoan)->first();
+        if (!$row) {
+            return [
+                'ok' => false,
+                'code' => 'FACE_NOT_ENROLLED',
+                'message' => 'Bạn chưa đăng ký khuôn mặt chuẩn. Vui lòng quét khuôn mặt chuẩn trước khi chấm công.',
+            ];
+        }
+
+        $storedVec = $this->decodeStoredDescriptor((string) $row->face_descriptor);
+        $liveVec = $this->normalizeDescriptor($liveRaw);
+        if (empty($storedVec) || empty($liveVec) || count($storedVec) !== count($liveVec)) {
+            return [
+                'ok' => false,
+                'code' => 'FACE_DESCRIPTOR_INVALID',
+                'message' => 'Dữ liệu đặc trưng khuôn mặt không hợp lệ. Vui lòng quét lại khuôn mặt trực tiếp trên camera.',
+            ];
+        }
+
+        $similarity = $this->cosineSimilarity($storedVec, $liveVec);
+        if ($similarity < self::FACE_MATCH_THRESHOLD) {
+            $pct = round($similarity * 100, 1);
+            $reqPct = round(self::FACE_MATCH_THRESHOLD * 100);
+            return [
+                'ok' => false,
+                'code' => 'FACE_MISMATCH',
+                'similarity' => $similarity,
+                'message' => "Khuôn mặt không khớp với khuôn mặt chuẩn đã đăng ký (độ khớp {$pct}%, yêu cầu >= {$reqPct}%).",
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'similarity' => $similarity,
+        ];
+    }
+
+    /**
+     * Kiểm tra trạng thái đăng ký khuôn mặt chuẩn của nhân viên.
+     * GET /nhan-vien/khuon-mat/trang-thai
+     */
+    public function faceStatus(Request $request)
+    {
+        $user = $this->authAccount($request);
+        $row = DB::table('nhan_vien_khuon_mat')->where('MaTaiKhoan', $user->MaTaiKhoan)->first();
+
+        if (!$row) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'da_dang_ky' => false,
+                    'nguong_khop' => self::FACE_MATCH_THRESHOLD,
+                ],
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'da_dang_ky' => true,
+                'anh_chuan_url' => $row->anh_chuan_url,
+                'so_chieu' => (int) $row->so_chieu,
+                'dang_ky_luc' => $row->dang_ky_luc,
+                'nguong_khop' => self::FACE_MATCH_THRESHOLD,
+                'face_descriptor' => $this->decodeStoredDescriptor((string) $row->face_descriptor),
+            ],
+        ]);
+    }
+
+    /**
+     * Đăng ký khuôn mặt chuẩn lần đầu trên App điện thoại (bắt buộc bật camera).
+     * POST /nhan-vien/khuon-mat/dang-ky
+     */
+    public function enrollFace(Request $request)
+    {
+        if ($blocked = $this->rejectIfWebClient($request)) {
+            return $blocked;
+        }
+
+        $user = $this->authAccount($request);
+        $v = $request->validate([
+            'face_descriptor' => 'required|array|min:16|max:256',
+            'face_descriptor.*' => 'numeric',
+        ]);
+
+        $existing = DB::table('nhan_vien_khuon_mat')->where('MaTaiKhoan', $user->MaTaiKhoan)->first();
+        if ($existing) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_ALREADY_ENROLLED',
+                'message' => 'Tài khoản đã đăng ký khuôn mặt chuẩn trước đó. Liên hệ Quản trị viên nếu cần đặt lại.',
+            ], 409);
+        }
+
+        $faceUrl = $this->saveAttendanceImage($request, 'anh_khuon_mat', 'anh_khuon_mat_base64', 'ref_' . $user->MaTaiKhoan);
+        if (!$faceUrl) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_REQUIRED',
+                'message' => 'Vui lòng bật camera quét khuôn mặt chuẩn để hoàn tất đăng ký.',
+            ], 422);
+        }
+
+        $normalized = $this->normalizeDescriptor($v['face_descriptor']);
+        if (empty($normalized)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_DESCRIPTOR_INVALID',
+                'message' => 'Không trích xuất được đặc trưng khuôn mặt. Vui lòng quét lại nơi đủ ánh sáng.',
+            ], 422);
+        }
+
+        $now = now();
+        DB::table('nhan_vien_khuon_mat')->insert([
+            'MaTaiKhoan' => $user->MaTaiKhoan,
+            'anh_chuan_url' => $faceUrl,
+            'face_descriptor' => Crypt::encryptString(json_encode($normalized)),
+            'so_chieu' => count($normalized),
+            'dang_ky_luc' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã lưu dữ liệu khuôn mặt chuẩn thành công. Từ nay bạn có thể chấm công vào/ra ca.',
+            'data' => [
+                'da_dang_ky' => true,
+                'anh_chuan_url' => $faceUrl,
+                'so_chieu' => count($normalized),
+                'dang_ky_luc' => $now->toDateTimeString(),
+                'face_descriptor' => $normalized,
+            ],
+        ]);
     }
 
     /**
@@ -111,25 +302,32 @@ class ChamCongLuongController extends Controller
      */
     public function checkIn(Request $request)
     {
+        if ($blocked = $this->rejectIfWebClient($request)) {
+            return $blocked;
+        }
+
         $user = $this->authAccount($request);
         $v = $request->validate([
             'loai_ca' => 'nullable|in:kham,truc,hanh_chinh',
             'ma_ca' => 'nullable|integer',
-            'vi_do' => 'required|numeric',
-            'kinh_do' => 'required|numeric',
+            'vi_do' => 'nullable|numeric',
+            'kinh_do' => 'nullable|numeric',
             'ghi_chu' => 'nullable|string|max:255',
         ]);
 
         $hosp = config('hospital');
+        $enforceLocation = (bool) ($hosp['enforce_location_check'] ?? true);
         $radius = (float) ($hosp['checkin_radius_meters'] ?? 500);
+        $lat = isset($v['vi_do']) ? (float) $v['vi_do'] : (float) $hosp['latitude'];
+        $lng = isset($v['kinh_do']) ? (float) $v['kinh_do'] : (float) $hosp['longitude'];
         $distance = round($this->distanceMeters(
-            (float) $v['vi_do'],
-            (float) $v['kinh_do'],
+            $lat,
+            $lng,
             (float) $hosp['latitude'],
             (float) $hosp['longitude']
         ), 1);
 
-        if ($distance > $radius) {
+        if ($enforceLocation && $distance > $radius) {
             return response()->json([
                 'success' => false,
                 'code' => 'OUT_OF_RANGE',
@@ -146,6 +344,26 @@ class ChamCongLuongController extends Controller
                 'message' => 'Vui lòng quét / chụp ảnh khuôn mặt để xác thực chấm công vào ca.',
             ], 422);
         }
+
+        $descriptor = $request->input('face_descriptor');
+        if (!is_array($descriptor) || count($descriptor) < 16) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_DESCRIPTOR_REQUIRED',
+                'message' => 'Thiếu dữ liệu vector khuôn mặt từ camera. Vui lòng quét lại khuôn mặt.',
+            ], 422);
+        }
+
+        $match = $this->verifyEnrolledFace((int) $user->MaTaiKhoan, $descriptor);
+        if (!$match['ok']) {
+            return response()->json([
+                'success' => false,
+                'code' => $match['code'],
+                'message' => $match['message'],
+                'data' => isset($match['similarity']) ? ['diem_tuong_dong' => $match['similarity']] : null,
+            ], 422);
+        }
+        $similarity = $match['similarity'];
 
         $today = today()->toDateString();
         $now = now();
@@ -188,12 +406,13 @@ class ChamCongLuongController extends Controller
             [
                 'MaCa' => $maCa,
                 'gio_checkin' => $now,
-                'vi_do' => $v['vi_do'],
-                'kinh_do' => $v['kinh_do'],
+                'vi_do' => $lat,
+                'kinh_do' => $lng,
                 'khoang_cach_m' => $distance,
                 'trong_pham_vi' => true,
                 'anh_checkin' => $faceUrl,
                 'da_xac_thuc_khuon_mat' => true,
+                'diem_tuong_dong_checkin' => $similarity,
                 'trang_thai' => $trangThai,
                 'ghi_chu' => $v['ghi_chu'] ?? null,
                 'updated_at' => $now,
@@ -212,6 +431,7 @@ class ChamCongLuongController extends Controller
                 'trong_pham_vi' => true,
                 'anh_checkin' => $faceUrl,
                 'da_xac_thuc_khuon_mat' => true,
+                'diem_tuong_dong_checkin' => $similarity,
                 'trang_thai' => $trangThai,
             ],
         ]);
@@ -224,11 +444,15 @@ class ChamCongLuongController extends Controller
      */
     public function checkOut(Request $request)
     {
+        if ($blocked = $this->rejectIfWebClient($request)) {
+            return $blocked;
+        }
+
         $user = $this->authAccount($request);
         $v = $request->validate([
             'loai_ca' => 'nullable|in:kham,truc,hanh_chinh',
-            'vi_do' => 'required|numeric',
-            'kinh_do' => 'required|numeric',
+            'vi_do' => 'nullable|numeric',
+            'kinh_do' => 'nullable|numeric',
             'ly_do_ra_ngoai' => 'nullable|string|max:500',
         ]);
 
@@ -248,34 +472,66 @@ class ChamCongLuongController extends Controller
         }
 
         $hosp = config('hospital');
+        $enforceLocation = (bool) ($hosp['enforce_location_check'] ?? true);
         $radius = (float) ($hosp['checkin_radius_meters'] ?? 500);
+        $latOut = isset($v['vi_do']) ? (float) $v['vi_do'] : (float) $hosp['latitude'];
+        $lngOut = isset($v['kinh_do']) ? (float) $v['kinh_do'] : (float) $hosp['longitude'];
         $distance = round($this->distanceMeters(
-            (float) $v['vi_do'],
-            (float) $v['kinh_do'],
+            $latOut,
+            $lngOut,
             (float) $hosp['latitude'],
             (float) $hosp['longitude']
         ), 1);
-        $isOffsite = $distance > $radius;
+        $isOffsite = $enforceLocation && ($distance > $radius);
         $lyDo = trim((string) ($v['ly_do_ra_ngoai'] ?? ''));
         $proofUrl = $this->saveAttendanceImage($request, 'anh_checkout', 'anh_checkout_base64', 'checkout_' . $user->MaTaiKhoan);
+        if (!$proofUrl) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_REQUIRED',
+                'message' => 'Vui lòng bật camera quét khuôn mặt để xác thực chấm công ra ca.',
+            ], 422);
+        }
 
-        if ($isOffsite && ($lyDo === '' || !$proofUrl)) {
+        $descriptor = $request->input('face_descriptor');
+        if (!is_array($descriptor) || count($descriptor) < 16) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FACE_DESCRIPTOR_REQUIRED',
+                'message' => 'Thiếu dữ liệu vector khuôn mặt từ camera. Vui lòng quét lại khuôn mặt.',
+            ], 422);
+        }
+
+        $match = $this->verifyEnrolledFace((int) $user->MaTaiKhoan, $descriptor);
+        if (!$match['ok']) {
+            return response()->json([
+                'success' => false,
+                'code' => $match['code'],
+                'message' => $match['message'],
+                'data' => isset($match['similarity']) ? ['diem_tuong_dong' => $match['similarity']] : null,
+            ], 422);
+        }
+        $checkoutSimilarity = $match['similarity'];
+
+        if ($isOffsite && $lyDo === '') {
             return response()->json([
                 'success' => false,
                 'code' => 'OFFSITE_PROOF_REQUIRED',
-                'message' => "Bạn đang chấm công ra ngoài vị trí bệnh viện (cách {$distance}m). Bắt buộc nhập lý do và cung cấp hình ảnh làm hết ca.",
+                'message' => "Bạn đang chấm công ra ngoài vị trí bệnh viện (cách {$distance}m). Bắt buộc nhập lý do chấm công ngoài vị trí.",
                 'data' => ['khoang_cach_m' => $distance, 'checkout_ngoai_vi_tri' => true],
             ], 422);
         }
 
         DB::table('cham_cong_nhan_vien')->where('id', $record->id)->update([
             'gio_checkout' => now(),
-            'vi_do_checkout' => $v['vi_do'],
-            'kinh_do_checkout' => $v['kinh_do'],
+            'vi_do_checkout' => $latOut,
+            'kinh_do_checkout' => $lngOut,
             'khoang_cach_checkout_m' => $distance,
             'checkout_ngoai_vi_tri' => $isOffsite,
             'ly_do_ra_ngoai' => $isOffsite ? $lyDo : ($lyDo ?: null),
             'anh_checkout' => $proofUrl ?? $record->anh_checkout,
+            'diem_tuong_dong_checkout' => $checkoutSimilarity,
+            'da_xac_thuc_khuon_mat_checkout' => true,
             'trang_thai' => $record->trang_thai === 'di_muon' ? 'di_muon' : 'hoan_thanh',
             'updated_at' => now(),
         ]);
@@ -283,12 +539,13 @@ class ChamCongLuongController extends Controller
         return response()->json([
             'success' => true,
             'message' => $isOffsite
-                ? "Đã chấm công ra ca ngoài vị trí (cách {$distance}m) kèm lý do & ảnh minh chứng."
+                ? "Đã chấm công ra ca ngoài vị trí (cách {$distance}m) kèm xác thực khuôn mặt."
                 : "Đã chấm công ra ca thành công tại {$hosp['name']}.",
             'data' => [
                 'khoang_cach_checkout_m' => $distance,
                 'checkout_ngoai_vi_tri' => $isOffsite,
                 'anh_checkout' => $proofUrl,
+                'diem_tuong_dong_checkout' => $checkoutSimilarity,
             ],
         ]);
     }
@@ -306,8 +563,65 @@ class ChamCongLuongController extends Controller
             ->leftJoin('cakham as ck', 'cc.MaCa', '=', 'ck.MaCa')
             ->where('cc.MaTaiKhoan', $user->MaTaiKhoan)
             ->whereDate('cc.ngay', $today)
-            ->select('cc.*', 'ck.TenCa')
+            ->select('cc.*', 'ck.TenCa', 'ck.GioBatDau', 'ck.GioKetThuc')
+            ->orderByDesc('cc.id')
             ->get();
+
+        // Xác định ca làm việc hôm nay (ưu tiên phân công trực -> lịch làm việc bác sĩ -> ca hành chính)
+        $todayShift = null;
+        $dutyToday = DB::table('phan_cong_truc as pct')
+            ->leftJoin('cakham as ck', 'pct.MaCa', '=', 'ck.MaCa')
+            ->leftJoin('khoa as k', 'pct.MaKhoa', '=', 'k.MaKhoa')
+            ->where('pct.MaTaiKhoan', $user->MaTaiKhoan)
+            ->whereDate('pct.ngay', $today)
+            ->select('pct.id', 'pct.MaCa', 'pct.loai_truc', 'pct.da_xac_nhan', 'ck.TenCa', 'ck.GioBatDau', 'ck.GioKetThuc', 'k.TenKhoa')
+            ->first();
+        if ($dutyToday) {
+            $todayShift = [
+                'nguon' => 'truc',
+                'loai_ca' => 'truc',
+                'ma_ca' => $dutyToday->MaCa,
+                'ten_ca' => $dutyToday->TenCa ?: 'Ca trực',
+                'gio_bat_dau' => $dutyToday->GioBatDau ? substr((string) $dutyToday->GioBatDau, 0, 5) : '07:30',
+                'gio_ket_thuc' => $dutyToday->GioKetThuc ? substr((string) $dutyToday->GioKetThuc, 0, 5) : '17:00',
+                'khoa' => $dutyToday->TenKhoa,
+                'da_xac_nhan' => (bool) $dutyToday->da_xac_nhan,
+            ];
+        } elseif ($user->VaiTro === 'bacsi') {
+            $bs = DB::table('bacsi')->where('MaTaiKhoan', $user->MaTaiKhoan)->first();
+            if ($bs) {
+                $llvToday = DB::table('lichlamviec as llv')
+                    ->leftJoin('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+                    ->where('llv.MaBacSi', $bs->MaBacSi)
+                    ->whereDate('llv.Ngay', $today)
+                    ->select('llv.MaCa', 'ck.TenCa', 'ck.GioBatDau', 'ck.GioKetThuc')
+                    ->first();
+                if ($llvToday) {
+                    $todayShift = [
+                        'nguon' => 'kham',
+                        'loai_ca' => 'kham',
+                        'ma_ca' => $llvToday->MaCa,
+                        'ten_ca' => $llvToday->TenCa ?: 'Ca khám bệnh',
+                        'gio_bat_dau' => $llvToday->GioBatDau ? substr((string) $llvToday->GioBatDau, 0, 5) : '07:30',
+                        'gio_ket_thuc' => $llvToday->GioKetThuc ? substr((string) $llvToday->GioKetThuc, 0, 5) : '11:30',
+                        'khoa' => null,
+                        'da_xac_nhan' => true,
+                    ];
+                }
+            }
+        }
+        if (!$todayShift) {
+            $todayShift = [
+                'nguon' => 'hanh_chinh',
+                'loai_ca' => 'hanh_chinh',
+                'ma_ca' => null,
+                'ten_ca' => 'Ca hành chính',
+                'gio_bat_dau' => '08:00',
+                'gio_ket_thuc' => '17:00',
+                'khoa' => null,
+                'da_xac_nhan' => true,
+            ];
+        }
 
         $historyQuery = DB::table('cham_cong_nhan_vien as cc')
             ->leftJoin('cakham as ck', 'cc.MaCa', '=', 'ck.MaCa')
@@ -317,6 +631,8 @@ class ChamCongLuongController extends Controller
             ->select(
                 'cc.*',
                 'ck.TenCa',
+                'ck.GioBatDau',
+                'ck.GioKetThuc',
                 DB::raw("COALESCE(NULLIF(tk_d.ho_ten, ''), NULLIF(TRIM(CONCAT(COALESCE(bs_d.ho,''), ' ', COALESCE(bs_d.ten,''))), ''), tk_d.email) as NguoiDuyetCong")
             );
 
@@ -344,10 +660,16 @@ class ChamCongLuongController extends Controller
             'tu_choi' => $history->where('trang_thai_duyet', 'tu_choi')->count(),
         ];
 
+        $hospCfg = config('hospital');
+        if (!($hospCfg['enforce_location_check'] ?? true)) {
+            $hospCfg['checkin_radius_meters'] = 99999999;
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
-                'hospital' => config('hospital'),
+                'hospital' => $hospCfg,
+                'today_shift' => $todayShift,
                 'today' => $todayRecords,
                 'history' => $history,
                 'summary' => $summary,
@@ -396,19 +718,29 @@ class ChamCongLuongController extends Controller
         $thang = $request->query('thang');
         $nam = $request->query('nam');
 
+        $chiefManagedIds = $this->doctorAccountIdsManagedByChief();
+
         $query = DB::table('cham_cong_nhan_vien as cc')
             ->join('taikhoan as tk', 'cc.MaTaiKhoan', '=', 'tk.MaTaiKhoan')
             ->leftJoin('bacsi as bs', 'tk.MaTaiKhoan', '=', 'bs.MaTaiKhoan')
             ->leftJoin('nhanviencheckin as nvc', 'tk.MaTaiKhoan', '=', 'nvc.MaTaiKhoan')
             ->leftJoin('nhanvienthungan as nvt', 'tk.MaTaiKhoan', '=', 'nvt.MaTaiKhoan')
             ->leftJoin('cakham as ca', 'cc.MaCa', '=', 'ca.MaCa')
+            ->leftJoin('nhan_vien_khuon_mat as km', 'cc.MaTaiKhoan', '=', 'km.MaTaiKhoan')
+            ->leftJoin('taikhoan as tk_d', 'cc.duyet_boi', '=', 'tk_d.MaTaiKhoan')
+            ->leftJoin('bacsi as bs_d', 'tk_d.MaTaiKhoan', '=', 'bs_d.MaTaiKhoan')
             ->select(
                 'cc.*',
                 'tk.VaiTro',
                 'tk.email',
                 'tk.sdt',
+                'bs.MaKhoa as doctor_ma_khoa',
+                'bs.la_truong_khoa',
                 'ca.TenCa',
-                DB::raw("COALESCE(NULLIF(TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))), ''), NULLIF(TRIM(CONCAT(COALESCE(nvc.ho, ''), ' ', COALESCE(nvc.ten, ''))), ''), NULLIF(TRIM(CONCAT(COALESCE(nvt.Ho, ''), ' ', COALESCE(nvt.Ten, ''))), ''), tk.email) as HoTen")
+                'km.anh_chuan_url',
+                'km.dang_ky_luc as anh_chuan_luc',
+                DB::raw("COALESCE(NULLIF(TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))), ''), NULLIF(TRIM(CONCAT(COALESCE(nvc.ho, ''), ' ', COALESCE(nvc.ten, ''))), ''), NULLIF(TRIM(CONCAT(COALESCE(nvt.Ho, ''), ' ', COALESCE(nvt.Ten, ''))), ''), tk.email) as HoTen"),
+                DB::raw("COALESCE(NULLIF(TRIM(CONCAT(COALESCE(bs_d.ho, ''), ' ', COALESCE(bs_d.ten, ''))), ''), NULLIF(tk_d.ho_ten, ''), tk_d.email) as nguoi_duyet_ten")
             );
 
         if ($thang && $nam) {
@@ -417,7 +749,10 @@ class ChamCongLuongController extends Controller
             $query->whereDate('cc.ngay', $ngay);
         }
 
-        $rows = $query->orderByDesc('cc.ngay')->orderByDesc('cc.id')->get();
+        $rows = $query->orderByDesc('cc.ngay')->orderByDesc('cc.id')->get()->map(function ($r) use ($chiefManagedIds) {
+            $r->approved_by_chief_only = in_array((int) $r->MaTaiKhoan, $chiefManagedIds, true);
+            return $r;
+        });
 
         return response()->json([
             'success' => true,
@@ -626,28 +961,133 @@ class ChamCongLuongController extends Controller
     }
 
     /**
-     * Admin duyệt tất cả chấm công còn chờ duyệt trong ngày (cho các khối không có Trưởng khoa / toàn viện).
+     * Lấy danh sách MaTaiKhoan Bác sĩ & Y tá thuộc quyền quản lý / duyệt công của Trưởng khoa (không bao gồm chính Trưởng khoa).
+     */
+    private function doctorAccountIdsManagedByChief(): array
+    {
+        $chiefKhoaIds = DB::table('bacsi')
+            ->where('la_truong_khoa', 1)
+            ->whereNotNull('MaKhoa')
+            ->pluck('MaKhoa')
+            ->unique()
+            ->all();
+
+        if (empty($chiefKhoaIds)) {
+            return [];
+        }
+
+        $docIds = DB::table('bacsi')
+            ->whereIn('MaKhoa', $chiefKhoaIds)
+            ->where(function ($q) {
+                $q->whereNull('la_truong_khoa')->orWhere('la_truong_khoa', 0);
+            })
+            ->whereNotNull('MaTaiKhoan')
+            ->pluck('MaTaiKhoan')
+            ->all();
+
+        $nurseIds = DB::table('taikhoan as tk')
+            ->leftJoin('khu_dieu_tri as kz', 'tk.MaKhu', '=', 'kz.id')
+            ->where('tk.VaiTro', 'yta')
+            ->where(function ($q) use ($chiefKhoaIds) {
+                $q->whereIn('tk.MaKhoa', $chiefKhoaIds)->orWhereIn('kz.MaKhoa', $chiefKhoaIds);
+            })
+            ->pluck('tk.MaTaiKhoan')
+            ->all();
+
+        return array_values(array_unique(array_map('intval', array_merge($docIds, $nurseIds))));
+    }
+
+    /**
+     * Admin duyệt / từ chối 1 lượt chấm công (chỉ áp dụng cho Trưởng khoa & khối vận hành; Bác sĩ trong khoa do Trưởng khoa duyệt).
+     * POST /admin/cham-cong/{id}/duyet
+     */
+    public function adminApproveAttendance(Request $request, int $id)
+    {
+        $admin = $this->authAccount($request);
+        $v = $request->validate([
+            'trang_thai_duyet' => 'required|in:da_duyet,tu_choi',
+            'ghi_chu_duyet' => 'nullable|string|max:255',
+        ]);
+
+        $row = DB::table('cham_cong_nhan_vien')->where('id', $id)->first();
+        if (!$row) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy bản ghi chấm công'], 404);
+        }
+
+        $chiefManagedIds = $this->doctorAccountIdsManagedByChief();
+        if (in_array($row->MaTaiKhoan, $chiefManagedIds, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bác sĩ trong khoa do Trưởng khoa trực tiếp duyệt chấm công.',
+            ], 403);
+        }
+
+        DB::table('cham_cong_nhan_vien')->where('id', $id)->update([
+            'trang_thai_duyet' => $v['trang_thai_duyet'],
+            'duyet_boi' => $admin->MaTaiKhoan ?? null,
+            'duyet_luc' => now(),
+            'ghi_chu_duyet' => $v['ghi_chu_duyet'] ?? 'Admin duyệt công',
+            'updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $v['trang_thai_duyet'] === 'da_duyet' ? 'Đã duyệt chấm công' : 'Đã từ chối chấm công',
+        ]);
+    }
+
+    /**
+     * Admin duyệt tất cả chấm công còn chờ duyệt trong ngày (CHỈ cho Trưởng khoa & khối vận hành; KHÔNG duyệt thay Trưởng khoa đối với Bác sĩ trong khoa).
      * POST /admin/cham-cong/duyet-tat-ca
      */
     public function adminApproveAllAttendance(Request $request)
     {
         $admin = $this->authAccount($request);
-        $ngay = $request->input('ngay', today()->toDateString());
-        $updated = DB::table('cham_cong_nhan_vien')
-            ->whereDate('ngay', $ngay)
-            ->where('trang_thai_duyet', 'cho_duyet')
-            ->update([
-                'trang_thai_duyet' => 'da_duyet',
-                'duyet_boi' => $admin->MaTaiKhoan ?? null,
-                'duyet_luc' => now(),
-                'ghi_chu_duyet' => 'Admin duyệt cuối ngày',
-                'updated_at' => now(),
-            ]);
+        $ngay = $request->input('ngay');
+        $thang = $request->input('thang');
+        $nam = $request->input('nam');
+        $chiefManagedIds = $this->doctorAccountIdsManagedByChief();
+
+        $query = DB::table('cham_cong_nhan_vien')
+            ->where('trang_thai_duyet', 'cho_duyet');
+        $waitQuery = DB::table('cham_cong_nhan_vien')
+            ->where('trang_thai_duyet', 'cho_duyet');
+
+        if ($thang && $nam) {
+            $query->whereMonth('ngay', (int) $thang)->whereYear('ngay', (int) $nam);
+            $waitQuery->whereMonth('ngay', (int) $thang)->whereYear('ngay', (int) $nam);
+            $scopeLabel = "tháng {$thang}/{$nam}";
+        } else {
+            $targetDate = $ngay ?: today()->toDateString();
+            $query->whereDate('ngay', $targetDate);
+            $waitQuery->whereDate('ngay', $targetDate);
+            $scopeLabel = "ngày {$targetDate}";
+        }
+
+        if (!empty($chiefManagedIds)) {
+            $query->whereNotIn('MaTaiKhoan', $chiefManagedIds);
+        }
+
+        $updated = $query->update([
+            'trang_thai_duyet' => 'da_duyet',
+            'duyet_boi' => $admin->MaTaiKhoan ?? null,
+            'duyet_luc' => now(),
+            'ghi_chu_duyet' => 'Admin duyệt công (khối vận hành & Trưởng khoa)',
+            'updated_at' => now(),
+        ]);
+
+        $waitingChief = empty($chiefManagedIds) ? 0 : $waitQuery->whereIn('MaTaiKhoan', $chiefManagedIds)->count();
+
+        $msg = "Đã duyệt {$updated} lượt chấm công {$scopeLabel}";
+        if ($waitingChief > 0) {
+            $msg .= " (còn {$waitingChief} lượt bác sĩ đang chờ Trưởng khoa duyệt)";
+        }
 
         return response()->json([
             'success' => true,
-            'message' => "Đã duyệt {$updated} lượt chấm công ngày {$ngay}",
+            'message' => $msg,
             'updated' => $updated,
+            'waiting_chief' => $waitingChief,
         ]);
     }
 
@@ -725,6 +1165,9 @@ class ChamCongLuongController extends Controller
         if (!$row) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy phiếu lương'], 404);
         }
+        if ($row->trang_thai === 'da_chi_tra' && $v['trang_thai'] !== 'da_chi_tra') {
+            return response()->json(['success' => false, 'message' => 'Phiếu lương đã chi trả, không thể chuyển ngược trạng thái'], 422);
+        }
         if (in_array($row->trang_thai, ['da_duyet', 'da_chi_tra'], true)) {
             return response()->json(['success' => false, 'message' => 'Phiếu lương đã được Kế toán duyệt/chi trả, không thể sửa ở bước HR'], 422);
         }
@@ -757,6 +1200,9 @@ class ChamCongLuongController extends Controller
         $row = DB::table('bang_luong_thang')->where('id', $id)->first();
         if (!$row) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy phiếu lương'], 404);
+        }
+        if ($row->trang_thai === 'da_chi_tra' && $v['trang_thai'] !== 'da_chi_tra') {
+            return response()->json(['success' => false, 'message' => 'Phiếu lương đã chi trả, không thể chuyển ngược trạng thái'], 422);
         }
 
         $update = [

@@ -57,7 +57,7 @@ class HoaDonController extends Controller
                 );
 
             if ($date) {
-                $query->whereDate('hd.NgayTao', $date);
+                $query->whereBetween('hd.NgayTao', [$date . ' 00:00:00', $date . ' 23:59:59']);
             }
 
             $invoices = $query->orderByDesc('hd.NgayTao')->orderByDesc('hd.MaHoaDon')->get();
@@ -81,12 +81,19 @@ class HoaDonController extends Controller
             $inpSet = $lkIds
                 ? DB::table('nhapvien')->whereIn('MaLichKham', $lkIds)->pluck('MaLichKham')->flip()
                 : collect();
-            $itemCounts = $invoices->isNotEmpty()
+            $itemBreakdowns = $invoices->isNotEmpty()
                 ? DB::table('ct_hoadon')
                     ->whereIn('MaHoaDon', $invoices->pluck('MaHoaDon')->all())
-                    ->select('MaHoaDon', DB::raw('COUNT(*) as cnt'))
+                    ->select(
+                        'MaHoaDon',
+                        DB::raw('COUNT(*) as cnt'),
+                        DB::raw("SUM(CASE WHEN Loai IN ('dich_vu', 'kham') THEN ThanhTien ELSE 0 END) as tien_kham"),
+                        DB::raw("SUM(CASE WHEN Loai = 'thuoc' THEN ThanhTien ELSE 0 END) as tien_thuoc"),
+                        DB::raw("SUM(CASE WHEN Loai NOT IN ('dich_vu', 'kham', 'thuoc', 'dat_coc') THEN ThanhTien ELSE 0 END) as tien_phat_sinh")
+                    )
                     ->groupBy('MaHoaDon')
-                    ->pluck('cnt', 'MaHoaDon')
+                    ->get()
+                    ->keyBy('MaHoaDon')
                 : collect();
 
             foreach ($invoices as $inv) {
@@ -102,7 +109,11 @@ class HoaDonController extends Controller
                 $inv->la_noi_tru = $isInpatient || ($inv->LoaiHoaDon === 'noi_tru');
                 $inv->MaDonThuoc = $rx->MaDonThuoc ?? null;
                 $inv->TrangThaiDonThuoc = $rx->trang_thai ?? null;
-                $inv->so_dong_chi_tiet = (int) ($itemCounts[$inv->MaHoaDon] ?? 0);
+                $bd = $itemBreakdowns[$inv->MaHoaDon] ?? null;
+                $inv->so_dong_chi_tiet = (int) ($bd->cnt ?? 0);
+                $inv->tien_kham = (float) ($bd->tien_kham ?? 0);
+                $inv->tien_thuoc = (float) ($bd->tien_thuoc ?? 0);
+                $inv->tien_phat_sinh = (float) ($bd->tien_phat_sinh ?? 0);
             }
 
             return response()->json([
@@ -133,12 +144,23 @@ class HoaDonController extends Controller
                 ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(SoTienPhaiTra), 0) as amt, COALESCE(SUM(GiamBHYT), 0) as bhyt')
                 ->first();
 
-            // 2. Hóa đơn đã thanh toán hôm nay & toàn hệ thống
-            $paidToday = DB::table('hoadon')
-                ->whereNull('deleted_at')
-                ->where('TrangThai', 'paid')
-                ->whereDate('NgayTao', $today)
-                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(SoTienPhaiTra), 0) as rev, COALESCE(SUM(GiamBHYT), 0) as bhyt')
+            // 2. Hóa đơn đã thanh toán hôm nay (sargable range tận dụng index NgayTao / ThoiDiem)
+            $todayStart = $today . ' 00:00:00';
+            $todayEnd = $today . ' 23:59:59';
+            $paidToday = DB::table('hoadon as hd')
+                ->whereNull('hd.deleted_at')
+                ->where('hd.TrangThai', 'paid')
+                ->where(function ($q) use ($todayStart, $todayEnd) {
+                    $q->whereBetween('hd.NgayTao', [$todayStart, $todayEnd])
+                        ->orWhereExists(function ($sub) use ($todayStart, $todayEnd) {
+                            $sub->select(DB::raw(1))
+                                ->from('thanhtoan as tt')
+                                ->whereColumn('tt.MaHoaDon', 'hd.MaHoaDon')
+                                ->whereIn('tt.TrangThai', ['thanh_cong', 'completed', 'paid', 'success'])
+                                ->whereBetween('tt.ThoiDiem', [$todayStart, $todayEnd]);
+                        });
+                })
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(hd.SoTienPhaiTra), 0) as rev, COALESCE(SUM(hd.GiamBHYT), 0) as bhyt')
                 ->first();
 
             $paidAll = DB::table('hoadon')
@@ -149,14 +171,14 @@ class HoaDonController extends Controller
 
             // 3. Cơ cấu giao dịch theo phương thức thanh toán (Hôm nay & Toàn hệ thống)
             $pmTodayRows = DB::table('thanhtoan')
-                ->whereIn('TrangThai', ['thanh_cong', 'completed', 'paid'])
-                ->whereDate('ThoiDiem', $today)
+                ->whereIn('TrangThai', ['thanh_cong', 'completed', 'paid', 'success'])
+                ->whereBetween('ThoiDiem', [$todayStart, $todayEnd])
                 ->selectRaw('PhuongThuc, loai_giao_dich, COUNT(*) as cnt, COALESCE(SUM(SoTien), 0) as amt')
                 ->groupBy('PhuongThuc', 'loai_giao_dich')
                 ->get();
 
             $pmAllRows = DB::table('thanhtoan')
-                ->whereIn('TrangThai', ['thanh_cong', 'completed', 'paid'])
+                ->whereIn('TrangThai', ['thanh_cong', 'completed', 'paid', 'success'])
                 ->selectRaw('PhuongThuc, loai_giao_dich, COUNT(*) as cnt, COALESCE(SUM(SoTien), 0) as amt')
                 ->groupBy('PhuongThuc', 'loai_giao_dich')
                 ->get();
@@ -174,7 +196,7 @@ class HoaDonController extends Controller
                     if (in_array($pm, ['cash', 'tien_mat'], true)) {
                         $out['cash'] += $amt;
                         $out['cash_cnt'] += $cnt;
-                    } elseif (in_array($pm, ['vnpay'], true)) {
+                    } elseif (in_array($pm, ['vnpay', 'payos'], true)) {
                         $out['vnpay'] += $amt;
                         $out['vnpay_cnt'] += $cnt;
                     } else {
@@ -301,11 +323,11 @@ class HoaDonController extends Controller
             }
 
             if ($dateFrom) {
-                $query->whereDate('hd.NgayTao', '>=', $dateFrom);
+                $query->where('hd.NgayTao', '>=', $dateFrom . ' 00:00:00');
             }
 
             if ($dateTo) {
-                $query->whereDate('hd.NgayTao', '<=', $dateTo);
+                $query->where('hd.NgayTao', '<=', $dateTo . ' 23:59:59');
             }
 
             if ($search) {
@@ -338,16 +360,17 @@ class HoaDonController extends Controller
     {
         try {
             $validated = $request->validate([
-                'payment_method' => 'required|in:bank,cash,tien_mat,chuyen_khoan,bank_transfer,vnpay',
+                'payment_method' => 'required|in:bank,cash,tien_mat,chuyen_khoan,bank_transfer,vnpay,payos',
             ]);
             $pmRaw = strtolower($validated['payment_method']);
             $normalizedPm = in_array($pmRaw, ['cash', 'tien_mat'], true)
                 ? 'tien_mat'
-                : ($pmRaw === 'vnpay' ? 'vnpay' : 'chuyen_khoan');
+                : (in_array($pmRaw, ['vnpay', 'payos'], true) ? $pmRaw : 'chuyen_khoan');
             $validated['payment_method'] = $normalizedPm;
 
             $invoice = DB::table('hoadon')
                 ->where('MaHoaDon', $maHoaDon)
+                ->whereNull('deleted_at')
                 ->first();
 
             if (!$invoice) {
@@ -387,7 +410,7 @@ class HoaDonController extends Controller
             $token = $request->bearerToken();
             $maThuNgan = null;
             if ($token) {
-                $taikhoan = DB::table('taikhoan')->where('AccessToken', $token)->first();
+                $taikhoan = \App\Services\TokenSecurityService::findAccountByAccessToken($token);
                 if ($taikhoan) {
                     $maThuNgan = DB::table('nhanvienthungan')
                         ->where('MaTaiKhoan', $taikhoan->MaTaiKhoan)
@@ -397,7 +420,7 @@ class HoaDonController extends Controller
 
             $alreadyPaid = false;
             DB::transaction(function () use ($maHoaDon, $validated, $maThuNgan, &$alreadyPaid) {
-                $lockedInv = DB::table('hoadon')->where('MaHoaDon', $maHoaDon)->lockForUpdate()->first();
+                $lockedInv = DB::table('hoadon')->where('MaHoaDon', $maHoaDon)->whereNull('deleted_at')->lockForUpdate()->first();
                 if (!$lockedInv || $lockedInv->TrangThai === 'paid') {
                     $alreadyPaid = true;
                     return;
@@ -457,7 +480,7 @@ class HoaDonController extends Controller
             try {
                 $bnInfo = DB::table('benhnhan')->where('MaBenhNhan', $invoice->MaBenhNhan)->first(['MaTaiKhoan', 'ho', 'ten']);
                 $bnName = trim(($bnInfo->ho ?? '') . ' ' . ($bnInfo->ten ?? ''));
-                $rx = $invoice->MaLichKham
+                $rx = ($invoice->MaLichKham && !in_array($invoice->LoaiHoaDon, ['can_lam_sang', 'dat_coc'], true))
                     ? DB::table('donthuoc')->where('MaLichKham', $invoice->MaLichKham)->whereNull('deleted_at')->whereNotIn('trang_thai', ['da_cap', 'da_huy'])->first(['MaDonThuoc'])
                     : null;
                 $syncedRxId = $rx->MaDonThuoc ?? null;

@@ -162,7 +162,8 @@ class _TuVanBacSiViewState extends State<TuVanBacSiView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Center(
+          child: Align(
+            alignment: Alignment.bottomCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Container(
@@ -543,7 +544,8 @@ class _TuVanBacSiViewState extends State<TuVanBacSiView> {
 
           return Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            child: Center(
+            child: Align(
+              alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: Container(
@@ -653,6 +655,8 @@ class _TuVanBacSiViewState extends State<TuVanBacSiView> {
                                   )
                                 : ListView.builder(
                                     controller: scrollCtrl,
+                                    keyboardDismissBehavior:
+                                        ScrollViewKeyboardDismissBehavior.onDrag,
                                     padding: const EdgeInsets.fromLTRB(
                                         14, 14, 14, 10),
                                     itemCount: messages.length,
@@ -1092,6 +1096,8 @@ class _TuVanBacSiViewState extends State<TuVanBacSiView> {
                                     ],
                                   )
                                 : ListView.builder(
+                                    keyboardDismissBehavior:
+                                        ScrollViewKeyboardDismissBehavior.onDrag,
                                     padding: const EdgeInsets.fromLTRB(
                                         14, 4, 14, 92),
                                     itemCount: filtered.length,

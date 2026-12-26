@@ -282,6 +282,9 @@ class CanLamSangController extends Controller
         if (!$ct) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy phiếu xét nghiệm'], 404);
         }
+        if (in_array($ct->TrangThai, ['completed', 'HoanThanh'], true)) {
+            return response()->json(['success' => false, 'message' => 'Phiếu xét nghiệm đã có kết quả hoàn tất, không thể từ chối mẫu'], 422);
+        }
 
         $maMau = !empty($ct->ma_mau)
             ? $ct->ma_mau
@@ -323,6 +326,9 @@ class CanLamSangController extends Controller
 
         if (!$ct) {
             return response()->json(['success' => false, 'message' => 'Không tìm thấy phiếu xét nghiệm'], 404);
+        }
+        if (in_array($ct->TrangThai, ['completed', 'HoanThanh'], true)) {
+            return response()->json(['success' => false, 'message' => 'Phiếu xét nghiệm đã có kết quả hoàn tất, không thể từ chối mẫu'], 422);
         }
 
         DB::table('chitietphieuchidinh')->where('MaChiTietPhieu', $maChiTietPhieu)->update([
@@ -1072,16 +1078,16 @@ class CanLamSangController extends Controller
         }
 
         $fileUrl = trim((string) ($validated['file_ket_qua'] ?? ''));
+        if ($fileUrl !== '' && !preg_match('#^(https?://|/)#i', $fileUrl)) {
+            return response()->json(['success' => false, 'message' => 'Đường dẫn file kết quả không hợp lệ'], 422);
+        }
         if ($request->hasFile('file_anh')) {
-            $file = $request->file('file_anh');
-            $dir = public_path('uploads/cdha');
-            if (!is_dir($dir)) {
-                @mkdir($dir, 0775, true);
-            }
-            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
-            $filename = 'cdha_' . $maChiTietPhieu . '_' . now()->format('YmdHis') . '.' . $ext;
-            $file->move($dir, $filename);
-            $fileUrl = '/uploads/cdha/' . $filename;
+            $fileUrl = \App\Services\SecureImageService::storeUploadedFile(
+                $request->file('file_anh'),
+                'cdha',
+                'cdha_' . $maChiTietPhieu,
+                true
+            );
         }
 
         if ($fileUrl === '') {
@@ -1133,6 +1139,7 @@ class CanLamSangController extends Controller
                 ->where('p.MaPhieu', $ct->MaPhieu)
                 ->select(
                     DB::raw('COALESCE(bs_llv.MaTaiKhoan, bs_p.MaTaiKhoan) as DocAcc'),
+                    'bn.MaTaiKhoan as PatAcc',
                     'lk.MaLichKham',
                     DB::raw("TRIM(CONCAT(COALESCE(bn.ho,''), ' ', COALESCE(bn.ten,''))) as TenBenhNhan")
                 )
@@ -1148,6 +1155,14 @@ class CanLamSangController extends Controller
                     'trang_thai' => 'da_gui',
                     'created_at' => now(),
                 ]);
+            }
+            if ($info && $info->PatAcc) {
+                \App\Services\NotificationService::send(
+                    (int) $info->PatAcc,
+                    'thong_bao_chung',
+                    "Đã có kết quả CĐHA: {$ct->TenDichVu}",
+                    "Kết quả {$ct->TenDichVu} đã hoàn thành và đồng bộ về Bác sĩ. Vui lòng quay lại phòng khám ban đầu để Bác sĩ đọc kết quả và kết luận."
+                );
             }
         } catch (\Throwable $e) {
         }

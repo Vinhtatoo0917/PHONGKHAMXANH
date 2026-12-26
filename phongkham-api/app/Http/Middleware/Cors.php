@@ -14,17 +14,18 @@ class Cors
             return response('', 200)
                 ->header('Access-Control-Allow-Origin', '*')
                 ->header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
-                ->header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With')
+                ->header('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, X-Requested-With, X-Client-Platform, ngrok-skip-browser-warning')
                 ->header('Access-Control-Max-Age', '86400');
         }
 
         $response = $next($request);
 
-        // Thêm CORS headers vào response
-        return $response
-            ->header('Access-Control-Allow-Origin', '*')
-            ->header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
-            ->header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With')
-            ->header('Access-Control-Max-Age', '86400');
+        // Thêm CORS headers vào response (tương thích cả BinaryFileResponse / StreamedResponse)
+        $response->headers->set('Access-Control-Allow-Origin', '*');
+        $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, X-Requested-With, X-Client-Platform, ngrok-skip-browser-warning');
+        $response->headers->set('Access-Control-Max-Age', '86400');
+
+        return $response;
     }
 }

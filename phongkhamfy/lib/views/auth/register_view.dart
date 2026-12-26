@@ -1,7 +1,7 @@
-import 'dart:typed_data';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../widgets/logo_phong_kham.dart';
 import '../../widgets/o_nhap_lieu.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../controllers/register_controller.dart';
@@ -32,12 +32,27 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
   bool _coHienXacNhanMatKhau = false;
   bool _dangXuLy = false;
   bool _dangGuiOtp = false;
+  String _otpChannel = 'email'; // Mặc định Gmail (miễn phí & ổn định 100%)
+  int _otpCooldownSec = 0;
+  Timer? _otpTimer;
   String? _otpPreview;
   Uint8List? _avatarBytes;
   String? _avatarFilename;
 
   @override
+  void initState() {
+    super.initState();
+    _oNhapMatKhau.addListener(_onPasswordChanged);
+  }
+
+  void _onPasswordChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _otpTimer?.cancel();
+    _oNhapMatKhau.removeListener(_onPasswordChanged);
     _oNhapHo.dispose();
     _oNhapTen.dispose();
     _oNhapCccd.dispose();
@@ -65,14 +80,39 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
     }
   }
 
+  void _startOtpCooldown(int seconds) {
+    _otpTimer?.cancel();
+    setState(() => _otpCooldownSec = seconds);
+    _otpTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_otpCooldownSec <= 1) {
+        t.cancel();
+        setState(() => _otpCooldownSec = 0);
+      } else {
+        setState(() => _otpCooldownSec--);
+      }
+    });
+  }
+
   Future<void> _guiOtp() async {
+    if (_dangGuiOtp || _otpCooldownSec > 0) return;
+    HapticFeedback.selectionClick();
     setState(() => _dangGuiOtp = true);
-    final res = await _dichVuDangKy.guiOtpDangKy(_oNhapSdt.text);
+    final res = await _dichVuDangKy.guiOtpDangKy(
+      sdt: _oNhapSdt.text,
+      email: _oNhapEmail.text,
+      channel: _otpChannel,
+    );
     if (!mounted) return;
     setState(() => _dangGuiOtp = false);
     if (res['success'] == true) {
       final otp = res['data']?['otp_preview']?.toString();
+      final cooldown = int.tryParse('${res['data']?['cooldown'] ?? 60}') ?? 60;
       setState(() => _otpPreview = otp);
+      _startOtpCooldown(cooldown);
       _hienThongBao(res['message']?.toString() ?? 'Đã gửi OTP', isError: false);
     } else {
       _hienThongBao(res['message']?.toString() ?? 'Không gửi được OTP', isError: true);
@@ -177,33 +217,205 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
     );
   }
 
+  Widget _buildPasswordChecklist() {
+    final pw = _oNhapMatKhau.text;
+    final hasLen = pw.length >= 6;
+    final hasUpper = RegExp(r'[A-Z]').hasMatch(pw);
+    final hasLower = RegExp(r'[a-z]').hasMatch(pw);
+    final hasDigit = RegExp(r'[0-9]').hasMatch(pw);
+
+    Widget chip(String label, bool ok) {
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: ok ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: ok ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              ok ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+              size: 13,
+              color: ok ? const Color(0xFF15803D) : const Color(0xFF94A3B8),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: ok ? const Color(0xFF166534) : const Color(0xFF64748B),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          chip('≥ 6 ký tự', hasLen),
+          chip('Chữ hoa', hasUpper),
+          chip('Chữ thường', hasLower),
+          chip('Số', hasDigit),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: const Color(0xFFF3F6FA),
       body: LoadingOverlay(
         isLoading: _dangXuLy,
         child: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Form(
-              key: _khoaForm,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 16),
-                  const Center(child: LogoPhongKham()),
-                  const SizedBox(height: 20),
-                  Container(
-                    decoration: AppDecor.card,
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Đăng ký nhanh (Bước 1)', style: AppText.title2),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Form(
+                  key: _khoaForm,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Header cong gradient đồng bộ thiết kế flagship MediCore
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 26),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF072E54), Color(0xFF0B557A), Color(0xFF0E7C94)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                IconButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 19),
+                                  tooltip: 'Quay lại',
+                                ),
+                                const Expanded(
+                                  child: Text(
+                                    'Tạo tài khoản Bệnh nhân',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 48),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Xác thực OTP nhanh • Tự động cấp Sổ khám bệnh điện tử',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.86),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+                        child: Container(
+                          decoration: AppDecor.card,
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                        Text('Đăng ký tài khoản', style: AppText.title2),
                         const SizedBox(height: 4),
-                        Text('Xác thực SĐT bằng OTP để tạo tài khoản trong 30 giây', style: AppText.footnote),
-                        const SizedBox(height: 18),
+                        Text('Xác thực OTP qua Gmail (miễn phí, ổn định) hoặc SMS', style: AppText.footnote),
+                        const SizedBox(height: 14),
+
+                        // Chọn kênh nhận mã OTP
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _otpChannel = 'email'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color: _otpChannel == 'email' ? AppColors.primary : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.email_outlined, size: 15, color: _otpChannel == 'email' ? Colors.white : AppColors.subLabel),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'OTP qua Gmail',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: _otpChannel == 'email' ? Colors.white : AppColors.subLabel,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _otpChannel = 'sms'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color: _otpChannel == 'sms' ? AppColors.primary : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.sms_outlined, size: 15, color: _otpChannel == 'sms' ? Colors.white : AppColors.subLabel),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'OTP qua SMS',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: _otpChannel == 'sms' ? Colors.white : AppColors.subLabel,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
 
                         Center(
                           child: Column(
@@ -240,29 +452,42 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
                         ),
                         const SizedBox(height: 18),
 
-                        _label('Số điện thoại *'),
+                        _label(_otpChannel == 'email' ? 'Gmail / Email nhận OTP *' : 'Số điện thoại nhận OTP *'),
                         const SizedBox(height: 6),
                         Row(
                           children: [
                             Expanded(
-                              child: ONhapLieu(
-                                boQuanLy: _oNhapSdt,
-                                goiY: '0901234567',
-                                iconTrai: Icons.phone_outlined,
-                                loaiBanPhim: TextInputType.phone,
-                              ),
+                              child: _otpChannel == 'email'
+                                  ? ONhapLieu(
+                                      boQuanLy: _oNhapEmail,
+                                      goiY: 'example@gmail.com',
+                                      iconTrai: Icons.email_outlined,
+                                      loaiBanPhim: TextInputType.emailAddress,
+                                    )
+                                  : ONhapLieu(
+                                      boQuanLy: _oNhapSdt,
+                                      goiY: '0901234567',
+                                      iconTrai: Icons.phone_outlined,
+                                      loaiBanPhim: TextInputType.phone,
+                                    ),
                             ),
                             const SizedBox(width: 8),
                             SizedBox(
                               height: 48,
                               child: ElevatedButton(
-                                onPressed: _dangGuiOtp ? null : _guiOtp,
+                                onPressed: (_dangGuiOtp || _otpCooldownSec > 0) ? null : _guiOtp,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.accent,
                                   foregroundColor: Colors.white,
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
-                                child: Text(_dangGuiOtp ? 'Đang gửi...' : 'Gửi OTP'),
+                                child: Text(
+                                  _dangGuiOtp
+                                      ? 'Đang gửi...'
+                                      : (_otpCooldownSec > 0
+                                          ? 'Gửi lại (${_otpCooldownSec}s)'
+                                          : 'Gửi OTP'),
+                                ),
                               ),
                             ),
                           ],
@@ -311,7 +536,7 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
                                 children: [
                                   _label('Họ (tùy chọn)'),
                                   const SizedBox(height: 6),
-                                  ONhapLieu(boQuanLy: _oNhapHo, goiY: 'Nguyễn Văn', iconTrai: Icons.badge_outlined),
+                                  ONhapLieu(boQuanLy: _oNhapHo, goiY: 'Nguyễn', iconTrai: Icons.badge_outlined),
                                 ],
                               ),
                             ),
@@ -330,9 +555,22 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
                         ),
                         const SizedBox(height: 14),
 
-                        _label('Email *'),
+                        _label(_otpChannel == 'email' ? 'Số điện thoại đăng nhập *' : 'Email *'),
                         const SizedBox(height: 6),
-                        ONhapLieu(boQuanLy: _oNhapEmail, goiY: 'example@email.com', iconTrai: Icons.email_outlined, loaiBanPhim: TextInputType.emailAddress),
+                        if (_otpChannel == 'email')
+                          ONhapLieu(
+                            boQuanLy: _oNhapSdt,
+                            goiY: '0901234567',
+                            iconTrai: Icons.phone_outlined,
+                            loaiBanPhim: TextInputType.phone,
+                          )
+                        else
+                          ONhapLieu(
+                            boQuanLy: _oNhapEmail,
+                            goiY: 'example@gmail.com',
+                            iconTrai: Icons.email_outlined,
+                            loaiBanPhim: TextInputType.emailAddress,
+                          ),
                         const SizedBox(height: 14),
 
                         _label('Mật khẩu *'),
@@ -345,8 +583,7 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
                           hienThiMatKhau: _coHienMatKhau,
                           khiBatTatHienThiMatKhau: () => setState(() => _coHienMatKhau = !_coHienMatKhau),
                         ),
-                        const SizedBox(height: 4),
-                        Text('Mật khẩu phải có chữ hoa, chữ thường và số', style: AppText.caption.copyWith(color: AppColors.subLabel, fontStyle: FontStyle.italic)),
+                        _buildPasswordChecklist(),
                         const SizedBox(height: 14),
 
                         _label('Nhập lại mật khẩu *'),
@@ -374,6 +611,7 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
                       ],
                     ),
                   ),
+                ),
                   const SizedBox(height: 18),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -391,6 +629,8 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 

@@ -121,15 +121,22 @@ class _PatientMobileHubViewState extends State<PatientMobileHubView>
   }
 
   Future<void> _lockSlot(int slotId) async {
-    final res = await HospitalApiService.post('/lich-kham/slots/$slotId/lock');
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(res['message']?.toString() ?? ''),
-        backgroundColor: res['success'] == true ? Colors.green : Colors.red,
-      ),
-    );
-    _loadSlots();
+    try {
+      final res = await HospitalApiService.post('/lich-kham/slots/$slotId/lock');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? ''),
+          backgroundColor: res['success'] == true ? Colors.green : Colors.red,
+        ),
+      );
+      _loadSlots();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi khóa khung giờ: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   String _doctorName(Map<String, dynamic> d) {
@@ -224,8 +231,11 @@ class _PatientMobileHubViewState extends State<PatientMobileHubView>
                                 ? const Icon(Icons.done_all, color: Colors.green, size: 18)
                                 : TextButton(
                                     onPressed: () async {
-                                      await HospitalApiService.post('/thong-bao/${item['id']}/da-doc');
-                                      _loadData();
+                                      try {
+                                        await HospitalApiService.post('/thong-bao/${item['id']}/da-doc');
+                                        if (!mounted) return;
+                                        _loadData();
+                                      } catch (_) {}
                                     },
                                     child: const Text('Đã đọc'),
                                   ),
@@ -371,10 +381,11 @@ class _PatientMobileHubViewState extends State<PatientMobileHubView>
                             runSpacing: 8,
                             children: _slots.map((s) {
                               final isFree = s['trang_thai'] == 'trong';
+                              final slotId = int.tryParse('${s['id'] ?? ''}');
                               return ActionChip(
                                 backgroundColor: isFree ? Colors.green.shade50 : Colors.grey.shade200,
                                 label: Text('${s['gio_bat_dau']} (${isFree ? 'Còn trống' : s['trang_thai']})'),
-                                onPressed: isFree ? () => _lockSlot(s['id'] as int) : null,
+                                onPressed: (isFree && slotId != null) ? () => _lockSlot(slotId) : null,
                               );
                             }).toList(),
                           ),

@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/api_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../helpers/map_helper.dart';
 import '../../services/app_notification_service.dart';
+import '../../services/app_update_service.dart';
 import '../../services/hospital_api_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/qr_code_box.dart';
+import '../../widgets/actor_avatar_button.dart';
 import '../auth/login_view.dart';
 import '../patient/ai_tu_van_view.dart';
 import '../patient/bang_gia_dich_vu_view.dart';
@@ -16,19 +20,19 @@ import '../patient/change_password_view.dart';
 import '../patient/danh_gia_kham_view.dart';
 import '../patient/dat_lich_kham_view.dart';
 import '../patient/edit_profile_view.dart';
-import '../patient/giao_thuoc_view.dart';
 import '../patient/goi_kham_view.dart';
 import '../patient/ho_so_nguoi_than_view.dart';
 import '../patient/hoa_don_cua_toi_view.dart';
 import '../patient/hoan_tien_tam_ung_view.dart';
 import '../patient/ket_qua_cls_view.dart';
+import '../patient/ket_qua_kham_chi_tiet_view.dart';
 import '../patient/lich_kham_cua_toi_view.dart';
 import '../patient/live_queue_view.dart';
 import '../patient/nhac_uong_thuoc_view.dart';
 import '../patient/noi_tru_cua_toi_view.dart';
 import '../patient/so_kham_benh_view.dart';
+import '../patient/tra_cuu_benh_view.dart';
 import '../patient/tu_van_bac_si_view.dart';
-import '../patient/video_call_kham_view.dart';
 import '../patient/xuat_tai_lieu_pdf_view.dart';
 import '../shared/thong_bao_view.dart';
 import 'news_detail_view.dart';
@@ -60,7 +64,7 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   final _authService = DichVuXacThuc();
   int _tabIndex = 0;
-  bool _loading = true;
+  int _notifRefreshTick = 0;
   bool _showAllServices = false;
   bool _appInForeground = true;
   bool _redirectingLogin = false;
@@ -108,6 +112,12 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
 
   int? _selectedDoctorId;
   Map<String, dynamic>? _queueData;
+  Map<String, dynamic>? _upcomingQueueData;
+  bool _loadingInFlight = false;
+  bool _initialLoading = true;
+  bool _networkOffline = false;
+  DateTime? _lastLoadedAt;
+  static final Map<String, Map<String, dynamic>> _memHomeCache = {};
 
   final List<Map<String, dynamic>> _news = [
     {
@@ -146,8 +156,9 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     HospitalApiService.onSessionExpired = _handleSessionExpired;
     AppNotificationService.initPlatformNotifications();
+    _hydrateFromCache();
     _loadData();
-    _rtTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+    _rtTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (_appInForeground && mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         _loadData(silent: true);
       }
@@ -180,11 +191,12 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
   void _handleSessionExpired() {
     if (!mounted || _redirectingLogin) return;
     _redirectingLogin = true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
-        backgroundColor: Colors.orange,
-      ),
+    AppNotificationService.showTopToast(
+      context,
+      title: 'Phiên đăng nhập hết hạn',
+      message: 'Vui lòng đăng nhập lại để tiếp tục.',
+      type: TopToastType.warning,
+      duration: const Duration(seconds: 3),
     );
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const ManHinhDangNhap()),
@@ -204,9 +216,144 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _loadData({bool silent = false}) async {
-    if (!silent) setState(() => _loading = true);
+  String get _cacheKey => 'medicore_home_summary_${widget.email.trim().toLowerCase()}';
+
+  List<Map<String, dynamic>> _toMapList(dynamic raw) {
+    if (raw is! List) return <Map<String, dynamic>>[];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<void> _hydrateFromCache() async {
+    final mem = _memHomeCache[_cacheKey];
+    if (mem != null) {
+      _applyHomePayload(mem, notify: false);
+      return;
+    }
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cacheKey);
+      if (raw == null || raw.isEmpty || !mounted) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final map = Map<String, dynamic>.from(decoded);
+        _memHomeCache[_cacheKey] = map;
+        _applyHomePayload(map, notify: false);
+      }
+    } catch (_) {}
+  }
+
+  void _applyHomePayload(Map<String, dynamic> payload, {required bool notify}) {
+    if (!mounted) return;
+    final appointments = _toMapList(payload['appointments']);
+    final notifs = _toMapList(payload['notifications']);
+    final followUps = _toMapList(payload['follow_ups']);
+    final docs = _toMapList(payload['doctors']);
+    final apiBanners = _toMapList(payload['banners']);
+    final profiles = _toMapList(payload['profiles']);
+    final depts = _toMapList(payload['departments']);
+
+    String resolvedName = _displayName;
+    String pCode = _patientCode;
+    String bGroup = _bloodGroup;
+    if (profiles.isNotEmpty) {
+      final def = profiles.firstWhere(
+        (p) => p['la_mac_dinh'] == 1 || p['la_mac_dinh'] == true,
+        orElse: () => profiles.first,
+      );
+      final full = '${def['ho'] ?? ''} ${def['ten'] ?? ''}'.trim();
+      if (full.isNotEmpty) resolvedName = full;
+      pCode = def['ma_so_kham']?.toString() ?? '';
+      bGroup = def['nhom_mau']?.toString() ?? '';
+    }
+
+    setState(() {
+      _initialLoading = false;
+      _networkOffline = false;
+      _displayName = resolvedName;
+      _patientCode = pCode;
+      _bloodGroup = bGroup;
+      _appointments = appointments;
+      _notifications = notifs;
+      _followUps = followUps;
+      _doctors = docs;
+      _departments = depts;
+      if (apiBanners.isNotEmpty) {
+        _promoBanners = apiBanners;
+        if (_bannerIndex >= _promoBanners.length) _bannerIndex = 0;
+      }
+      if (_selectedDoctorId == null && docs.isNotEmpty) {
+        _selectedDoctorId = int.tryParse(docs.first['MaBacSi']?.toString() ?? '');
+        if (_selectedDoctorId != null && _queueData == null) {
+          _loadQueue(_selectedDoctorId!);
+        }
+      }
+    });
+
+    final upcoming = _upcomingAppointment;
+    if (upcoming != null) {
+      final upDocId = int.tryParse(upcoming['MaBacSi']?.toString() ?? '');
+      final upNgay = (upcoming['Ngay'] ?? '').toString().trim();
+      if (upDocId != null) {
+        _loadQueueForUpcoming(upDocId, upNgay);
+      }
+    } else if (_upcomingQueueData != null && mounted) {
+      setState(() => _upcomingQueueData = null);
+    }
+
+    if (notify) {
+      AppNotificationService.notifyIfNew(
+        context,
+        notifs,
+        onOpenNotifications: () => setState(() => _tabIndex = 2),
+      );
+    }
+  }
+
+  Future<void> _saveHomeCache(Map<String, dynamic> payload) async {
+    _memHomeCache[_cacheKey] = payload;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cacheKey, jsonEncode(payload));
+    } catch (_) {}
+  }
+
+  Future<void> _loadData({bool silent = false}) async {
+    if (_loadingInFlight) return;
+    if (silent &&
+        _lastLoadedAt != null &&
+        DateTime.now().difference(_lastLoadedAt!).inSeconds < 5) {
+      return;
+    }
+    _loadingInFlight = true;
+    try {
+      final summaryRes = await HospitalApiService.get(
+        '/benhnhan/home-summary',
+        forceRefresh: !silent,
+      ).catchError((_) => <String, dynamic>{});
+      if (!mounted) return;
+
+      if (summaryRes['success'] == true && summaryRes['data'] is Map) {
+        _lastLoadedAt = DateTime.now();
+        final payload = Map<String, dynamic>.from(summaryRes['data'] as Map);
+        _applyHomePayload(payload, notify: true);
+        _saveHomeCache(payload);
+        return;
+      }
+
+      if (summaryRes['_statusCode'] == 0) {
+        if (mounted) {
+          setState(() {
+            _initialLoading = false;
+            _networkOffline = true;
+          });
+        }
+        return;
+      }
+
+      // Fallback nếu server chưa có /benhnhan/home-summary
       final results = await Future.wait<dynamic>([
         HospitalApiService.get('/lich-kham/my-appointments').catchError((_) => <String, dynamic>{}),
         HospitalApiService.get('/thong-bao').catchError((_) => <String, dynamic>{}),
@@ -217,58 +364,26 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         HospitalApiService.get('/danh-muc/khoa').catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
-      final docs = List<Map<String, dynamic>>.from(results[3]['data'] ?? []);
-      final depts = List<Map<String, dynamic>>.from(results[6]['data'] ?? []);
-      final apiBanners = results[4]['success'] == true && results[4]['data'] is List
-          ? List<Map<String, dynamic>>.from(
-              (results[4]['data'] as List).map((e) => Map<String, dynamic>.from(e as Map)),
-            )
-          : <Map<String, dynamic>>[];
-      final notifs = List<Map<String, dynamic>>.from(results[1]['data'] ?? []);
-      final profiles = List<Map<String, dynamic>>.from(results[5]['data'] ?? []);
-
-      String resolvedName = _displayName;
-      String pCode = _patientCode;
-      String bGroup = _bloodGroup;
-      if (profiles.isNotEmpty) {
-        final def = profiles.firstWhere(
-          (p) => p['la_mac_dinh'] == 1 || p['la_mac_dinh'] == true,
-          orElse: () => profiles.first,
-        );
-        final full = '${def['ho'] ?? ''} ${def['ten'] ?? ''}'.trim();
-        if (full.isNotEmpty) resolvedName = full;
-        pCode = def['ma_so_kham']?.toString() ?? '';
-        bGroup = def['nhom_mau']?.toString() ?? '';
-      }
-
-      setState(() {
-        _displayName = resolvedName;
-        _patientCode = pCode;
-        _bloodGroup = bGroup;
-        _appointments = List<Map<String, dynamic>>.from(results[0]['data'] ?? []);
-        _notifications = notifs;
-        _followUps = List<Map<String, dynamic>>.from(results[2]['data'] ?? []);
-        _doctors = docs;
-        _departments = depts;
-        if (apiBanners.isNotEmpty) {
-          _promoBanners = apiBanners;
-          if (_bannerIndex >= _promoBanners.length) _bannerIndex = 0;
-        }
-        if (_selectedDoctorId == null && docs.isNotEmpty) {
-          _selectedDoctorId = int.tryParse(docs.first['MaBacSi']?.toString() ?? '');
-          if (_selectedDoctorId != null && _queueData == null) {
-            _loadQueue(_selectedDoctorId!);
-          }
-        }
-        _loading = false;
-      });
-      AppNotificationService.notifyIfNew(
-        context,
-        notifs,
-        onOpenNotifications: () => setState(() => _tabIndex = 2),
-      );
+      final payload = <String, dynamic>{
+        'appointments': results[0]['data'] ?? [],
+        'notifications': results[1]['data'] ?? [],
+        'follow_ups': results[2]['data'] ?? [],
+        'doctors': results[3]['data'] ?? [],
+        'banners': (results[4]['success'] == true && results[4]['data'] is List) ? results[4]['data'] : [],
+        'profiles': results[5]['data'] ?? [],
+        'departments': results[6]['data'] ?? [],
+      };
+      _applyHomePayload(payload, notify: true);
+      _saveHomeCache(payload);
     } catch (_) {
-      if (mounted && !silent) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _initialLoading = false;
+          _networkOffline = true;
+        });
+      }
+    } finally {
+      _loadingInFlight = false;
     }
   }
 
@@ -285,7 +400,20 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<void> _loadQueueForUpcoming(int maBacSi, String ngay) async {
+    try {
+      final q = ngay.isNotEmpty ? '?ngay=${Uri.encodeQueryComponent(ngay)}' : '';
+      final res = await HospitalApiService.get('/hang-doi/bac-si/$maBacSi$q');
+      if (!mounted) return;
+      setState(() {
+        _upcomingQueueData = res['data'] is Map ? Map<String, dynamic>.from(res['data'] as Map) : null;
+      });
+    } catch (_) {}
+  }
+
   Future<void> _logout() async {
+    ActorAvatarButton.clearCache();
+    HospitalApiService.clearCache();
     await _authService.dangXuat();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
@@ -295,10 +423,48 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     );
   }
 
+  bool _isAppointmentPassed(Map<String, dynamic> a) {
+    final st = (a['TrangThai'] ?? '').toString();
+    final ngayStr = (a['Ngay'] ?? '').toString().trim();
+    if (ngayStr.isEmpty) return false;
+    final parsed = DateTime.tryParse(ngayStr);
+    if (parsed == null) return false;
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final apptDay = DateTime(parsed.year, parsed.month, parsed.day);
+
+    if (apptDay.isBefore(today)) {
+      return true;
+    }
+
+    if (apptDay.isAtSameMomentAs(today) && (st == 'pending' || st == 'confirmed')) {
+      final gioKetThuc = (a['GioKetThuc'] ?? '').toString().trim();
+      if (gioKetThuc.isNotEmpty) {
+        final parts = gioKetThuc.split(':');
+        if (parts.length >= 2) {
+          final h = int.tryParse(parts[0]);
+          final m = int.tryParse(parts[1]);
+          if (h != null && m != null) {
+            final endDt = DateTime(now.year, now.month, now.day, h, m);
+            if (now.isAfter(endDt)) return true;
+          }
+        }
+      } else {
+        final tenCa = (a['TenCa'] ?? '').toString().toLowerCase();
+        if (tenCa.contains('sáng') && now.hour >= 12) return true;
+        if (tenCa.contains('chiều') && now.hour >= 18) return true;
+      }
+    }
+
+    return false;
+  }
+
   Map<String, dynamic>? get _upcomingAppointment {
     for (final a in _appointments) {
       final st = (a['TrangThai'] ?? '').toString();
-      if (['pending', 'confirmed', 'checked_in', 'examining', 'cho_ket_qua_xn', 'waiting_result'].contains(st)) {
+      if (['pending', 'confirmed', 'checked_in', 'examining', 'cho_ket_qua_xn', 'waiting_result'].contains(st) &&
+          !_isAppointmentPassed(a)) {
         return a;
       }
     }
@@ -332,7 +498,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       case 'examining':
         return ('Đang khám', const Color(0xFF0F4C81));
       case 'checked_in':
-        return ('Đã Check-in', const Color(0xFF0D9488));
+        return ('Đã cấp STT', const Color(0xFF0D9488));
       case 'cho_ket_qua_xn':
       case 'waiting_result':
         return ('Chờ kết quả CLS', const Color(0xFFD97706));
@@ -362,59 +528,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     } else {
       _open(const DatLichKhamView());
     }
-  }
-
-  void _showQrSheet(Map<String, dynamic> appt) {
-    final maLk = appt['MaLichKham']?.toString() ?? '';
-    final qrData = appt['MaQR']?.toString() ?? 'MEDICORE:LK:$maLk';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 18),
-                decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(2)),
-              ),
-              Text('Mã QR Check-in #$maLk', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 16),
-              QrCodeBox(data: qrData, size: 196),
-              const SizedBox(height: 12),
-              SelectableText(
-                qrData,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'BS. ${appt['TenBacSi'] ?? ''} • ${appt['Ngay'] ?? ''}',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Đóng', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   // ==================== TAB 1: TRANG CHỦ CAO CẤP ====================
@@ -474,10 +587,16 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
 
     final extraUtilities = [
       _QuickAction(
-        icon: Icons.local_shipping_rounded,
-        label: 'Giao thuốc',
-        color: const Color(0xFFEA580C),
-        onTap: () => _open(const GiaoThuocView()),
+        icon: Icons.auto_awesome_rounded,
+        label: 'Tra cứu AI',
+        color: const Color(0xFF0A4D7C),
+        onTap: () => _open(const AiTuVanView()),
+      ),
+      _QuickAction(
+        icon: Icons.medical_information_rounded,
+        label: 'Tra cứu bệnh',
+        color: const Color(0xFF0F766E),
+        onTap: () => _open(const TraCuuBenhView()),
       ),
       _QuickAction(
         icon: Icons.monitor_heart_rounded,
@@ -498,12 +617,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         onTap: () => _open(const HoanTienTamUngView()),
       ),
       _QuickAction(
-        icon: Icons.videocam_rounded,
-        label: 'Khám Video',
-        color: const Color(0xFF1D4ED8),
-        onTap: () => _open(const VideoCallKhamView()),
-      ),
-      _QuickAction(
         icon: Icons.people_rounded,
         label: 'Người thân',
         color: const Color(0xFF0F766E),
@@ -514,12 +627,6 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         label: 'Xuất PDF',
         color: const Color(0xFF475569),
         onTap: () => _open(const XuatTaiLieuPdfView()),
-      ),
-      _QuickAction(
-        icon: Icons.medical_information_rounded,
-        label: 'Tra triệu chứng',
-        color: const Color(0xFF0E7490),
-        onTap: () => _open(const AiTuVanView()),
       ),
       _QuickAction(
         icon: Icons.confirmation_number_rounded,
@@ -598,33 +705,10 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                           children: [
                             Row(
                               children: [
-                                GestureDetector(
-                                  onTap: () => setState(() => _tabIndex = 3),
-                                  child: Container(
-                                    width: 48,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.white.withValues(alpha: 0.28),
-                                          Colors.white.withValues(alpha: 0.12),
-                                        ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      ),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.5),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      _initials(_displayName),
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                  ),
+                                ActorAvatarButton(
+                                  size: 48,
+                                  fallbackInitials: _initials(_displayName),
+                                  accentColor: const Color(0xFF0A4D7C),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -695,11 +779,14 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                   child: _heroCtaButton(
                                     icon: Icons.calendar_month_rounded,
                                     title: 'Đặt lịch khám',
-                                    subtitle: 'Chọn BS & khung giờ',
+                                    subtitle: 'Chọn BS & giờ',
                                     bgColor: Colors.white,
                                     fgColor: const Color(0xFF072E54),
                                     elevated: true,
-                                    onTap: () => _open(const DatLichKhamView()),
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      _open(const DatLichKhamView());
+                                    },
                                   ),
                                 ),
                                 const SizedBox(width: 11),
@@ -707,11 +794,14 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                                   child: _heroCtaButton(
                                     icon: Icons.health_and_safety_rounded,
                                     title: 'Gói khám',
-                                    subtitle: 'Tổng quát & tầm soát',
+                                    subtitle: 'Khám tổng quát',
                                     bgColor: Colors.white.withValues(alpha: 0.14),
                                     fgColor: Colors.white,
                                     borderColor: Colors.white.withValues(alpha: 0.28),
-                                    onTap: () => _open(const GoiKhamView()),
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      _open(const GoiKhamView());
+                                    },
                                   ),
                                 ),
                               ],
@@ -722,13 +812,16 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                // Thanh tìm kiếm nổi (floating pill card)
+                // Thanh tìm kiếm nổi (floating pill card — Tìm kiếm thông minh toàn ứng dụng)
                 Positioned(
                   left: 20,
                   right: 20,
                   bottom: -24,
                   child: GestureDetector(
-                    onTap: () => _open(const BangGiaDichVuView()),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _openGlobalSearchSheet([...mainUtilities, ...extraUtilities]);
+                    },
                     child: Container(
                       height: 50,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -757,12 +850,26 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                           const SizedBox(width: 11),
                           const Expanded(
                             child: Text(
-                              'Tìm chuyên khoa, xét nghiệm, bảng giá...',
+                              'Tìm bác sĩ, chuyên khoa, dịch vụ...',
                               style: TextStyle(color: Color(0xFF64748B), fontSize: 13.5, fontWeight: FontWeight.w500),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF94A3B8), size: 13),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Tìm nhanh',
+                              style: TextStyle(
+                                color: Color(0xFF0F4C81),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -774,14 +881,66 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
 
           const SliverToBoxAdapter(child: SizedBox(height: 38)),
 
-          // 2. Thẻ Lịch hẹn Boarding-Pass cao cấp
-          if (upcoming != null)
+          // Banner cảnh báo mất kết nối mạng + nút Thử lại 1 chạm
+          if (_networkOffline)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                child: _buildUpcomingTicket(upcoming),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFFCD34D)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.wifi_off_rounded, size: 18, color: Color(0xFFB45309)),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Kết nối mạng không ổn định. Đang hiển thị dữ liệu gần nhất.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          _loadData(silent: false);
+                        },
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFFB45309),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Thử lại', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
+
+          // 1b. Khu vực nổi bật: Tra cứu bằng AI & Tra cứu Bệnh lý (ICD-10)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: _buildAiAndDiseaseSpotlight(),
+            ),
+          ),
+
+          // 2. Thẻ Lịch hẹn Boarding-Pass cao cấp (hoặc Hướng dẫn sau khám / Quảng cáo đặt lịch)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+              child: upcoming != null
+                  ? _buildUpcomingTicket(upcoming)
+                  : _buildPostVisitOrPromoCard(),
+            ),
+          ),
 
           // 3. Nhắc tái khám (nếu có)
           if (_followUps.isNotEmpty)
@@ -798,11 +957,15 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: [
-                  const Text(
-                    'Tiện ích khám chữa bệnh',
-                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A), letterSpacing: -0.2),
+                  const Expanded(
+                    child: Text(
+                      'Tiện ích khám chữa bệnh',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A), letterSpacing: -0.2),
+                    ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () => setState(() => _showAllServices = !_showAllServices),
                     child: Container(
@@ -837,7 +1000,35 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
             ),
           ),
 
-          // 5. Chuyên khoa nổi bật (Horizontal pill chips)
+          // 5. Chuyên khoa nổi bật (Horizontal pill chips hoặc Skeleton khi mới tải)
+          if (_departments.isEmpty && _initialLoading)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(width: 140, height: 16, decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(8))),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 38,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: 4,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, _) => Container(
+                          width: 116,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE2E8F0).withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (_departments.isNotEmpty) ...[
             const SliverToBoxAdapter(
               child: Padding(
@@ -989,6 +1180,281 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAiAndDiseaseSpotlight() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF072E54), Color(0xFF0B557A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF072E54).withValues(alpha: 0.16),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: const Color(0xFF7DD3FC).withValues(alpha: 0.5)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome_rounded,
+                        size: 13, color: Color(0xFFBAE6FD)),
+                    SizedBox(width: 4),
+                    Text(
+                      'NỔI BẬT • HỖ TRỢ ĐẶT KHÁM',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFE0F2FE),
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _spotlightActionCard(
+                  icon: Icons.auto_awesome_rounded,
+                  title: 'Tra cứu bằng AI',
+                  subtitle: 'Gợi ý khoa & tự xếp BS',
+                  badge: 'AI 24/7',
+                  bg: Colors.white,
+                  fg: const Color(0xFF072E54),
+                  accent: const Color(0xFF0A4D7C),
+                  onTap: () => _open(const AiTuVanView()),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _spotlightActionCard(
+                  icon: Icons.medical_information_rounded,
+                  title: 'Tra cứu Bệnh',
+                  subtitle: 'Mã ICD, triệu chứng',
+                  badge: 'ICD-10',
+                  bg: const Color(0xFF0E7C94),
+                  fg: Colors.white,
+                  accent: const Color(0xFFCCFBF1),
+                  onTap: () => _open(const TraCuuBenhView()),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _spotlightActionCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String badge,
+    required Color bg,
+    required Color fg,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final isLight = bg == Colors.white;
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: isLight
+                          ? const Color(0xFFE0F2FE)
+                          : Colors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(icon, size: 17, color: isLight ? accent : fg),
+                  ),
+                  const Spacer(),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isLight
+                          ? const Color(0xFF0A4D7C)
+                          : Colors.white.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: isLight ? const Color(0xFF475569) : Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPostVisitOrPromoCard() {
+    final recent = _appointments.cast<Map<String, dynamic>?>().firstWhere(
+          (a) =>
+              a != null &&
+              (a['TrangThai'] == 'completed' || a['TrangThai'] == 'cho_ket_qua_xn'),
+          orElse: () => null,
+        );
+    if (recent == null) {
+      return _buildBookingPromoCard(hasPastOrCompleted: _appointments.isNotEmpty);
+    }
+
+    final maLk = int.tryParse(recent['MaLichKham']?.toString() ?? '');
+    final isCls = recent['TrangThai'] == 'cho_ket_qua_xn';
+    final bs = recent['TenBacSi']?.toString() ?? 'Bác sĩ';
+    final phong = recent['TenPhong']?.toString() ?? 'Phòng khám';
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isCls ? const Color(0xFFF0F9FF) : const Color(0xFFECFDF5),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isCls ? const Color(0xFF7DD3FC) : const Color(0xFF6EE7B7),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isCls ? Icons.biotech_rounded : Icons.directions_walk_rounded,
+                    color: isCls ? const Color(0xFF0369A1) : const Color(0xFF047857),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isCls
+                          ? 'Đang chờ Cận lâm sàng (#LK$maLk)'
+                          : 'Đã khám xong • Việc cần làm tiếp (#LK$maLk)',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: isCls ? const Color(0xFF0369A1) : const Color(0xFF065F46),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isCls
+                    ? 'Vui lòng thanh toán chỉ định CLS (nếu có), đến Phòng Xét nghiệm / CĐHA thực hiện rồi quay lại $phong (BS. $bs) đọc kết quả.'
+                    : 'Bác sĩ $bs đã hoàn tất khám. Bấm xem chi tiết để biết quầy nhận thuốc, hướng dẫn tiếp theo và số tiền cần thanh toán (đã trừ cọc nếu có).',
+                style: const TextStyle(fontSize: 12.5, height: 1.4, color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        if (maLk != null) {
+                          _open(KetQuaKhamChiTietView(maLichKham: maLk));
+                        } else {
+                          _open(const KetQuaKhamChiTietView());
+                        }
+                      },
+                      icon: const Icon(Icons.assignment_rounded, size: 16),
+                      label: const Text('Xem hướng dẫn & KQ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: isCls ? const Color(0xFF0369A1) : const Color(0xFF059669),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _open(const HoaDonCuaToiView()),
+                    icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                    label: const Text('Hóa đơn', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0F4C81),
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildBookingPromoCard(hasPastOrCompleted: true),
+      ],
     );
   }
 
@@ -1166,6 +1632,194 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildBookingPromoCard({required bool hasPastOrCompleted}) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF072E54), Color(0xFF0A4D7C), Color(0xFF0E7C94)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF072E54).withValues(alpha: 0.18),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned(
+            top: -28,
+            right: -24,
+            child: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -36,
+            left: -20,
+            child: Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF14B8A6).withValues(alpha: 0.24),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFF5EEAD4).withValues(alpha: 0.45)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.auto_awesome_rounded, size: 12, color: Color(0xFF99F6E4)),
+                          SizedBox(width: 5),
+                          Text(
+                            'ĐẶT LỊCH KHÁM ONLINE',
+                            style: TextStyle(
+                              color: Color(0xFFCCFBF1),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  hasPastOrCompleted
+                      ? 'Sẵn sàng cho lần khám tiếp theo?'
+                      : 'Đặt lịch khám nhanh — Không chờ đợi',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  hasPastOrCompleted
+                      ? 'Chủ động tái khám, chọn bác sĩ chuyên khoa & khung giờ phù hợp để nhận số thứ tự ưu tiên.'
+                      : 'Chọn bác sĩ chuyên khoa, khung giờ linh hoạt & nhận ngay số thứ tự khám.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.84),
+                    fontSize: 12.5,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _promoMiniTag(Icons.flash_on_rounded, 'Ưu tiên tiếp đón'),
+                    _promoMiniTag(Icons.medical_services_rounded, 'Đa chuyên khoa'),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: ElevatedButton.icon(
+                        onPressed: () => _open(const DatLichKhamView()),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF072E54),
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                        ),
+                        icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
+                        label: const Text(
+                          'Đặt lịch ngay',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton(
+                        onPressed: () => _open(const GoiKhamView()),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(color: Colors.white.withValues(alpha: 0.42)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                        ),
+                        child: const Text(
+                          'Gói khám',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _promoMiniTag(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: const Color(0xFF5EEAD4)),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildUpcomingTicket(Map<String, dynamic> appt) {
     final (stLabel, stColor) = _apptStatusInfo((appt['TrangThai'] ?? '').toString());
     final maLk = appt['MaLichKham']?.toString() ?? '';
@@ -1292,18 +1946,29 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Divider(height: 1, color: Color(0xFFE2E8F0)),
                 ),
+                _buildLiveQueueStatusStrip(appt),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () => _showQrSheet(appt),
+                        onPressed: () {
+                          final docId = int.tryParse(appt['MaBacSi']?.toString() ?? '');
+                          if (docId != null) {
+                            _loadQueue(docId);
+                          }
+                          setState(() => _tabIndex = 1);
+                        },
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF0F4C81),
                           padding: const EdgeInsets.symmetric(vertical: 11),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
-                        icon: const Icon(Icons.qr_code_2_rounded, size: 17),
-                        label: const Text('Mã QR Check-in', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        icon: const Icon(Icons.confirmation_number_rounded, size: 17),
+                        label: const Text(
+                          'Theo dõi hàng đợi',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -1320,6 +1985,143 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveQueueStatusStrip(Map<String, dynamic> appt) {
+    final trangThai = (appt['TrangThai'] ?? '').toString();
+    final myStt = int.tryParse(appt['SoThuTu']?.toString() ?? '');
+    final maLk = int.tryParse(appt['MaLichKham']?.toString() ?? '');
+
+    final dangKham = _upcomingQueueData?['dang_kham'] is Map
+        ? Map<String, dynamic>.from(_upcomingQueueData!['dang_kham'] as Map)
+        : null;
+    final currentStt = int.tryParse(dangKham?['SoThuTu']?.toString() ?? '');
+
+    final waitingRaw = _upcomingQueueData?['danh_sach_cho'];
+    final waitingList = waitingRaw is List
+        ? waitingRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+
+    int? aheadCount;
+    int? etaMinutes;
+    if (maLk != null && waitingList.isNotEmpty) {
+      final idx = waitingList.indexWhere((w) => int.tryParse(w['MaLichKham']?.toString() ?? '') == maLk);
+      if (idx >= 0) {
+        aheadCount = idx;
+        etaMinutes = int.tryParse(waitingList[idx]['uoc_tinh_cho_phut']?.toString() ?? '');
+      }
+    }
+    if (aheadCount == null && myStt != null && currentStt != null) {
+      final diff = myStt - currentStt - 1;
+      if (diff >= 0) aheadCount = diff;
+    }
+
+    String turnText;
+    Color turnColor;
+    Color turnBg;
+    if (trangThai == 'examining') {
+      turnText = 'Đang tới lượt bạn!';
+      turnColor = const Color(0xFF047857);
+      turnBg = const Color(0xFFECFDF5);
+    } else if (aheadCount == 0) {
+      turnText = 'Chuẩn bị tới lượt bạn!';
+      turnColor = const Color(0xFFB45309);
+      turnBg = const Color(0xFFFFFBEB);
+    } else if (aheadCount != null && aheadCount <= 2) {
+      turnText = 'Sắp tới lượt (còn $aheadCount người)';
+      turnColor = const Color(0xFFB45309);
+      turnBg = const Color(0xFFFFFBEB);
+    } else if (aheadCount != null) {
+      turnText = etaMinutes != null
+          ? 'Còn $aheadCount người trước bạn (~${etaMinutes}p)'
+          : 'Còn $aheadCount người trước bạn';
+      turnColor = const Color(0xFF0F4C81);
+      turnBg = const Color(0xFFEFF6FF);
+    } else {
+      turnText = 'Chờ bác sĩ gọi số';
+      turnColor = const Color(0xFF475569);
+      turnBg = const Color(0xFFF1F5F9);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Số của bạn',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      myStt != null ? '#$myStt' : 'Chưa có',
+                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF0F4C81)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: 1, height: 32, color: const Color(0xFFE2E8F0)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Đang khám số',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        currentStt != null ? '#$currentStt' : 'Chưa gọi',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: currentStt != null ? const Color(0xFF0D9488) : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: turnBg,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.notifications_active_rounded, size: 14, color: turnColor),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    turnText,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: turnColor),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -1543,10 +2345,14 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
           fit: StackFit.expand,
           children: [
             if (imgUrl.isNotEmpty)
-              Image.network(
-                imgUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              RepaintBoundary(
+                child: Image.network(
+                  imgUrl,
+                  fit: BoxFit.cover,
+                  cacheWidth: 960,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
               ),
             Container(
               decoration: BoxDecoration(
@@ -1703,88 +2509,10 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
 
   // ==================== TAB 3: THÔNG BÁO ====================
   Widget _buildNotificationsTab() {
-    return RefreshIndicator(
-      onRefresh: _loadData,
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Thông báo',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                ),
-              ),
-              if (_unreadNotifCount > 0)
-                TextButton(
-                  onPressed: () async {
-                    await HospitalApiService.post('/thong-bao/doc-tat-ca');
-                    _loadData(silent: true);
-                  },
-                  child: const Text('Đọc tất cả'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_loading)
-            const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
-          else if (_notifications.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(36),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-              child: const Column(
-                children: [
-                  Icon(Icons.notifications_none_rounded, size: 42, color: Color(0xFF94A3B8)),
-                  SizedBox(height: 8),
-                  Text('Hiện chưa có thông báo mới.', style: TextStyle(color: Color(0xFF64748B))),
-                ],
-              ),
-            )
-          else
-            ..._notifications.map((n) {
-              final isRead = n['trang_thai'] == 'da_doc';
-              final urgent = n['la_khan_cap'] == 1 || n['la_khan_cap'] == true;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: isRead ? Colors.white : const Color(0xFFF0F9FF),
-                  borderRadius: BorderRadius.circular(16),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    leading: CircleAvatar(
-                      backgroundColor: (urgent ? Colors.red : AppColors.primary).withValues(alpha: 0.12),
-                      child: Icon(
-                        urgent ? Icons.warning_amber_rounded : Icons.notifications_outlined,
-                        color: urgent ? Colors.red : AppColors.primary,
-                        size: 20,
-                      ),
-                    ),
-                    title: Text(
-                      n['tieu_de']?.toString() ?? 'Thông báo',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: isRead ? FontWeight.w600 : FontWeight.w800,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(n['noi_dung']?.toString() ?? '', style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569))),
-                    ),
-                    onTap: isRead
-                        ? null
-                        : () async {
-                            await HospitalApiService.post('/thong-bao/${n['id']}/da-doc');
-                            _loadData(silent: true);
-                          },
-                  ),
-                ),
-              );
-            }),
-        ],
-      ),
+    return ThongBaoView(
+      embedded: true,
+      refreshTick: _notifRefreshTick,
+      onUnreadChanged: () => _loadData(silent: true),
     );
   }
 
@@ -1805,11 +2533,10 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: Colors.white.withValues(alpha: 0.22),
-                foregroundColor: Colors.white,
-                child: Text(_initials(_displayName), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+              ActorAvatarButton(
+                size: 56,
+                fallbackInitials: _initials(_displayName),
+                accentColor: const Color(0xFF0A4D7C),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1819,6 +2546,31 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
                     Text(_displayName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white)),
                     const SizedBox(height: 2),
                     Text(widget.email, style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.85))),
+                    const SizedBox(height: 6),
+                    GestureDetector(
+                      onTap: () => ActorAvatarButton.openAvatarPickerSheet(
+                        context,
+                        onSuccess: (_) {},
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.camera_alt_rounded, size: 12, color: Colors.white),
+                            SizedBox(width: 5),
+                            Text(
+                              'Cập nhật ảnh đại diện',
+                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1854,6 +2606,37 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
               ),
               const Divider(height: 1),
               ListTile(
+                leading: const Icon(Icons.system_update_rounded, color: AppColors.primary),
+                title: const Text('Phiên bản ứng dụng'),
+                subtitle: Text(
+                  'Hiện tại: ${AppUpdateService.versionLabel}',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                ),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2FE),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'Kiểm tra',
+                    style: TextStyle(
+                      color: Color(0xFF0A4D7C),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  AppUpdateService.checkForUpdate(
+                    forceCheck: true,
+                    showUpToDateToast: true,
+                  );
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: const Icon(Icons.logout_rounded, color: Colors.red),
                 title: const Text('Đăng xuất', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
                 onTap: _logout,
@@ -1862,6 +2645,22 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
           ),
         ),
       ],
+    );
+  }
+
+  /// Tìm kiếm thông minh toàn ứng dụng: Chuyên khoa, Bác sĩ, Tiện ích nhanh & Bảng giá.
+  Future<void> _openGlobalSearchSheet(List<_QuickAction> allUtilities) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _GlobalSearchSheet(
+        allUtilities: allUtilities,
+        departments: _departments,
+        doctors: _doctors,
+        initialsBuilder: _initials,
+        onOpenPage: _open,
+      ),
     );
   }
 
@@ -1890,7 +2689,13 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         ),
         child: BottomNavigationBar(
           currentIndex: _tabIndex,
-          onTap: (i) => setState(() => _tabIndex = i),
+          onTap: (i) {
+            HapticFeedback.selectionClick();
+            setState(() {
+              _tabIndex = i;
+              if (i == 2) _notifRefreshTick++;
+            });
+          },
           type: BottomNavigationBarType.fixed,
           backgroundColor: Colors.white,
           elevation: 0,
@@ -1957,6 +2762,291 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
         }
         return scaffold;
       },
+    );
+  }
+}
+
+class _GlobalSearchSheet extends StatefulWidget {
+  final List<_QuickAction> allUtilities;
+  final List<Map<String, dynamic>> departments;
+  final List<Map<String, dynamic>> doctors;
+  final String Function(String) initialsBuilder;
+  final void Function(Widget) onOpenPage;
+
+  const _GlobalSearchSheet({
+    required this.allUtilities,
+    required this.departments,
+    required this.doctors,
+    required this.initialsBuilder,
+    required this.onOpenPage,
+  });
+
+  @override
+  State<_GlobalSearchSheet> createState() => _GlobalSearchSheetState();
+}
+
+class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+
+    final matchedDepts = widget.departments.where((d) {
+      if (q.isEmpty) return true;
+      final name = (d['TenKhoa'] ?? d['ten_khoa'] ?? '').toString().toLowerCase();
+      final desc = (d['MoTa'] ?? d['mo_ta'] ?? '').toString().toLowerCase();
+      return name.contains(q) || desc.contains(q);
+    }).take(q.isEmpty ? 4 : 6).toList();
+
+    final matchedDocs = widget.doctors.where((d) {
+      if (q.isEmpty) return true;
+      final fullName = '${d['ho'] ?? ''} ${d['ten'] ?? ''} ${d['HoTen'] ?? ''}'.toLowerCase();
+      final spec = (d['ChuyenKhoa'] ?? d['TenKhoa'] ?? '').toString().toLowerCase();
+      return fullName.contains(q) || spec.contains(q);
+    }).take(q.isEmpty ? 4 : 6).toList();
+
+    final matchedUtils = widget.allUtilities.where((u) {
+      if (q.isEmpty) return true;
+      return u.label.toLowerCase().contains(q);
+    }).take(q.isEmpty ? 8 : 10).toList();
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Container(
+          height: MediaQuery.of(context).size.height * 0.82,
+          decoration: const BoxDecoration(
+            color: Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        autofocus: true,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Nhập tên bác sĩ, chuyên khoa, xét nghiệm...',
+                          hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+                          prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF0A4D7C)),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: Colors.white,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFF0A4D7C), width: 1.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text(
+                        'Đóng',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  children: [
+                    if (matchedUtils.isNotEmpty) ...[
+                      const Text(
+                        'Tiện ích nhanh',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: matchedUtils.map((u) {
+                          return ActionChip(
+                            avatar: Icon(u.icon, size: 16, color: u.color),
+                            label: Text(
+                              u.label,
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: Color(0xFFE2E8F0)),
+                            onPressed: () {
+                              Navigator.pop(context);
+                              u.onTap();
+                            },
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (matchedDepts.isNotEmpty) ...[
+                      const Text(
+                        'Chuyên khoa (chạm để đặt lịch ngay)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+                      ),
+                      const SizedBox(height: 8),
+                      ...matchedDepts.map((d) {
+                        final id = int.tryParse('${d['MaKhoa'] ?? d['id'] ?? ''}');
+                        final name = (d['TenKhoa'] ?? d['ten_khoa'] ?? 'Chuyên khoa').toString();
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          child: ListTile(
+                            dense: true,
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F2FE),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.local_hospital_rounded, size: 18, color: Color(0xFF0A4D7C)),
+                            ),
+                            title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: Color(0xFF94A3B8)),
+                            onTap: () {
+                              Navigator.pop(context);
+                              widget.onOpenPage(DatLichKhamView(initialKhoaId: id, initialKhoaName: name));
+                            },
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                    ],
+                    if (matchedDocs.isNotEmpty) ...[
+                      const Text(
+                        'Bác sĩ chuyên khoa',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+                      ),
+                      const SizedBox(height: 8),
+                      ...matchedDocs.map((d) {
+                        final bsId = int.tryParse('${d['MaBacSi'] ?? d['id'] ?? ''}');
+                        final khoaId = int.tryParse('${d['MaKhoa'] ?? ''}');
+                        final fullName = ('${d['ho'] ?? ''} ${d['ten'] ?? ''}').trim().isNotEmpty
+                            ? ('${d['ho'] ?? ''} ${d['ten'] ?? ''}').trim()
+                            : (d['HoTen'] ?? 'Bác sĩ').toString();
+                        final spec = (d['ChuyenKhoa'] ?? d['TenKhoa'] ?? 'Đa khoa').toString();
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          child: ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: const Color(0xFFCCFBF1),
+                              child: Text(
+                                widget.initialsBuilder(fullName),
+                                style: const TextStyle(
+                                  color: Color(0xFF0F766E),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            title: Text('BS. $fullName', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                            subtitle: Text(spec, style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B))),
+                            trailing: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0A4D7C),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Text(
+                                'Đặt lịch',
+                                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            onTap: () {
+                              Navigator.pop(context);
+                              widget.onOpenPage(
+                                DatLichKhamView(
+                                  initialKhoaId: khoaId,
+                                  initialBacSiId: bsId,
+                                  initialBacSiName: fullName,
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                    ],
+                    Card(
+                      elevation: 0,
+                      color: const Color(0xFFEFF6FF),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: Color(0xFFBFDBFE)),
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.payments_rounded, color: Color(0xFF0A4D7C)),
+                        title: const Text(
+                          'Xem toàn bộ Bảng giá dịch vụ & Xét nghiệm',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF0A4D7C)),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_rounded, size: 16, color: Color(0xFF0A4D7C)),
+                        onTap: () {
+                          Navigator.pop(context);
+                          widget.onOpenPage(const BangGiaDichVuView());
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

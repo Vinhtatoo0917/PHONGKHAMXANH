@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="965" viewBox="0 0 1500 965">
+  <!-- Nền trắng tuyệt đối -->
+  <rect x="0" y="0" width="1500" height="965" fill="#FFFFFF"/>
+
+  <!-- Tiêu đề -->
+  <text x="750" y="38" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="bold" fill="#000000">BIỂU ĐỒ USE CASE — HỆ THỐNG QUẢN LÝ PHÒNG KHÁM (PHONGKHAMXANH)</text>
+  <text x="750" y="58" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#000000">Tổng hợp từ CSDL phongkham_schema.sql (9 Actor • 20 Use Case chính)</text>
+
+  <!-- Đường bao hệ thống (System Boundary) -->
+  <rect x="245" y="72" width="1010" height="855" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <text x="750" y="100" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="bold" fill="#000000">Hệ thống Quản lý Phòng khám</text>
+
+  <!-- ==================== BÊN TRÁI: ACTORS & USE CASES ==================== -->
+
+  <!-- 1. BỆNH NHÂN (y=230) -->
+  <line x1="132" y1="230" x2="290" y2="140" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="230" x2="290" y2="200" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="230" x2="290" y2="260" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="230" x2="290" y2="320" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="110" cy="202" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="216" x2="110" y2="244" stroke="#000000" stroke-width="2.2"/>
+  <line x1="90" y1="228" x2="130" y2="228" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="244" x2="93" y2="270" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="244" x2="127" y2="270" stroke="#000000" stroke-width="2.2"/>
+  <text x="110" y="290" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Bệnh nhân</text>
+
+  <ellipse cx="475" cy="140" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="145" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Đăng ký / Đăng nhập</text>
+  <ellipse cx="475" cy="200" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="205" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Đặt / Hủy lịch khám &amp; Gói khám</text>
+  <ellipse cx="475" cy="260" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="265" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Xem hồ sơ bệnh án &amp; Đơn thuốc</text>
+  <ellipse cx="475" cy="320" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="325" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Thanh toán viện phí</text>
+
+  <!-- 2. LỄ TÂN / CHECK-IN (y=450) -->
+  <line x1="132" y1="450" x2="290" y2="420" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="450" x2="290" y2="480" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="110" cy="422" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="436" x2="110" y2="464" stroke="#000000" stroke-width="2.2"/>
+  <line x1="90" y1="448" x2="130" y2="448" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="464" x2="93" y2="490" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="464" x2="127" y2="490" stroke="#000000" stroke-width="2.2"/>
+  <text x="110" y="510" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Lễ tân / Check-in</text>
+
+  <ellipse cx="475" cy="420" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="425" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Tiếp nhận, Check-in &amp; Cấp cứu</text>
+  <ellipse cx="475" cy="480" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="485" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Quản lý hồ sơ bệnh nhân &amp; BHYT</text>
+
+  <!-- 3. BÁC SĨ (y=640) -->
+  <line x1="132" y1="640" x2="290" y2="580" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="640" x2="290" y2="640" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="640" x2="290" y2="700" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="110" cy="612" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="626" x2="110" y2="654" stroke="#000000" stroke-width="2.2"/>
+  <line x1="90" y1="638" x2="130" y2="638" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="654" x2="93" y2="680" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="654" x2="127" y2="680" stroke="#000000" stroke-width="2.2"/>
+  <text x="110" y="700" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Bác sĩ</text>
+
+  <ellipse cx="475" cy="580" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="585" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Khám bệnh &amp; Chẩn đoán ICD-10</text>
+  <ellipse cx="475" cy="640" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="645" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Chỉ định cận lâm sàng &amp; Kê đơn thuốc</text>
+  <ellipse cx="475" cy="700" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="705" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Chỉ định nhập viện / Xuất viện</text>
+
+  <!-- 4. Y TÁ / ĐIỀU DƯỠNG (y=830) -->
+  <line x1="132" y1="830" x2="290" y2="800" stroke="#000000" stroke-width="1.4"/>
+  <line x1="132" y1="830" x2="290" y2="860" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="110" cy="802" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="816" x2="110" y2="844" stroke="#000000" stroke-width="2.2"/>
+  <line x1="90" y1="828" x2="130" y2="828" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="844" x2="93" y2="870" stroke="#000000" stroke-width="2.2"/>
+  <line x1="110" y1="844" x2="127" y2="870" stroke="#000000" stroke-width="2.2"/>
+  <text x="110" y="890" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Y tá / Điều dưỡng</text>
+
+  <ellipse cx="475" cy="800" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="805" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Đo sinh hiệu &amp; Thực hiện y lệnh</text>
+  <ellipse cx="475" cy="860" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="475" y="865" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Xếp giường &amp; Theo dõi nội trú</text>
+
+  <!-- ==================== BÊN PHẢI: ACTORS & USE CASES ==================== -->
+
+  <!-- 5. KTV XÉT NGHIỆM (y=150) -->
+  <line x1="1368" y1="150" x2="1210" y2="150" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="1390" cy="122" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="136" x2="1390" y2="164" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1370" y1="148" x2="1410" y2="148" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="164" x2="1373" y2="190" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="164" x2="1407" y2="190" stroke="#000000" stroke-width="2.2"/>
+  <text x="1390" y="210" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">KTV Xét nghiệm</text>
+
+  <ellipse cx="1025" cy="150" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="155" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Tiếp nhận mẫu &amp; Trả KQ xét nghiệm</text>
+
+  <!-- 6. KTV CĐHA (y=270) -->
+  <line x1="1368" y1="270" x2="1210" y2="270" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="1390" cy="242" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="256" x2="1390" y2="284" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1370" y1="268" x2="1410" y2="268" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="284" x2="1373" y2="310" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="284" x2="1407" y2="310" stroke="#000000" stroke-width="2.2"/>
+  <text x="1390" y="330" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">KTV CĐHA</text>
+
+  <ellipse cx="1025" cy="270" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="275" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Thực hiện &amp; Trả kết quả CĐHA</text>
+
+  <!-- 7. DƯỢC SĨ (y=420) -->
+  <line x1="1368" y1="420" x2="1210" y2="390" stroke="#000000" stroke-width="1.4"/>
+  <line x1="1368" y1="420" x2="1210" y2="450" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="1390" cy="392" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="406" x2="1390" y2="434" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1370" y1="418" x2="1410" y2="418" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="434" x2="1373" y2="460" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="434" x2="1407" y2="460" stroke="#000000" stroke-width="2.2"/>
+  <text x="1390" y="480" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Dược sĩ</text>
+
+  <ellipse cx="1025" cy="390" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="395" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Quản lý kho &amp; Lô thuốc</text>
+  <ellipse cx="1025" cy="450" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="455" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Xuất kho &amp; Cấp phát thuốc</text>
+
+  <!-- 8. THU NGÂN (y=590) -->
+  <line x1="1368" y1="590" x2="1210" y2="560" stroke="#000000" stroke-width="1.4"/>
+  <line x1="1368" y1="590" x2="1210" y2="620" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="1390" cy="562" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="576" x2="1390" y2="604" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1370" y1="588" x2="1410" y2="588" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="604" x2="1373" y2="630" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="604" x2="1407" y2="630" stroke="#000000" stroke-width="2.2"/>
+  <text x="1390" y="650" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Thu ngân</text>
+
+  <ellipse cx="1025" cy="560" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="565" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Lập hóa đơn &amp; Thu viện phí</text>
+  <ellipse cx="1025" cy="620" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="625" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Thu tạm ứng nội trú &amp; Hoàn tiền</text>
+
+  <!-- 9. QUẢN TRỊ VIÊN (y=790) -->
+  <line x1="1368" y1="790" x2="1210" y2="730" stroke="#000000" stroke-width="1.4"/>
+  <line x1="1368" y1="790" x2="1210" y2="790" stroke="#000000" stroke-width="1.4"/>
+  <line x1="1368" y1="790" x2="1210" y2="850" stroke="#000000" stroke-width="1.4"/>
+  <circle cx="1390" cy="762" r="14" fill="#FFFFFF" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="776" x2="1390" y2="804" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1370" y1="788" x2="1410" y2="788" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="804" x2="1373" y2="830" stroke="#000000" stroke-width="2.2"/>
+  <line x1="1390" y1="804" x2="1407" y2="830" stroke="#000000" stroke-width="2.2"/>
+  <text x="1390" y="850" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="bold" fill="#000000">Quản trị viên</text>
+
+  <ellipse cx="1025" cy="730" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="735" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Quản lý tài khoản &amp; Phân quyền</text>
+  <ellipse cx="1025" cy="790" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="795" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Quản lý khoa, phòng, giường &amp; Dịch vụ</text>
+  <ellipse cx="1025" cy="850" rx="185" ry="23" fill="#FFFFFF" stroke="#000000" stroke-width="1.6"/>
+  <text x="1025" y="855" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#000000">Quản lý lịch làm việc, Chấm công &amp; Lương</text>
+</svg>

@@ -4,11 +4,15 @@
 // ═══════════════════════════════════════════════════════════════
 
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 
 class ApiConfig {
+  /// URL server cố định mặc định cho điện thoại thật (xem SERVER_SETUP.md).
+  static const String defaultProductionUrl =
+      'https://toner-both-cyber-noticed.trycloudflare.com';
+
   /// Có thể truyền khi build vận hành thực tế:
-  /// flutter build apk --dart-define=API_BASE_URL=https://api.medicore.vn
+  /// flutter build apk --release --dart-define=API_BASE_URL=https://dental-supplements-filter-attitudes.trycloudflare.com
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
   // ─────────────────────────────────────────────────────────────
@@ -24,15 +28,10 @@ class ApiConfig {
       // Web (Chrome, Firefox, Safari...)
       return 'http://127.0.0.1:8000';
     } else if (Platform.isAndroid) {
-      // Android Emulator hoặc Device
-      // 10.0.2.2 là địa chỉ đặc biệt của Android Emulator trỏ đến localhost của máy host
-      return 'http://10.0.2.2:8000';
-
-      // Nếu dùng Android Device thật, uncomment dòng dưới và thay IP của bạn:
-      // return 'http://192.168.1.100:8000';
+      // Điện thoại Android thật luôn dùng URL server cố định (tránh lỗi treo 10.0.2.2)
+      return defaultProductionUrl;
     } else if (Platform.isIOS) {
-      // iOS Simulator
-      return 'http://127.0.0.1:8000';
+      return defaultProductionUrl;
     } else {
       // Desktop (Windows, macOS, Linux)
       return 'http://127.0.0.1:8000';
@@ -54,9 +53,10 @@ class ApiConfig {
   // ─────────────────────────────────────────────────────────────
   static String getFullUrl(String endpoint) {
     final url = '$baseUrl$endpoint';
-    print('🌐 [API CONFIG] Platform: ${_getPlatformName()}');
-    print('🌐 [API CONFIG] Base URL: $baseUrl');
-    print('🌐 [API CONFIG] Full URL: $url');
+    if (kDebugMode) {
+      // ignore: avoid_print
+      print('🌐 [API CONFIG] ${_getPlatformName()} -> $url');
+    }
     return url;
   }
 

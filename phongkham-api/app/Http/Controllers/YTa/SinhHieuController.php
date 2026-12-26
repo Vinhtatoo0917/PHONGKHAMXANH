@@ -27,8 +27,8 @@ class SinhHieuController extends Controller
             ->leftJoin('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
             ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
             ->leftJoin('sinh_hieu as sh', 'lk.MaLichKham', '=', 'sh.MaLichKham')
-            ->whereDate('llv.Ngay', $ngay)
-            ->whereNotNull('lk.ThoiDiemCheckIn')
+            ->where('llv.Ngay', $ngay)
+            ->whereNotNull('lk.SoThuTu')
             ->whereNotIn('lk.TrangThai', ['cancelled', 'rejected', 'no-show', 'huy'])
             ->whereNull('lk.deleted_at')
             ->select(

@@ -1,0 +1,13 @@
+# Build artifacts, APKs & large media
+*.apk
+*.aab
+*.mp4
+videos_bao_cao/
+phongkham-api/public/downloads/
+phongkhamfy/android/build/
+phongkhamfy/build/
+
+# Environment & secrets
+.env
+phongkham-api/.env
+*.log

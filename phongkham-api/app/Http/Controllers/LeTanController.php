@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LichKham;
+
 use App\Services\AuditLogger;
 use App\Services\SlotService;
 use Illuminate\Http\Request;
@@ -215,6 +217,26 @@ class LeTanController extends Controller
             if (!$llv || $llv->trang_thai === 'da_huy') {
                 return ['error' => 'Lịch làm việc không khả dụng', 'status' => 422];
             }
+            // Khóa dòng bác sĩ để tuần tự hóa cấp STT giữa các ca/kênh (Tại quầy & Online)
+            DB::table('bacsi')->where('MaBacSi', $llv->MaBacSi)->lockForUpdate()->first();
+
+            // Chặn đặt trùng ca hoặc trùng bác sĩ trong cùng ngày
+            $trungLich = DB::table('lichkham as lk')
+                ->join('lichlamviec as lv', 'lk.MaLichLamViec', '=', 'lv.MaLichLamViec')
+                ->where('lk.MaBenhNhan', $v['ma_benh_nhan'])
+                ->whereNotIn('lk.TrangThai', ['cancelled', 'rejected', 'da_huy'])
+                ->where('lv.Ngay', $llv->Ngay)
+                ->where(function ($sub) use ($llv) {
+                    $sub->where('lv.MaCa', $llv->MaCa)
+                        ->orWhere('lv.MaBacSi', $llv->MaBacSi);
+                })
+                ->exists();
+            if ($trungLich) {
+                return [
+                    'error' => 'Bệnh nhân này đã có lịch khám trùng ca hoặc trùng bác sĩ trong ngày đã chọn. Vui lòng chọn ca hoặc ngày khác.',
+                    'status' => 422,
+                ];
+            }
 
             if (DB::table('slot_kham')->where('MaLichLamViec', $v['ma_lich_lam_viec'])->count() === 0) {
                 SlotService::generateForSchedule((int) $v['ma_lich_lam_viec']);
@@ -258,8 +280,9 @@ class LeTanController extends Controller
                 : null;
             $tongTien = $dichVu ? (float) ($dichVu->Gia ?? 0) : 0.0;
 
-            // 3. Tự động cấp STT & Check-in nếu khám ngay tại quầy
-            $stt = null;
+            // 3. Luôn cấp STT liên tiếp theo đúng ca khám (MaLichLamViec); Check-in ghi nhận thời điểm có mặt
+            $stt = LichKham::nextQueueNumber((int) $v['ma_lich_lam_viec']);
+
             $thoiDiemCheckIn = null;
             $maNvCheckIn = null;
             $doiTuongUuTien = !empty($v['doi_tuong_uu_tien']) ? trim($v['doi_tuong_uu_tien']) : null;
@@ -276,14 +299,6 @@ class LeTanController extends Controller
             }
 
             if ($autoCheckIn) {
-                $maxStt = DB::table('lichkham as lk')
-                    ->join('lichlamviec as lv', 'lk.MaLichLamViec', '=', 'lv.MaLichLamViec')
-                    ->where('lv.MaBacSi', $llv->MaBacSi)
-                    ->whereDate('lv.Ngay', $llv->Ngay)
-                    ->whereNotNull('lk.SoThuTu')
-                    ->lockForUpdate()
-                    ->max('lk.SoThuTu');
-                $stt = ((int) $maxStt) + 1;
                 $thoiDiemCheckIn = now();
                 $maNvCheckIn = DB::table('nhanviencheckin')
                     ->where('MaTaiKhoan', $account->MaTaiKhoan ?? 0)
@@ -339,7 +354,6 @@ class LeTanController extends Controller
 
             $tenPhong = $phong?->TenPhong ?? 'Phòng khám theo phân công';
             $tenBacSi = $bacSi ? trim(($bacSi->ho ?? '') . ' ' . ($bacSi->ten ?? '')) : '';
-            $qr = 'MEDICORE:LK:' . $maLichKham . ':' . strtoupper(substr(md5('MC-' . $maLichKham . '-' . $v['ma_benh_nhan']), 0, 8));
 
             $loTrinh = [
                 [
@@ -380,7 +394,7 @@ class LeTanController extends Controller
                 'status' => 201,
                 'data' => [
                     'MaLichKham' => $maLichKham,
-                    'MaQR' => $qr,
+                    'MaQR' => null,
                     'SoThuTu' => $stt,
                     'ThoiDiemCheckIn' => $thoiDiemCheckIn ? $thoiDiemCheckIn->format('Y-m-d H:i:s') : null,
                     'ma_so_kham' => $book->ma_so_kham,
@@ -427,21 +441,10 @@ class LeTanController extends Controller
     {
         $raw = trim((string) $request->query('q', ''));
         if ($raw === '') {
-            return response()->json(['success' => false, 'message' => 'Vui lòng nhập SĐT, CCCD, Mã lịch khám hoặc quét mã QR'], 422);
+            return response()->json(['success' => false, 'message' => 'Vui lòng nhập SĐT, CCCD hoặc Mã lịch khám'], 422);
         }
 
         $maLichKhamFromQr = null;
-        if (preg_match('/^MEDICORE:LK:(\d+):([A-F0-9]{8})$/i', $raw, $m)) {
-            $maLichKhamFromQr = (int) $m[1];
-            $lk = DB::table('lichkham')->where('MaLichKham', $maLichKhamFromQr)->first();
-            if (!$lk) {
-                return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch khám từ mã QR'], 404);
-            }
-            $expected = strtoupper(substr(md5('MC-' . $lk->MaLichKham . '-' . $lk->MaBenhNhan), 0, 8));
-            if (strtoupper($m[2]) !== $expected) {
-                return response()->json(['success' => false, 'message' => 'Mã QR không hợp lệ hoặc đã bị giả mạo'], 422);
-            }
-        }
 
         $today = now()->toDateString();
         $query = DB::table('lichkham as lk')
@@ -454,6 +457,7 @@ class LeTanController extends Controller
             ->leftJoin('so_kham_benh as skb', 'bn.MaBenhNhan', '=', 'skb.MaBenhNhan')
             ->whereNull('lk.deleted_at')
             ->whereNotIn('lk.TrangThai', ['cancelled', 'rejected'])
+            ->where('llv.Ngay', '>=', $today)
             ->select(
                 'lk.MaLichKham',
                 'lk.MaBenhNhan',
@@ -542,7 +546,6 @@ class LeTanController extends Controller
             $arr = (array) $row;
             $ngayStr = substr((string) ($row->Ngay ?? ''), 0, 10);
             $arr['is_today'] = $ngayStr === $today;
-            $arr['MaQR'] = 'MEDICORE:LK:' . $row->MaLichKham . ':' . strtoupper(substr(md5('MC-' . $row->MaLichKham . '-' . $row->MaBenhNhan), 0, 8));
             $bhyt = $bhytMap->get($row->MaBenhNhan);
             $arr['MucHuongBHYT'] = $bhyt?->MucHuong;
             $arr['NoiDangKyKCB'] = $bhyt?->NoiDangKyKCB;
@@ -561,38 +564,6 @@ class LeTanController extends Controller
             'message' => $data->isEmpty() ? 'Không tìm thấy lịch khám phù hợp' : 'Tìm thấy ' . $data->count() . ' lịch khám',
             'data' => $data,
         ]);
-    }
-
-    /**
-     * Check-in bằng quét mã QR (MEDICORE:LK:<MaLichKham>:<hash>) hoặc nhập mã lịch khám (MediCore 6.2).
-     * POST /admin/lich-kham/check-in-qr
-     */
-    public function checkInByQr(Request $request)
-    {
-        $v = $request->validate([
-            'qr_code' => 'required|string|max:120',
-        ]);
-
-        $raw = trim($v['qr_code']);
-        $maLichKham = null;
-
-        if (preg_match('/^MEDICORE:LK:(\d+):([A-F0-9]{8})$/i', $raw, $m)) {
-            $maLichKham = (int) $m[1];
-            $lk = DB::table('lichkham')->where('MaLichKham', $maLichKham)->first();
-            if (!$lk) {
-                return response()->json(['success' => false, 'message' => 'Không tìm thấy lịch khám từ mã QR'], 404);
-            }
-            $expected = strtoupper(substr(md5('MC-' . $lk->MaLichKham . '-' . $lk->MaBenhNhan), 0, 8));
-            if (strtoupper($m[2]) !== $expected) {
-                return response()->json(['success' => false, 'message' => 'Mã QR không hợp lệ'], 422);
-            }
-        } elseif (preg_match('/^#?(\d+)$/', $raw, $m)) {
-            $maLichKham = (int) $m[1];
-        } else {
-            return response()->json(['success' => false, 'message' => 'Định dạng mã QR không hợp lệ'], 422);
-        }
-
-        return app(\App\Http\Controllers\benhnhan\LichKhamController::class)->checkIn($request, $maLichKham);
     }
 
     /**
@@ -654,8 +625,8 @@ class LeTanController extends Controller
             if (!$lk) {
                 return ['error' => 'Không tìm thấy lịch khám', 'status' => 404];
             }
-            if (in_array($lk->TrangThai, ['completed', 'cancelled'], true)) {
-                return ['error' => 'Không thể đổi lịch đã hoàn tất hoặc đã hủy', 'status' => 422];
+            if (in_array($lk->TrangThai, ['completed', 'cancelled', 'examining', 'cho_ket_qua_xn'], true)) {
+                return ['error' => 'Không thể đổi lịch đang khám, chờ kết quả CLS, đã hoàn tất hoặc đã hủy', 'status' => 422];
             }
 
             $newLlvId = (int) $v['ma_lich_lam_viec'];
@@ -699,13 +670,7 @@ class LeTanController extends Controller
                 'TrangThai' => 'confirmed',
             ];
             if ($lk->ThoiDiemCheckIn) {
-                $maxStt = DB::table('lichkham as l')
-                    ->join('lichlamviec as lv', 'l.MaLichLamViec', '=', 'lv.MaLichLamViec')
-                    ->where('lv.MaBacSi', $llv->MaBacSi)
-                    ->whereDate('lv.Ngay', $llv->Ngay)
-                    ->whereNotNull('l.SoThuTu')
-                    ->max('l.SoThuTu');
-                $updateFields['SoThuTu'] = ((int) $maxStt) + 1;
+                $updateFields['SoThuTu'] = LichKham::nextQueueNumber((int) $newLlvId, (int) $maLichKham);
             }
 
             DB::table('lichkham')->where('MaLichKham', $maLichKham)->update($updateFields);
@@ -772,7 +737,7 @@ class LeTanController extends Controller
                 'ly_do_huy' => $v['ly_do_huy'] ?? 'Hủy tại quầy lễ tân',
                 'nguoi_huy' => $account->MaTaiKhoan ?? null,
             ];
-            if (($lk->trang_thai_coc ?? null) === 'da_thu' && (float) ($lk->tien_coc ?? 0) > 0) {
+            if (in_array($lk->trang_thai_coc ?? null, ['da_coc', 'da_thu'], true) && (float) ($lk->tien_coc ?? 0) > 0) {
                 $updateData['trang_thai_coc'] = 'can_hoan_tien';
             }
 
@@ -784,6 +749,12 @@ class LeTanController extends Controller
                     'MaLichKham' => null,
                     'updated_at' => now(),
                 ]);
+            DB::table('hoadon')
+                ->where('MaLichKham', $maLichKham)
+                ->where('LoaiHoaDon', 'dat_coc')
+                ->whereIn('TrangThai', ['pending', 'unpaid'])
+                ->whereNull('deleted_at')
+                ->update(['TrangThai' => 'cancelled']);
 
             return [
                 'status' => 200,
