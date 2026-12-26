@@ -7,7 +7,7 @@ description: Quy tắc bắt buộc siêu nén APK an toàn (không lỗi runtim
 
 1. **Lệnh build APK phát hành bắt buộc bỏ `x86_64` (chỉ giữ kiến trúc điện thoại thật `arm64-v8a` + `armeabi-v7a`)**:
    ```powershell
-   flutter build apk --release --target-platform android-arm64,android-arm --dart-define=API_BASE_URL=https://toner-both-cyber-noticed.trycloudflare.com --dart-define=APP_VERSION=<x.y.z> --dart-define=APP_BUILD_NUMBER=<n>
+   flutter build apk --release --target-platform android-arm64,android-arm --dart-define=API_BASE_URL=https://medicore-hospital-24m1.onrender.com --dart-define=APP_VERSION=<x.y.z> --dart-define=APP_BUILD_NUMBER=<n>
    ```
    - Không chạy `flutter build apk --release` thiếu `--target-platform`, vì mặc định Flutter sẽ nhồi thêm `lib/x86_64` (~20–56 MB) chỉ dành cho máy ảo giả lập.
 2. **Giữ nguyên cấu hình nén trong `phongkhamfy/android/app/build.gradle.kts`**:

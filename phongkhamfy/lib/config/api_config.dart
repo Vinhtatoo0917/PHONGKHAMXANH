@@ -7,9 +7,9 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 
 class ApiConfig {
-  /// URL server cố định mặc định cho điện thoại thật (xem SERVER_SETUP.md).
+  /// URL server cố định mặc định cho điện thoại thật (Render 24/7 + TiDB Cloud).
   static const String defaultProductionUrl =
-      'https://toner-both-cyber-noticed.trycloudflare.com';
+      'https://medicore-hospital-24m1.onrender.com';
 
   /// Có thể truyền khi build vận hành thực tế:
   /// flutter build apk --release --dart-define=API_BASE_URL=https://dental-supplements-filter-attitudes.trycloudflare.com
