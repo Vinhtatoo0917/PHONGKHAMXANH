@@ -1,0 +1,6 @@
+{
+  "version": "1.0.38",
+  "build_number": 39,
+  "force_update": false,
+  "release_notes": "Kết nối server MediCore 24/7 cố định trên Render + TiDB Cloud, tối ưu toàn diện hiệu năng (Index MySQL, cache API, triệt tiêu N+1, nén RAM ảnh) & mượt hóa trải nghiệm toàn bộ 9 vai trò."
+}
