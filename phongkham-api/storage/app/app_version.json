@@ -1,6 +1,7 @@
 {
-  "version": "1.0.38",
-  "build_number": 39,
+  "version": "1.0.39",
+  "build_number": 40,
   "force_update": false,
-  "release_notes": "Kết nối server MediCore 24/7 cố định trên Render + TiDB Cloud, tối ưu toàn diện hiệu năng (Index MySQL, cache API, triệt tiêu N+1, nén RAM ảnh) & mượt hóa trải nghiệm toàn bộ 9 vai trò."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.39/app-release.apk",
+  "release_notes": "Sửa hiển thị thanh trạng thái Số thứ tự trực tiếp (bỏ mã lịch khám gây nhầm lẫn), đồng bộ OTA qua GitHub Releases & ổn định toàn bộ dịch vụ PayOS/VNPay/Gemini AI trên server 24/7."
 }

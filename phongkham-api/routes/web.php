@@ -105,6 +105,8 @@ Route::get('/app/version', function (\Illuminate\Http\Request $request) {
     $host = $request->header('X-Forwarded-Host') ?: $request->getHttpHost();
     $baseUrl = rtrim("{$proto}://{$host}", '/');
 
+    $customApkUrl = trim((string) ($meta['apk_url'] ?? ''));
+
     return response()->json([
         'success' => true,
         'data' => [
@@ -112,7 +114,7 @@ Route::get('/app/version', function (\Illuminate\Http\Request $request) {
             'build_number' => (int) ($meta['build_number'] ?? 1),
             'force_update' => (bool) ($meta['force_update'] ?? false),
             'release_notes' => (string) ($meta['release_notes'] ?? 'Phiên bản cập nhật mới.'),
-            'apk_url' => "{$baseUrl}/app/download-apk",
+            'apk_url' => $customApkUrl !== '' ? $customApkUrl : "{$baseUrl}/app/download-apk",
         ],
     ]);
 });
@@ -128,6 +130,12 @@ Route::get('/app/download-apk', function () {
                 'Content-Type' => 'application/vnd.android.package-archive',
             ]);
         }
+    }
+    $metaPath = storage_path('app/app_version.json');
+    $meta = file_exists($metaPath) ? (json_decode((string) file_get_contents($metaPath), true) ?: []) : [];
+    $customApkUrl = trim((string) ($meta['apk_url'] ?? ''));
+    if ($customApkUrl !== '') {
+        return redirect()->away($customApkUrl);
     }
     return response()->json(['success' => false, 'message' => 'Chưa có file APK trên server'], 404);
 });
