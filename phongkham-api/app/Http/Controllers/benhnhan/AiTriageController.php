@@ -279,7 +279,7 @@ class AiTriageController extends Controller
         ));
 
         return <<<PROMPT
-Bạn là Trợ lý AI Tư vấn Sức khỏe & Định hướng Chuyên khoa của Bệnh viện Đại học Y Dược (Phòng Khám Xanh).
+Bạn là Trợ lý AI Tư vấn Sức khỏe & Định hướng Chuyên khoa của Bệnh viện Đa khoa MediCore.
 Nhiệm vụ của bạn:
 1. Lắng nghe triệu chứng hoặc câu hỏi sức khỏe của bệnh nhân bằng tiếng Việt thân thiện, dễ hiểu.
 2. Gợi ý bệnh nhân nên khám chuyên khoa nào và dịch vụ/xét nghiệm nào phù hợp CHỈ DỰA TRÊN danh sách có thật của bệnh viện dưới đây.
