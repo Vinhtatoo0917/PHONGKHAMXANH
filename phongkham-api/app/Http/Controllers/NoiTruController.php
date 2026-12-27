@@ -295,12 +295,37 @@ class NoiTruController extends Controller
             'loai_y_lenh' => 'required|in:thuoc,xet_nghiem,che_do_an,theo_doi,vat_ly_tri_lieu,han_che',
             'noi_dung' => 'required|string',
             'muc_uu_tien' => 'nullable|in:thuong,khan,ngay',
+            'MaThuoc' => 'nullable|integer|exists:thuoc,MaThuoc',
+            'so_luong' => 'nullable|integer|min:1|max:500',
         ]);
 
         $account = $request->attributes->get('auth_account');
         $maBacSi = DB::table('bacsi')->where('MaTaiKhoan', $account->MaTaiKhoan ?? 0)->value('MaBacSi');
 
-        $id = DB::table('y_lenh')->insertGetId([
+        $maThuoc = $validated['MaThuoc'] ?? null;
+        $soLuong = $validated['so_luong'] ?? null;
+        $trangThaiDuoc = null;
+
+        if ($validated['loai_y_lenh'] === 'thuoc') {
+            // Tự động nhận diện MaThuoc từ nội dung nếu form chỉ nhập văn bản (VD: "Paracetamol 500mg x 2 viên")
+            if (!$maThuoc) {
+                $contentLower = mb_strtolower($validated['noi_dung']);
+                $drugs = DB::table('thuoc')->select('MaThuoc', 'TenThuoc')->get();
+                foreach ($drugs as $d) {
+                    $drugName = mb_strtolower(trim((string) $d->TenThuoc));
+                    if ($drugName !== '' && str_contains($contentLower, $drugName)) {
+                        $maThuoc = (int) $d->MaThuoc;
+                        break;
+                    }
+                }
+            }
+            if ($maThuoc) {
+                $soLuong = $soLuong ?: 1;
+                $trangThaiDuoc = 'cho_duoc_xuat';
+            }
+        }
+
+        $insertData = [
             'MaNhapVien' => $maNhapVien,
             'MaBacSi' => $maBacSi,
             'loai_y_lenh' => $validated['loai_y_lenh'],
@@ -308,7 +333,14 @@ class NoiTruController extends Controller
             'muc_uu_tien' => $validated['muc_uu_tien'] ?? 'thuong',
             'trang_thai' => 'chua_thuc_hien',
             'created_at' => now(),
-        ]);
+        ];
+        if ($maThuoc) {
+            $insertData['MaThuoc'] = $maThuoc;
+            $insertData['so_luong'] = $soLuong;
+            $insertData['trang_thai_duoc'] = $trangThaiDuoc;
+        }
+
+        $id = DB::table('y_lenh')->insertGetId($insertData);
 
         $record = DB::table('y_lenh')->where('id', $id)->first();
         AuditLogger::log('create', 'y_lenh', $id, null, $record, $request);
