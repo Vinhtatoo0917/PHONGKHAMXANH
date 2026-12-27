@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "642550074235",
+    "project_id": "medicore-83d2b",
+    "storage_bucket": "medicore-83d2b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:642550074235:android:ed7a369db8594816fdcbde",
+        "android_client_info": {
+          "package_name": "com.example.phongkhamfy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbIBJbjcPraIqC-qgrtGDmAizCNRFFO9s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

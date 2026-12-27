@@ -14,9 +14,11 @@ import 'views/shared/staff_portal_mobile_view.dart';
 import 'theme/app_theme.dart';
 import 'controllers/auth_controller.dart';
 import 'services/app_update_service.dart';
+import 'services/firebase_phone_auth_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  FirebasePhoneAuthService.ensureInitialized();
 
   // Giới hạn bộ nhớ đệm ảnh hợp lý (60MB / 120 ảnh) tránh tràn RAM trên máy Android tầm trung
   PaintingBinding.instance.imageCache.maximumSize = 120;

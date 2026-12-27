@@ -321,7 +321,8 @@ class AuthController extends Controller
             'sdt' => 'required|string|max:15',
             'email' => 'required|email',
             'MatKhau' => 'required|min:6',
-            'otp' => 'required|string|size:6',
+            'otp' => 'nullable|string|size:6',
+            'firebase_id_token' => 'nullable|string|max:4096',
             'cccd' => 'required|string|min:9|max:20',
             'ho' => 'nullable|string|max:50',
             'ten' => 'nullable|string|max:50',
@@ -348,14 +349,42 @@ class AuthController extends Controller
         $otpKeyEmail = 'reg_otp_email_' . $emailHash;
         $attemptsKeyEmail = 'reg_otp_email_attempts_' . $emailHash;
 
+        // Xác thực trực tiếp qua Firebase Phone Auth ID Token (nếu client gửi lên)
+        $matchedFirebasePhone = false;
+        $firebaseIdToken = trim((string) $request->input('firebase_id_token', ''));
+        if ($firebaseIdToken !== '') {
+            $fbKey = trim((string) config('services.firebase.web_api_key', ''));
+            if ($fbKey !== '') {
+                try {
+                    $fbResp = \Illuminate\Support\Facades\Http::timeout(12)->post(
+                        "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={$fbKey}",
+                        ['idToken' => $firebaseIdToken]
+                    );
+                    if ($fbResp->successful()) {
+                        $fbPhone = (string) ($fbResp->json('users.0.phoneNumber') ?? '');
+                        $fbDigits = preg_replace('/[^0-9]/', '', $fbPhone) ?? '';
+                        if (str_starts_with($fbDigits, '84') && strlen($fbDigits) >= 10) {
+                            $fbDigits = substr($fbDigits, 2);
+                        }
+                        $fbNorm = ltrim($fbDigits, '0');
+                        if ($fbNorm !== '' && hash_equals($normSdt, $fbNorm)) {
+                            $matchedFirebasePhone = true;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // Fallback về kiểm tra OTP cache bên dưới
+                }
+            }
+        }
+
         $cachedOtpPhone = Cache::get($otpKeyPhone);
         $cachedOtpEmail = Cache::get($otpKeyEmail);
-        $submittedOtp = trim((string) $request->otp);
+        $submittedOtp = trim((string) ($request->otp ?? ''));
 
-        $matchedPhone = $cachedOtpPhone && hash_equals((string) $cachedOtpPhone, $submittedOtp);
-        $matchedEmail = $cachedOtpEmail && hash_equals((string) $cachedOtpEmail, $submittedOtp);
+        $matchedPhone = $submittedOtp !== '' && $cachedOtpPhone && hash_equals((string) $cachedOtpPhone, $submittedOtp);
+        $matchedEmail = $submittedOtp !== '' && $cachedOtpEmail && hash_equals((string) $cachedOtpEmail, $submittedOtp);
 
-        if (!$matchedPhone && !$matchedEmail) {
+        if (!$matchedFirebasePhone && !$matchedPhone && !$matchedEmail) {
             $activeOtpKey = $cachedOtpEmail ? $otpKeyEmail : ($cachedOtpPhone ? $otpKeyPhone : null);
             $activeAttKey = $cachedOtpEmail ? $attemptsKeyEmail : $attemptsKeyPhone;
             if ($activeOtpKey) {

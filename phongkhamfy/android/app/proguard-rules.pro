@@ -29,9 +29,11 @@
 -keep class androidx.camera.** { *; }
 -dontwarn androidx.camera.**
 
-# Geolocator / OpenFilex / SharedPreferences / WebView
+# Geolocator / OpenFilex / SharedPreferences / WebView / Firebase Auth
 -keep class com.baseflow.geolocator.** { *; }
 -keep class com.crazecoder.openfile.** { *; }
 -keep class dev.fluttercommunity.** { *; }
+-keep class com.google.firebase.** { *; }
 -dontwarn com.crazecoder.openfile.**
 -dontwarn com.baseflow.geolocator.**
+-dontwarn com.google.firebase.**

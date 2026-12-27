@@ -126,6 +126,7 @@ class DichVuDangKy {
     String ngaysinh = '',
     String gioitinh = 'Nam',
     String otp = '',
+    String? firebaseIdToken,
     required String sdt,
     required String email,
     required String matKhau,
@@ -144,7 +145,8 @@ class DichVuDangKy {
     if (loiSdt != null) {
       return KetQuaDangKy(thanhCong: false, thongBaoLoi: loiSdt);
     }
-    if (otp.trim().isEmpty) {
+    final hasFirebaseToken = (firebaseIdToken ?? '').trim().isNotEmpty;
+    if (!hasFirebaseToken && otp.trim().isEmpty) {
       return KetQuaDangKy(thanhCong: false, thongBaoLoi: 'Vui lòng bấm Gửi OTP và nhập mã xác thực 6 số');
     }
     final cccdClean = (cccd ?? '').trim();
@@ -171,7 +173,8 @@ class DichVuDangKy {
       'sdt': sdt.trim(),
       'email': email.trim(),
       'MatKhau': matKhau,
-      'otp': otp.trim(),
+      if (otp.trim().isNotEmpty) 'otp': otp.trim(),
+      if (hasFirebaseToken) 'firebase_id_token': firebaseIdToken!.trim(),
       if (ho.trim().isNotEmpty) 'ho': ho.trim(),
       if (ten.trim().isNotEmpty) 'ten': ten.trim(),
       if (ngaysinh.trim().isNotEmpty) 'ngaysinh': ngaysinh.trim(),

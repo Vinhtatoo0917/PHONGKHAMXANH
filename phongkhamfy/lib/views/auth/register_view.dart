@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../widgets/o_nhap_lieu.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../controllers/register_controller.dart';
+import '../../services/firebase_phone_auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../home/home_view.dart';
 import 'login_view.dart';
@@ -36,6 +38,8 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
   int _otpCooldownSec = 0;
   Timer? _otpTimer;
   String? _otpPreview;
+  String? _firebaseVerificationId;
+  String? _firebaseAutoIdToken;
   Uint8List? _avatarBytes;
   String? _avatarFilename;
 
@@ -101,6 +105,34 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
     if (_dangGuiOtp || _otpCooldownSec > 0) return;
     HapticFeedback.selectionClick();
     setState(() => _dangGuiOtp = true);
+
+    // Kênh SMS trên Android di động: dùng Firebase Phone Auth gửi SMS thật trực tiếp
+    if (_otpChannel == 'sms' && !kIsWeb) {
+      final loiSdt = _dichVuDangKy.kiemTraSoDienThoai(_oNhapSdt.text);
+      if (loiSdt != null) {
+        if (mounted) setState(() => _dangGuiOtp = false);
+        _hienThongBao(loiSdt, isError: true);
+        return;
+      }
+      final fbRes = await FirebasePhoneAuthService.sendSmsOtp(_oNhapSdt.text);
+      if (!mounted) return;
+      setState(() {
+        _dangGuiOtp = false;
+        _otpPreview = null;
+        if (fbRes.success) {
+          _firebaseVerificationId = fbRes.verificationId;
+          _firebaseAutoIdToken = fbRes.autoVerifiedIdToken;
+        }
+      });
+      if (fbRes.success) {
+        _startOtpCooldown(60);
+        _hienThongBao(fbRes.message ?? 'Đã gửi mã OTP qua SMS', isError: false);
+      } else {
+        _hienThongBao(fbRes.message ?? 'Không gửi được SMS qua Firebase', isError: true);
+      }
+      return;
+    }
+
     final res = await _dichVuDangKy.guiOtpDangKy(
       sdt: _oNhapSdt.text,
       email: _oNhapEmail.text,
@@ -122,12 +154,42 @@ class _TrangThaiManHinhDangKy extends State<ManHinhDangKy> {
   Future<void> _xuLyKhiNhanNutDangKy() async {
     setState(() => _dangXuLy = true);
     try {
+      String? firebaseIdToken;
+      if (_otpChannel == 'sms' && !kIsWeb) {
+        if ((_firebaseAutoIdToken ?? '').isNotEmpty) {
+          firebaseIdToken = _firebaseAutoIdToken;
+        } else if ((_firebaseVerificationId ?? '').isNotEmpty) {
+          final smsCode = _oNhapOtp.text.trim();
+          if (smsCode.length != 6) {
+            if (mounted) setState(() => _dangXuLy = false);
+            _hienThongBao('Vui lòng nhập đủ mã OTP 6 số nhận được từ SMS.', isError: true);
+            return;
+          }
+          final vRes = await FirebasePhoneAuthService.verifySmsCode(
+            verificationId: _firebaseVerificationId!,
+            smsCode: smsCode,
+          );
+          if (!mounted) return;
+          if (!vRes.success || (vRes.idToken ?? '').isEmpty) {
+            setState(() => _dangXuLy = false);
+            _hienThongBao(vRes.message ?? 'Mã OTP SMS không đúng hoặc đã hết hạn.', isError: true);
+            return;
+          }
+          firebaseIdToken = vRes.idToken;
+        } else {
+          if (mounted) setState(() => _dangXuLy = false);
+          _hienThongBao('Vui lòng bấm Gửi OTP để nhận mã SMS trước khi đăng ký.', isError: true);
+          return;
+        }
+      }
+
       final ketQua = await _dichVuDangKy.dangKy(
         ho: _oNhapHo.text,
         ten: _oNhapTen.text,
         cccd: _oNhapCccd.text,
         sdt: _oNhapSdt.text,
         otp: _oNhapOtp.text,
+        firebaseIdToken: firebaseIdToken,
         email: _oNhapEmail.text,
         matKhau: _oNhapMatKhau.text,
         xacNhanMatKhau: _oNhapXacNhanMatKhau.text,

@@ -57,4 +57,9 @@ return [
         'cancel_url' => env('PAYOS_CANCEL_URL', ''),
     ],
 
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID', 'medicore-83d2b'),
+        'web_api_key' => env('FIREBASE_WEB_API_KEY', 'AIzaSyDbIBJbjcPraIqC-qgrtGDmAizCNRFFO9s'),
+    ],
+
 ];
