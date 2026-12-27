@@ -133,16 +133,20 @@ class NhanVienController extends Controller
         }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $q->where('tk.email', 'like', "%$search%")
-                    ->orWhere('tk.sdt', 'like', "%$search%")
-                    ->orWhere('bs.ho', 'like', "%$search%")
-                    ->orWhere('bs.ten', 'like', "%$search%")
-                    ->orWhere('bs.ChuyenKhoa', 'like', "%$search%")
-                    ->orWhere('nvc.ho', 'like', "%$search%")
-                    ->orWhere('nvc.ten', 'like', "%$search%")
-                    ->orWhere('nvt.Ho', 'like', "%$search%")
-                    ->orWhere('nvt.Ten', 'like', "%$search%");
+            $like = '%' . $search . '%';
+            $query->where(function ($q) use ($like) {
+                $q->where('tk.email', 'like', $like)
+                    ->orWhere('tk.sdt', 'like', $like)
+                    ->orWhere('bs.ho', 'like', $like)
+                    ->orWhere('bs.ten', 'like', $like)
+                    ->orWhereRaw("TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))) LIKE ?", [$like])
+                    ->orWhere('bs.ChuyenKhoa', 'like', $like)
+                    ->orWhere('nvc.ho', 'like', $like)
+                    ->orWhere('nvc.ten', 'like', $like)
+                    ->orWhereRaw("TRIM(CONCAT(COALESCE(nvc.ho, ''), ' ', COALESCE(nvc.ten, ''))) LIKE ?", [$like])
+                    ->orWhere('nvt.Ho', 'like', $like)
+                    ->orWhere('nvt.Ten', 'like', $like)
+                    ->orWhereRaw("TRIM(CONCAT(COALESCE(nvt.Ho, ''), ' ', COALESCE(nvt.Ten, ''))) LIKE ?", [$like]);
             });
         }
 

@@ -1137,21 +1137,22 @@ function renderTodayTable() {
       const isRelative = qhNorm && !['ban_than', 'bản thân', 'ban than'].includes(qhNorm);
 
       // Tính vị trí chờ thực tế của bệnh nhân trong hàng đợi của phòng này
+      const sttLabel = i.SoThuTu != null ? `STT #${i.SoThuTu}` : 'Nội trú / Đột xuất';
       let queuePosHtml = '';
       if (i.SoThuTu == null && !isCheckedIn) {
         queuePosHtml = `<div class="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold">CHƯA CHECK-IN</div>
           <div class="text-[10px] text-amber-700 mt-0.5">Chưa cấp STT</div>`;
       } else if (i.TrangThai === 'examining') {
-        queuePosHtml = `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 text-white font-extrabold text-sm">STT #${i.SoThuTu}</div>
+        queuePosHtml = `<div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 text-white font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] font-bold text-blue-700 mt-0.5">ĐANG TRONG PHÒNG</div>`;
       } else if (i.TrangThai === 'completed') {
-        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-teal-100 text-teal-800 font-extrabold text-sm">STT #${i.SoThuTu}</div>
+        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-teal-100 text-teal-800 font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] font-semibold text-teal-700 mt-0.5">Đã khám xong</div>`;
       } else if (i.TrangThai === 'cho_ket_qua_xn') {
-        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-purple-100 text-purple-800 font-extrabold text-sm">STT #${i.SoThuTu}</div>
+        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-purple-100 text-purple-800 font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] font-semibold text-purple-700 mt-0.5">Đang chờ KQ CLS</div>`;
       } else if (i.TrangThai === 'vang_mat') {
-        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-red-100 text-red-800 font-extrabold text-sm">STT #${i.SoThuTu}</div>
+        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-red-100 text-red-800 font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] font-bold text-red-600 mt-0.5">Gọi vắng mặt</div>`;
       } else {
         const idxInQueue = g.waitingOrdered.findIndex(w => w.MaLichKham === i.MaLichKham);
@@ -1159,7 +1160,7 @@ function renderTodayTable() {
         const waitDesc = ahead === 0
           ? '<span class="text-emerald-700 font-bold">Lượt kế tiếp vào phòng!</span>'
           : `<span class="text-slate-600">Còn <b>${ahead}</b> người trước</span>`;
-        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-extrabold text-sm">STT #${i.SoThuTu}</div>
+        queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] mt-0.5">${waitDesc}</div>`;
       }
 
