@@ -1,7 +1,7 @@
 {
-  "version": "1.0.39",
-  "build_number": 40,
+  "version": "1.0.40",
+  "build_number": 41,
   "force_update": false,
-  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.39/app-release.apk",
-  "release_notes": "Sửa hiển thị thanh trạng thái Số thứ tự trực tiếp (bỏ mã lịch khám gây nhầm lẫn), đồng bộ OTA qua GitHub Releases & ổn định toàn bộ dịch vụ PayOS/VNPay/Gemini AI trên server 24/7."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.40/app-release.apk",
+  "release_notes": "Tối ưu chống lỗi người dùng app Bệnh nhân (chống crash đánh giá sao, chống lỗi controller gói khám, thông báo tiếng Việt thân thiện khi tải PDF/mất mạng, sửa hiển thị trạng thái & chuẩn hóa SĐT)."
 }

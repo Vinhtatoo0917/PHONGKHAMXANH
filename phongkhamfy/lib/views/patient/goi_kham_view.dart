@@ -578,7 +578,9 @@ class _GoiKhamViewState extends State<GoiKhamView> {
     );
 
     final note = noteCtrl.text.trim();
-    noteCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      noteCtrl.dispose();
+    });
 
     if (confirmed == true && !_submitting) {
       setState(() => _submitting = true);
@@ -599,7 +601,9 @@ class _GoiKhamViewState extends State<GoiKhamView> {
           _showSnack(res['message']?.toString() ?? 'Không thể đăng ký gói khám', isError: true);
         }
       } catch (e) {
-        _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+        if (mounted) {
+          _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+        }
       } finally {
         if (mounted) setState(() => _submitting = false);
       }

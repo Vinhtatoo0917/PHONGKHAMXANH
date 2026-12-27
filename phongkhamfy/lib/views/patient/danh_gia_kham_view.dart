@@ -430,7 +430,7 @@ class _DanhGiaKhamViewState extends State<DanhGiaKhamView> {
     final avgRating = ratedItems.isEmpty
         ? null
         : ratedItems
-                .map((i) => int.parse(i['so_sao'].toString()))
+                .map((i) => int.tryParse(i['so_sao']?.toString() ?? '') ?? 0)
                 .reduce((a, b) => a + b) /
             ratedItems.length;
     final filtered = _filteredItems;

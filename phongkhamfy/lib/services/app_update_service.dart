@@ -13,11 +13,11 @@ import '../config/api_config.dart';
 class AppUpdateService {
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.0.39',
+    defaultValue: '1.0.40',
   );
   static const int currentBuildNumber = int.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: 40,
+    defaultValue: 41,
   );
 
   static String get versionLabel =>

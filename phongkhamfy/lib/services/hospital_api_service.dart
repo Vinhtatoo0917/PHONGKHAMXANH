@@ -282,16 +282,35 @@ class HospitalApiService {
   }
 
   static Future<String> getRaw(String path) async {
-    final res = await _sendWithRefresh(
-      () async => _client
-          .get(Uri.parse('${ApiConfig.baseUrl}$path'), headers: await _headers())
-          .timeout(_timeout),
-      path,
-    );
-    if (res.statusCode >= 400) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+    try {
+      final res = await _sendWithRefresh(
+        () async => _client
+            .get(Uri.parse('${ApiConfig.baseUrl}$path'), headers: await _headers())
+            .timeout(_timeout),
+        path,
+      );
+      if (res.statusCode >= 400) {
+        if (res.statusCode == 401) {
+          throw Exception('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+        }
+        if (res.statusCode == 403) {
+          throw Exception('Bạn không có quyền truy cập tài liệu này.');
+        }
+        if (res.statusCode == 404) {
+          throw Exception('Không tìm thấy tài liệu yêu cầu.');
+        }
+        throw Exception('Không thể tải tài liệu từ máy chủ (HTTP ${res.statusCode}). Vui lòng thử lại.');
+      }
+      return res.body;
+    } on TimeoutException {
+      throw Exception('Máy chủ phản hồi chậm (quá thời gian chờ). Vui lòng thử lại.');
+    } catch (e) {
+      final s = e.toString().replaceFirst('Exception: ', '');
+      if (s.contains('SocketException') || s.contains('ClientException') || s.contains('Failed host lookup')) {
+        throw Exception('Không thể kết nối đến máy chủ. Vui lòng kiểm tra Wi-Fi/4G và thử lại.');
+      }
+      rethrow;
     }
-    return res.body;
   }
 
   static Future<Map<String, dynamic>> uploadFile(
