@@ -1,7 +1,7 @@
 {
-  "version": "1.0.40",
-  "build_number": 41,
+  "version": "1.0.41",
+  "build_number": 42,
   "force_update": false,
-  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.40/app-release.apk",
-  "release_notes": "Tối ưu chống lỗi người dùng app Bệnh nhân (chống crash đánh giá sao, chống lỗi controller gói khám, thông báo tiếng Việt thân thiện khi tải PDF/mất mạng, sửa hiển thị trạng thái & chuẩn hóa SĐT)."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.41/app-release.apk",
+  "release_notes": "Tích hợp Firebase Phone Auth gửi mã OTP SMS thật trực tiếp về SĐT Việt Nam khi đăng ký tài khoản (song song với kênh Gmail OTP)."
 }
