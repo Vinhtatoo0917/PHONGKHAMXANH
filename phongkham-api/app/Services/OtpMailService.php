@@ -70,18 +70,36 @@ class OtpMailService
         $webhookUrl = trim((string) env('MAIL_WEBHOOK_URL', ''));
         if ($webhookUrl !== '') {
             try {
-                $resp = Http::timeout(10)->post($webhookUrl, [
-                    'secret' => (string) env('MAIL_WEBHOOK_SECRET', ''),
-                    'to' => $toEmail,
-                    'subject' => $subject,
-                    'html' => $html,
-                    'otp' => $otp,
-                ]);
-                if ($resp->successful() && ($resp->json('ok') === true || $resp->json('success') === true)) {
+                $resp = Http::timeout(12)
+                    ->withOptions(['allow_redirects' => ['max' => 5, 'strict' => false]])
+                    ->asJson()
+                    ->post($webhookUrl, [
+                        'secret' => trim((string) env('MAIL_WEBHOOK_SECRET', '')),
+                        'to' => $toEmail,
+                        'subject' => $subject,
+                        'html' => $html,
+                        'otp' => $otp,
+                    ]);
+                $rawBody = (string) $resp->body();
+                $jsonOk = $resp->json('ok') === true || $resp->json('success') === true;
+                $strOk = str_contains($rawBody, '"ok":true') || str_contains($rawBody, '"success":true');
+                if ($resp->successful() && ($jsonOk || $strOk)) {
                     return ['sent' => true, 'channel' => 'gmail_https_script', 'error' => null];
                 }
+                $hint = str_contains(strtolower($rawBody), 'accounts.google.com')
+                    ? 'Google Apps Script đang yêu cầu đăng nhập — hãy chỉnh Who has access = Anyone rồi Deploy bản mới.'
+                    : ('HTTP ' . $resp->status() . ' — ' . mb_substr(strip_tags($rawBody), 0, 120));
+                return [
+                    'sent' => false,
+                    'channel' => 'gmail_https_script_failed',
+                    'error' => 'Lỗi gửi mail qua MAIL_WEBHOOK_URL: ' . $hint,
+                ];
             } catch (\Throwable $e) {
-                // Fallback tiếp
+                return [
+                    'sent' => false,
+                    'channel' => 'gmail_https_script_failed',
+                    'error' => 'Không kết nối được MAIL_WEBHOOK_URL: ' . $e->getMessage(),
+                ];
             }
         }
 
