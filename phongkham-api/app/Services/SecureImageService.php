@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 class SecureImageService
@@ -85,6 +87,10 @@ class SecureImageService
                 throw new RuntimeException('Không thể lưu tệp PDF.');
             }
             @chmod($dest, 0640);
+            $pdfBytes = @file_get_contents($dest);
+            if ($pdfBytes !== false && $pdfBytes !== '') {
+                self::persistBlob($category, $filename, 'application/pdf', $pdfBytes);
+            }
             return "/media/{$category}/{$filename}";
         }
 
@@ -141,6 +147,7 @@ class SecureImageService
         $dest = $dir . DIRECTORY_SEPARATOR . $filename;
         file_put_contents($dest, $svgContent);
         @chmod($dest, 0640);
+        self::persistBlob($category, $filename, 'image/svg+xml', $svgContent);
         return "/media/{$category}/{$filename}";
     }
 
@@ -158,21 +165,102 @@ class SecureImageService
             return null;
         }
 
-        $dir = realpath(storage_path(self::VAULT_SUBDIR . DIRECTORY_SEPARATOR . $category));
-        if (!$dir) {
-            return null;
+        $dirPath = storage_path(self::VAULT_SUBDIR . DIRECTORY_SEPARATOR . $category);
+        $dir = realpath($dirPath);
+        if ($dir) {
+            $candidate = realpath($dir . DIRECTORY_SEPARATOR . $safeName);
+            if ($candidate && is_file($candidate) && str_starts_with($candidate, $dir . DIRECTORY_SEPARATOR)) {
+                return $candidate;
+            }
         }
 
-        $candidate = realpath($dir . DIRECTORY_SEPARATOR . $safeName);
-        if (!$candidate || !is_file($candidate)) {
-            return null;
+        // Fallback 1: Phục hồi ảnh từ TiDB Cloud (media_blobs) nếu container Render vừa khởi động lại / redeploy
+        $hydrated = self::hydrateFromBlob($category, $safeName);
+        if ($hydrated !== null) {
+            return $hydrated;
         }
 
-        if (!str_starts_with($candidate, $dir . DIRECTORY_SEPARATOR)) {
-            return null;
+        // Fallback 2: Kiểm tra thư mục public/uploads/{category}/{filename}
+        $pubDir = realpath(public_path('uploads' . DIRECTORY_SEPARATOR . $category));
+        if ($pubDir) {
+            $pubCandidate = realpath($pubDir . DIRECTORY_SEPARATOR . $safeName);
+            if ($pubCandidate && is_file($pubCandidate) && str_starts_with($pubCandidate, $pubDir . DIRECTORY_SEPARATOR)) {
+                return $pubCandidate;
+            }
         }
 
-        return $candidate;
+        return null;
+    }
+
+    /**
+     * Lưu bản sao nhị phân vào bảng media_blobs trên DB (TiDB Cloud) để ảnh không bị mất khi Render redeploy.
+     */
+    public static function persistBlob(string $category, string $filename, string $mimeType, string $binary): void
+    {
+        try {
+            $now = now()->format('Y-m-d H:i:s');
+            DB::table('media_blobs')->updateOrInsert(
+                ['category' => $category, 'filename' => $filename],
+                [
+                    'mime_type' => $mimeType,
+                    'size' => strlen($binary),
+                    'data' => $binary,
+                    'updated_at' => $now,
+                    'created_at' => $now,
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('SecureImageService::persistBlob skipped/failed', [
+                'category' => $category,
+                'filename' => $filename,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Nạp lại file từ bảng media_blobs xuống local disk cache khi file chưa có trên container.
+     */
+    private static function hydrateFromBlob(string $category, string $safeName): ?string
+    {
+        try {
+            $row = DB::table('media_blobs')
+                ->select('data')
+                ->where('category', $category)
+                ->where('filename', $safeName)
+                ->first();
+
+            if (!$row || $row->data === null || $row->data === '') {
+                return null;
+            }
+
+            $dir = self::vaultDir($category);
+            $dest = $dir . DIRECTORY_SEPARATOR . $safeName;
+            $tmp = $dest . '.tmp_' . bin2hex(random_bytes(4));
+            if (@file_put_contents($tmp, $row->data) === false) {
+                @unlink($tmp);
+                return null;
+            }
+            if (!@rename($tmp, $dest)) {
+                @copy($tmp, $dest);
+                @unlink($tmp);
+            }
+            @chmod($dest, 0640);
+
+            $realDir = realpath($dir);
+            $realDest = realpath($dest);
+            if ($realDir && $realDest && is_file($realDest) && str_starts_with($realDest, $realDir . DIRECTORY_SEPARATOR)) {
+                return $realDest;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('SecureImageService::hydrateFromBlob failed', [
+                'category' => $category,
+                'filename' => $safeName,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return null;
     }
 
     private static function processAndSaveBinary(
@@ -241,6 +329,7 @@ class SecureImageService
             $dir = self::vaultDir($category);
             if (function_exists('imagewebp')) {
                 $filename = self::safeFilename($prefix, 'webp');
+                $outMime = 'image/webp';
                 $dest = $dir . DIRECTORY_SEPARATOR . $filename;
                 if (!imagewebp($outImg, $dest, $quality)) {
                     imagedestroy($outImg);
@@ -248,12 +337,18 @@ class SecureImageService
                 }
             } else {
                 $filename = self::safeFilename($prefix, 'jpg');
+                $outMime = 'image/jpeg';
                 $dest = $dir . DIRECTORY_SEPARATOR . $filename;
                 imagejpeg($outImg, $dest, $quality);
             }
 
             imagedestroy($outImg);
             @chmod($dest, 0640);
+
+            $savedBytes = @file_get_contents($dest);
+            if ($savedBytes !== false && $savedBytes !== '') {
+                self::persistBlob($category, $filename, $outMime, $savedBytes);
+            }
 
             return "/media/{$category}/{$filename}";
         } finally {

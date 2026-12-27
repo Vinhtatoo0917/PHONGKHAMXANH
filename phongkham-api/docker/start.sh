@@ -19,7 +19,8 @@ if [ -n "${MYSQL_SSL_CA_BASE64:-}" ]; then
 fi
 
 # Ensure runtime writable directories
-mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+  storage/app/media_vault/avatars storage/app/media_vault/banners storage/app/media_vault/cdha storage/app/media_vault/bhyt storage/app/media_vault/cham_cong storage/app/media_vault/general
 chown -R www-data:www-data storage bootstrap/cache public/uploads || true
 
 # Clear stale caches & precompile Blade views (do NOT run config:cache or route:cache)
