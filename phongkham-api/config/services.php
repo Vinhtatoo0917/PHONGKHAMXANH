@@ -42,6 +42,10 @@ return [
         'secret' => env('SMS_SECRET_KEY', ''),
         'endpoint' => env('SMS_ENDPOINT', ''),
         'sender' => env('SMS_SENDER', 'MEDICORE'),
+        'twilio_sid' => env('TWILIO_ACCOUNT_SID', ''),
+        'twilio_token' => env('TWILIO_AUTH_TOKEN', ''),
+        'twilio_from' => env('TWILIO_FROM_NUMBER', ''),
+        'twilio_messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID', ''),
     ],
 
     'payos' => [

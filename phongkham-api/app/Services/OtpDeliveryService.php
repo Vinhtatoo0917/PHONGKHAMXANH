@@ -54,6 +54,57 @@ class OtpDeliveryService implements OtpDeliveryInterface
         }
 
         try {
+            // 0a. Twilio SMS API (Miễn phí dùng thử Twilio Trial / Production gửi OTP về VN +84)
+            if ($driver === 'twilio') {
+                $sid = trim((string) (config('services.otp_sms.twilio_sid') ?: env('TWILIO_ACCOUNT_SID', '') ?: $apiKey));
+                $token = trim((string) (config('services.otp_sms.twilio_token') ?: env('TWILIO_AUTH_TOKEN', '') ?: config('services.otp_sms.secret', '')));
+                $from = trim((string) (config('services.otp_sms.twilio_from') ?: env('TWILIO_FROM_NUMBER', '') ?: $sender));
+                $msgServiceSid = trim((string) (config('services.otp_sms.twilio_messaging_service_sid') ?: env('TWILIO_MESSAGING_SERVICE_SID', '')));
+
+                if ($sid === '' || $token === '' || ($from === '' && $msgServiceSid === '')) {
+                    return [
+                        'sent' => false,
+                        'driver' => 'twilio',
+                        'message' => 'Thiếu cấu hình Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER).',
+                    ];
+                }
+
+                $url = "https://api.twilio.com/2010-04-01/Accounts/{$sid}/Messages.json";
+                $form = [
+                    'To' => $e164Phone,
+                    'Body' => $message,
+                ];
+                if ($msgServiceSid !== '') {
+                    $form['MessagingServiceSid'] = $msgServiceSid;
+                } else {
+                    $form['From'] = $from;
+                }
+
+                $resp = Http::timeout(15)
+                    ->withBasicAuth($sid, $token)
+                    ->asForm()
+                    ->post($url, $form);
+
+                if ($resp->successful()) {
+                    return ['sent' => true, 'driver' => 'twilio', 'message' => null];
+                }
+
+                $twCode = (int) ($resp->json('code') ?? 0);
+                if ($twCode === 21608) {
+                    return [
+                        'sent' => false,
+                        'driver' => 'twilio',
+                        'message' => 'Tài khoản Twilio Free (Trial) chỉ gửi được tới SĐT đã xác minh trong Verified Caller IDs.',
+                    ];
+                }
+                $twMsg = (string) ($resp->json('message') ?? ('HTTP ' . $resp->status()));
+                return [
+                    'sent' => false,
+                    'driver' => 'twilio',
+                    'message' => 'Twilio không gửi được SMS OTP: ' . $twMsg,
+                ];
+            }
+
             // 0. Infobip SMS API — Cổng SMS quốc tế hỗ trợ gửi OTP về VN (+84)
             if ($driver === 'infobip') {
                 if (empty($apiKey) || empty($endpoint)) {
