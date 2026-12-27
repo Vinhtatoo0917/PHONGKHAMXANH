@@ -197,12 +197,17 @@ class AuthController extends Controller
             }
 
             $otp = (string) random_int(100000, 999999);
-            try {
-                Mail::to($rawEmail)->send(new \App\Mail\OtpRegisterMail($otp));
-            } catch (\Throwable $e) {
+            $mailRes = \App\Services\OtpMailService::sendOtp(
+                $rawEmail,
+                $otp,
+                'Mã OTP đăng ký tài khoản MediCore',
+                'đăng ký tài khoản',
+                new \App\Mail\OtpRegisterMail($otp)
+            );
+            if (empty($mailRes['sent'])) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Không thể gửi mã OTP qua Gmail lúc này. Vui lòng thử lại sau.',
+                    'message' => $mailRes['error'] ?? 'Không thể gửi mã OTP qua Gmail lúc này. Vui lòng thử lại sau.',
                 ], 503);
             }
 
@@ -812,17 +817,21 @@ class AuthController extends Controller
                     'message' => 'Tài khoản này chưa có Gmail/Email hợp lệ. Vui lòng chọn khôi phục qua Số điện thoại (SMS).',
                 ], 422);
             }
-            try {
-                Mail::to($targetEmail)->send(new OtpResetPasswordMail($otp));
-            } catch (\Throwable $e) {
+            $mailRes = \App\Services\OtpMailService::sendOtp(
+                $targetEmail,
+                $otp,
+                'Mã OTP đặt lại mật khẩu MediCore',
+                'đặt lại mật khẩu',
+                new OtpResetPasswordMail($otp)
+            );
+            if (empty($mailRes['sent'])) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Không thể gửi email xác nhận lúc này. Vui lòng thử lại hoặc dùng Số điện thoại (SMS).',
+                    'message' => $mailRes['error'] ?? 'Không thể gửi email xác nhận lúc này. Vui lòng thử lại hoặc dùng Số điện thoại (SMS).',
                 ], 503);
             }
-            $mailer = strtolower((string) config('mail.default', 'log'));
-            $deliveryChannel = $mailer === 'log' ? 'email_log' : 'email';
-            if ($mailer === 'log' && app()->environment('local', 'testing')) {
+            $deliveryChannel = $mailRes['channel'] ?? 'email';
+            if ($deliveryChannel === 'email_log' && app()->environment('local', 'testing')) {
                 $otpPreview = $otp;
             }
         }

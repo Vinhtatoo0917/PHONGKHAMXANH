@@ -125,12 +125,17 @@ class DichVuQuenMatKhau {
       final message = (e.response?.data is Map)
           ? (e.response!.data['message'] ?? '').toString()
           : '';
+      final isTimeout = e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.sendTimeout;
       return KetQuaQuenMatKhau(
         thanhCong: false,
         thongBao: message.isNotEmpty
             ? message
-            : 'Lỗi kết nối. Vui lòng kiểm tra mạng và thử lại.',
-        maLoi: 'LOI_KET_NOI',
+            : (isTimeout
+                ? 'Máy chủ gửi mã đang phản hồi chậm (quá thời gian chờ). Vui lòng thử lại sau giây lát.'
+                : 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra Wi-Fi/4G và thử lại.'),
+        maLoi: isTimeout ? 'TIMEOUT' : 'LOI_KET_NOI',
       );
     }
   }
