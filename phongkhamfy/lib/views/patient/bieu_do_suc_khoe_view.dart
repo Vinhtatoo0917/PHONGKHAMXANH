@@ -604,8 +604,17 @@ class _BieuDoSucKhoeViewState extends State<BieuDoSucKhoeView> {
                         leftTitles: AxisTitles(
                           sideTitles: SideTitles(
                             showTitles: true,
-                            reservedSize: 36,
-                            getTitlesWidget: (v, _) => Text(_fmtNum(v), style: const TextStyle(fontSize: 10, color: _inkMuted)),
+                            reservedSize: 38,
+                            getTitlesWidget: (v, meta) {
+                              // Tránh chồng chữ khi min/max gần sát vạch chia chính của fl_chart (VD: 122 đè lên 120)
+                              if ((v == meta.max || v == meta.min) && meta.appliedInterval > 0) {
+                                final nearest = (v / meta.appliedInterval).round() * meta.appliedInterval;
+                                if ((v - nearest).abs() > 0.001 && (v - nearest).abs() < meta.appliedInterval * 0.45) {
+                                  return const SizedBox.shrink();
+                                }
+                              }
+                              return Text(_fmtNum(v), style: const TextStyle(fontSize: 10, color: _inkMuted));
+                            },
                           ),
                         ),
                         bottomTitles: AxisTitles(

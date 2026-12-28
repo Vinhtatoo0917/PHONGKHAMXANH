@@ -308,7 +308,9 @@ class PatientJourneyController extends Controller
                 'key' => 'checkin',
                 'title' => 'Check-in & Lấy số thứ tự',
                 'status' => $checkedIn ? 'completed' : 'current',
-                'detail' => $checkedIn ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Đến trực tiếp phòng khám hoặc xác nhận tại quầy theo STT',
+                'detail' => $checkedIn
+                    ? ($visit->SoThuTu !== null ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Đã tiếp nhận (Nội trú / Cấp cứu)')
+                    : 'Đến trực tiếp phòng khám hoặc xác nhận tại quầy theo STT',
             ],
             [
                 'key' => 'vitals',
