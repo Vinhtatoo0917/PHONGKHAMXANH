@@ -421,6 +421,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
                                           });
                                           if (!ctx.mounted) return;
                                           if (res['success'] == true) {
+                                            FocusManager.instance.primaryFocus?.unfocus();
                                             Navigator.pop(ctx);
                                             _snack(res['message']?.toString() ?? 'Đã tạo hồ sơ thành công', true);
                                             _load();
@@ -469,7 +470,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
       ),
     );
 
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
       hoCtrl.dispose();
       tenCtrl.dispose();
       dobCtrl.dispose();
@@ -697,7 +698,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
       ),
     );
 
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
       skbCtrl.dispose();
       cccdCtrl.dispose();
       dobCtrl.dispose();
@@ -987,7 +988,7 @@ class _HoSoNguoiThanViewState extends State<HoSoNguoiThanView> {
       ),
     );
 
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
       hoCtrl.dispose();
       tenCtrl.dispose();
       dobCtrl.dispose();

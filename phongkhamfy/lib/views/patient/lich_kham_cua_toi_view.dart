@@ -452,7 +452,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     );
 
     final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 1200), reasonCtrl.dispose);
 
     if (confirmed == true) {
       try {

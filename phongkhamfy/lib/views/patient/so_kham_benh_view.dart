@@ -380,10 +380,12 @@ class _SoKhamBenhViewState extends State<SoKhamBenhView> {
       ),
     );
 
-    tienSuCtrl.dispose();
-    diUngCtrl.dispose();
-    lienHeCtrl.dispose();
-    sdtCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 1200), () {
+      tienSuCtrl.dispose();
+      diUngCtrl.dispose();
+      lienHeCtrl.dispose();
+      sdtCtrl.dispose();
+    });
 
     if (saved == true) {
       _showSnack('Đã cập nhật Sổ khám bệnh thành công', isSuccess: true);
