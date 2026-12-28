@@ -1211,9 +1211,14 @@ async function loadAllAppointments() {
     const stBadge = isNoShow
       ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold ml-1">Quá giờ / Vắng mặt</span>`
       : `<span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${a.TrangThai}</span>`;
+    const cocAmtText = Number(a.tien_coc || 0).toLocaleString('vi-VN');
     const cocBadge = isMatCoc
-      ? `<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold ml-1 text-[11px]">Mất cọc ${Number(a.tien_coc || 0).toLocaleString('vi-VN')}đ</span>`
-      : '';
+      ? `<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold ml-1 text-[11px]">Mất cọc ${cocAmtText}đ</span>`
+      : (a.trang_thai_coc === 'da_coc' || a.trang_thai_coc === 'da_thu') && Number(a.tien_coc || 0) > 0
+        ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold ml-1 text-[11px]">Đã cọc ${cocAmtText}đ</span>`
+        : a.trang_thai_coc === 'cho_coc' && Number(a.tien_coc || 0) > 0
+          ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700 font-bold ml-1 text-[11px]">Chờ cọc ${cocAmtText}đ</span>`
+          : '';
     return `
     <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2">
       <div><strong>#${a.MaLichKham}</strong> • ${patientName} → <strong>${doctorName}</strong> (${ngay} ${ca}) ${stBadge}${cocBadge}</div>
