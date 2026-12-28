@@ -161,13 +161,14 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     final amt = _toDouble(item['tien_coc']);
     switch (st) {
       case 'da_coc':
+      case 'da_thu':
         return amt > 0 ? 'Đã cọc ${_moneyFormat.format(amt)}' : 'Đã đặt cọc';
       case 'cho_coc':
         return amt > 0 ? 'Chờ cọc ${_moneyFormat.format(amt)}' : 'Chờ thanh toán cọc';
       case 'hoan_coc':
         return 'Đủ điều kiện hoàn cọc';
       case 'mat_coc':
-        return 'Không hoàn cọc (hủy sát giờ)';
+        return amt > 0 ? 'Đã mất cọc ${_moneyFormat.format(amt)} (trễ / hủy sát giờ)' : 'Không hoàn cọc (trễ / hủy sát giờ)';
       default:
         return '';
     }
@@ -1434,19 +1435,55 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     return null;
   }
 
+  bool _isPastAppointmentDateTime(Map<String, dynamic> item) {
+    if (item['da_qua_gio'] == true) return true;
+    final ngayRaw = item['Ngay']?.toString() ?? '';
+    if (ngayRaw.length < 10) return false;
+    final baseDate = DateTime.tryParse(ngayRaw.substring(0, 10));
+    if (baseDate == null) return false;
+
+    String? endTimeStr;
+    if (item['KhungGioSlot'] is Map && (item['KhungGioSlot']['gio_ket_thuc']?.toString().isNotEmpty ?? false)) {
+      endTimeStr = item['KhungGioSlot']['gio_ket_thuc'].toString();
+    } else if (item['GioKetThuc']?.toString().isNotEmpty ?? false) {
+      endTimeStr = item['GioKetThuc'].toString();
+    }
+
+    int hour = 23;
+    int minute = 59;
+    if (endTimeStr != null && endTimeStr.contains(':')) {
+      final parts = endTimeStr.split(':');
+      hour = int.tryParse(parts[0]) ?? 23;
+      minute = int.tryParse(parts.length > 1 ? parts[1] : '59') ?? 59;
+    }
+    final endDt = DateTime(baseDate.year, baseDate.month, baseDate.day, hour, minute, 59);
+    return DateTime.now().isAfter(endDt);
+  }
+
   Widget _buildAppointmentCard(Map<String, dynamic> item) {
     final status = item['TrangThai']?.toString();
     final color = _statusColor(status);
     final maLk = _toInt(item['MaLichKham']);
-    final isPast = _isPastAppointmentDate(item['Ngay']);
+    final isPast = _isPastAppointmentDateTime(item);
+    final isLateMissed = isPast &&
+        item['ThoiDiemCheckIn'] == null &&
+        (status == 'pending' || status == 'confirmed' || status == 'vang_mat' || status == 'no-show');
+    final isDepositForfeited = item['mat_tien_coc'] == true || item['trang_thai_coc']?.toString() == 'mat_coc';
+    final depositAmt = _toDouble(item['tien_coc']);
+    final lateWarningMsg = (item['thong_bao_tre_gio']?.toString().trim().isNotEmpty ?? false)
+        ? item['thong_bao_tre_gio'].toString().trim()
+        : (isDepositForfeited && depositAmt > 0
+            ? 'Đã quá giờ khám — Bạn đã trễ lịch và mất tiền cọc ${_moneyFormat.format(depositAmt)} theo chính sách bệnh viện.'
+            : 'Đã quá giờ khám — Bạn đã trễ lịch hẹn. Tiền cọc (nếu có) sẽ không được hoàn lại; vui lòng đặt lịch mới.');
     final canModify = (status == 'pending' || status == 'confirmed') && item['ThoiDiemCheckIn'] == null && !isPast;
     final canShowQr = status != 'cancelled' && status != 'rejected';
     final dayBadge = _relativeDayBadge(item['Ngay'], status);
-    final isTodayActive = dayBadge?.$1 == 'Hôm nay' && canShowQr && status != 'completed';
+    final isTodayActive = dayBadge?.$1 == 'Hôm nay' && canShowQr && status != 'completed' && !isPast;
     final needsDepositPay = status == 'pending' &&
         item['trang_thai_coc']?.toString() != 'da_coc' &&
+        item['trang_thai_coc']?.toString() != 'mat_coc' &&
         item['TrangThaiThanhToan']?.toString() != 'paid' &&
-        !_isPastAppointmentDate(item['Ngay']);
+        !isPast;
 
     final docName = item['TenBacSi']?.toString() ?? 'Đang phân công';
     final khoaName = item['TenKhoa']?.toString() ?? item['ChuyenKhoa']?.toString() ?? 'Đa khoa';
@@ -1606,6 +1643,42 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                   ),
                 ],
 
+                if (isLateMissed || isDepositForfeited) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.alarm_off_rounded, size: 17, color: Color(0xFFDC2626)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Trễ giờ khám • Mất tiền cọc',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFB91C1C)),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                lateWarningMsg,
+                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF991B1B), height: 1.35, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 10),
 
                 // Cost & Deposit row
@@ -1626,7 +1699,11 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: item['trang_thai_coc'] == 'da_coc' ? _emerald : const Color(0xFFD97706),
+                            color: item['trang_thai_coc'] == 'mat_coc'
+                                ? const Color(0xFFDC2626)
+                                : (item['trang_thai_coc'] == 'da_coc' || item['trang_thai_coc'] == 'da_thu'
+                                    ? _emerald
+                                    : const Color(0xFFD97706)),
                           ),
                         ),
                       ),

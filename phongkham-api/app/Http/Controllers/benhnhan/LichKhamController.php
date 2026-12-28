@@ -162,6 +162,73 @@ class LichKhamController extends Controller
             $gioDuKien = substr((string) $caKham->GioBatDau, 0, 5);
         }
 
+        // Kiểm tra quá giờ khám (tính theo ngày + giờ kết thúc slot hoặc giờ kết thúc ca khám)
+        $ngayKhamStr = $this->dateValue($lichLamViec->Ngay ?? null);
+        $gioKetThucStr = $bookedSlot && !empty($bookedSlot->gio_ket_thuc)
+            ? $this->timeValue($bookedSlot->gio_ket_thuc)
+            : ($caKham && !empty($caKham->GioKetThuc) ? $this->timeValue($caKham->GioKetThuc) : null);
+
+        $daQuaGio = false;
+        if (
+            $ngayKhamStr &&
+            in_array($lich->TrangThai, ['pending', 'confirmed', 'vang_mat', 'no-show'], true) &&
+            empty($lich->ThoiDiemCheckIn)
+        ) {
+            try {
+                $endStr = $ngayKhamStr . ' ' . ($gioKetThucStr ?: '23:59:59');
+                $endAt = \Carbon\Carbon::parse($endStr);
+                if (now()->greaterThan($endAt)) {
+                    $daQuaGio = true;
+                }
+            } catch (\Throwable $e) {
+                // ignore parse errors
+            }
+        }
+
+        $tienCoc = (float) ($lich->tien_coc ?? 0);
+        $trangThaiCoc = $lich->trang_thai_coc;
+        $matTienCoc = ($trangThaiCoc === 'mat_coc');
+
+        // Nếu đã qua giờ khám mà bệnh nhân chưa check-in & đã đóng tiền cọc -> tự động chuyển mất cọc & gửi thông báo 1 lần
+        if ($daQuaGio && $tienCoc > 0 && in_array($trangThaiCoc, ['da_coc', 'da_thu'], true)) {
+            $trangThaiCoc = 'mat_coc';
+            $matTienCoc = true;
+            try {
+                $affected = DB::table('lichkham')
+                    ->where('MaLichKham', $lich->MaLichKham)
+                    ->whereIn('trang_thai_coc', ['da_coc', 'da_thu'])
+                    ->update(['trang_thai_coc' => 'mat_coc']);
+                if ($affected > 0 && $benhNhan && !empty($benhNhan->MaTaiKhoan)) {
+                    \App\Services\NotificationService::send(
+                        (int) $benhNhan->MaTaiKhoan,
+                        'lich_kham',
+                        'Trễ giờ khám & mất tiền cọc - #' . $lich->MaLichKham,
+                        'Lịch khám #' . $lich->MaLichKham . ' ngày ' . $ngayKhamStr
+                            . ($gioKetThucStr ? ' (kết thúc ' . substr($gioKetThucStr, 0, 5) . ')' : '')
+                            . ' đã quá giờ khám nhưng bạn chưa đến. Tiền cọc '
+                            . number_format($tienCoc, 0, ',', '.') . ' đ bị mất theo chính sách bệnh viện.'
+                    );
+                }
+            } catch (\Throwable $e) {
+                // không làm gián đoạn trả dữ liệu danh sách
+            }
+        }
+
+        $thongBaoTreGio = null;
+        if ($daQuaGio || $matTienCoc) {
+            $gioLabel = $gioKetThucStr ? substr($gioKetThucStr, 0, 5) : '';
+            if ($matTienCoc && $tienCoc > 0) {
+                $thongBaoTreGio = 'Đã quá giờ khám'
+                    . ($gioLabel ? " ({$gioLabel} {$ngayKhamStr})" : '')
+                    . ' — Bạn đã trễ hẹn và mất tiền cọc '
+                    . number_format($tienCoc, 0, ',', '.') . ' đ theo chính sách bệnh viện.';
+            } else {
+                $thongBaoTreGio = 'Đã quá giờ khám'
+                    . ($gioLabel ? " ({$gioLabel} {$ngayKhamStr})" : '')
+                    . ' — Bạn đã trễ lịch khám. Nếu có tiền cọc sẽ không được hoàn lại; vui lòng đặt lịch mới.';
+            }
+        }
+
         return [
             'MaLichKham' => $lich->MaLichKham,
             'MaQR' => null,
@@ -169,6 +236,9 @@ class LichKhamController extends Controller
             'MaLichLamViec' => $lich->MaLichLamViec,
             'SoThuTu' => $lich->SoThuTu,
             'gio_du_kien' => $gioDuKien,
+            'da_qua_gio' => $daQuaGio,
+            'mat_tien_coc' => $matTienCoc,
+            'thong_bao_tre_gio' => $thongBaoTreGio,
             'TrangThai' => $lich->TrangThai,
             'TrangThaiThanhToan' => $lich->TrangThaiThanhToan,
             'TongTien' => (float) ($lich->TongTien ?? 0),
@@ -182,8 +252,8 @@ class LichKhamController extends Controller
                 'gio_bat_dau' => $this->timeValue($bookedSlot->gio_bat_dau),
                 'gio_ket_thuc' => $this->timeValue($bookedSlot->gio_ket_thuc),
             ] : null,
-            'tien_coc' => (float) ($lich->tien_coc ?? 0),
-            'trang_thai_coc' => $lich->trang_thai_coc,
+            'tien_coc' => $tienCoc,
+            'trang_thai_coc' => $trangThaiCoc,
             'BenhNhan' => $benhNhan ? [
                 'MaBenhNhan' => $benhNhan->MaBenhNhan,
                 'HoTen' => trim($benhNhan->ho . ' ' . $benhNhan->ten),
