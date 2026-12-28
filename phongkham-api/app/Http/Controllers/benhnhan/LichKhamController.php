@@ -1524,6 +1524,193 @@ class LichKhamController extends Controller
     }
 
     /**
+     * Tự động Check-in bằng GPS khi Bệnh nhân đến phạm vi Bệnh viện và mở App.
+     * POST /benhnhan/auto-checkin-gps
+     */
+    public function autoCheckInByGps(Request $request)
+    {
+        $v = $request->validate([
+            'lat' => 'required|numeric|between:-90,90',
+            'lng' => 'required|numeric|between:-180,180',
+        ]);
+
+        $account = $this->currentAccount($request);
+        if (!$account) {
+            return response()->json(['success' => false, 'message' => 'Chưa đăng nhập'], 401);
+        }
+
+        $hospital = config('hospital', []);
+        $hospLat = (float) ($hospital['latitude'] ?? 10.9805);
+        $hospLng = (float) ($hospital['longitude'] ?? 106.6745);
+        $radiusM = (int) ($hospital['checkin_radius_meters'] ?? 500);
+        $hospName = (string) ($hospital['name'] ?? 'Bệnh viện Đa khoa MediCore');
+
+        // Tính khoảng cách Haversine (mét)
+        $earthR = 6371000.0;
+        $dLat = deg2rad((float) $v['lat'] - $hospLat);
+        $dLng = deg2rad((float) $v['lng'] - $hospLng);
+        $a = sin($dLat / 2) * sin($dLat / 2)
+            + cos(deg2rad($hospLat)) * cos(deg2rad((float) $v['lat']))
+            * sin($dLng / 2) * sin($dLng / 2);
+        $distanceM = (int) round($earthR * 2 * atan2(sqrt($a), sqrt(max(0.0, 1 - $a))));
+
+        if ($distanceM > $radiusM) {
+            return response()->json([
+                'success' => true,
+                'checked_in' => false,
+                'in_range' => false,
+                'distance_m' => $distanceM,
+                'radius_m' => $radiusM,
+                'message' => "Bạn đang cách {$hospName} {$distanceM}m (ngoài bán kính {$radiusM}m).",
+            ]);
+        }
+
+        $bnIds = DB::table('benhnhan')
+            ->where('MaTaiKhoan', $account->MaTaiKhoan)
+            ->whereNull('deleted_at')
+            ->whereNull('ngay_go_lien_ket')
+            ->pluck('MaBenhNhan')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (empty($bnIds)) {
+            return response()->json([
+                'success' => true,
+                'checked_in' => false,
+                'in_range' => true,
+                'distance_m' => $distanceM,
+                'radius_m' => $radiusM,
+                'count' => 0,
+                'appointments' => [],
+            ]);
+        }
+
+        $todayStr = now()->toDateString();
+        $candidates = DB::table('lichkham as lk')
+            ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
+            ->join('cakham as ck', 'llv.MaCa', '=', 'ck.MaCa')
+            ->join('bacsi as bs', 'llv.MaBacSi', '=', 'bs.MaBacSi')
+            ->leftJoin('phongkham as pk', 'llv.MaPhong', '=', 'pk.MaPhong')
+            ->whereIn('lk.MaBenhNhan', $bnIds)
+            ->whereNull('lk.deleted_at')
+            ->whereNull('lk.ThoiDiemCheckIn')
+            ->whereIn('lk.TrangThai', ['pending', 'confirmed'])
+            ->whereDate('llv.Ngay', $todayStr)
+            ->select(
+                'lk.MaLichKham',
+                'lk.SoThuTu',
+                'lk.TrangThai',
+                'lk.MaLichLamViec',
+                'llv.MaBacSi',
+                'llv.Ngay',
+                'ck.GioKetThuc',
+                'pk.TenPhong',
+                DB::raw("TRIM(CONCAT(COALESCE(bs.ho,''), ' ', COALESCE(bs.ten,''))) as TenBacSi")
+            )
+            ->get();
+
+        $checkedList = [];
+        foreach ($candidates as $cand) {
+            // Không tự check-in nếu khung giờ/ca khám đã kết thúc (tránh lách quy tắc trễ giờ mất cọc)
+            $slotEnd = DB::table('slot_kham')->where('MaLichKham', $cand->MaLichKham)->value('gio_ket_thuc');
+            $endTimeStr = $slotEnd ?: ($cand->GioKetThuc ?: '23:59:59');
+            try {
+                if (now()->greaterThan(\Carbon\Carbon::parse($todayStr . ' ' . $endTimeStr))) {
+                    continue;
+                }
+            } catch (\Throwable $e) {
+                // ignore
+            }
+
+            $updated = DB::transaction(function () use ($cand) {
+                $lk = DB::table('lichkham')->where('MaLichKham', $cand->MaLichKham)->lockForUpdate()->first();
+                if (!$lk || $lk->ThoiDiemCheckIn || !in_array($lk->TrangThai, ['pending', 'confirmed'], true)) {
+                    return null;
+                }
+
+                $stt = $lk->SoThuTu;
+                if ($stt === null) {
+                    $maxStt = DB::table('lichkham as l2')
+                        ->join('lichlamviec as llv2', 'l2.MaLichLamViec', '=', 'llv2.MaLichLamViec')
+                        ->where('llv2.MaBacSi', $cand->MaBacSi)
+                        ->whereDate('llv2.Ngay', $cand->Ngay)
+                        ->whereNotNull('l2.SoThuTu')
+                        ->lockForUpdate()
+                        ->max('l2.SoThuTu');
+                    $stt = ((int) $maxStt) + 1;
+                }
+
+                DB::table('lichkham')
+                    ->where('MaLichKham', $lk->MaLichKham)
+                    ->update([
+                        'SoThuTu' => $stt,
+                        'ThoiDiemCheckIn' => now(),
+                        'TrangThai' => 'confirmed',
+                    ]);
+
+                return ['MaLichKham' => (int) $lk->MaLichKham, 'SoThuTu' => (int) $stt];
+            });
+
+            if ($updated) {
+                $checkedList[] = [
+                    'MaLichKham' => $updated['MaLichKham'],
+                    'SoThuTu' => $updated['SoThuTu'],
+                    'TenPhong' => $cand->TenPhong,
+                    'TenBacSi' => $cand->TenBacSi,
+                ];
+
+                AuditLogger::log('auto_checkin_gps', 'lichkham', $updated['MaLichKham'], null, [
+                    'distance_m' => $distanceM,
+                    'lat' => (float) $v['lat'],
+                    'lng' => (float) $v['lng'],
+                    'SoThuTu' => $updated['SoThuTu'],
+                ], $request);
+
+                try {
+                    \App\Services\NotificationService::send(
+                        (int) $account->MaTaiKhoan,
+                        'thong_bao_chung',
+                        'Tự động Check-in GPS thành công - STT #' . $updated['SoThuTu'],
+                        'Hệ thống nhận diện bạn đã đến ' . $hospName . " (cách {$distanceM}m) và tự động xác nhận check-in lịch khám #{$updated['MaLichKham']}"
+                            . ($cand->TenPhong ? " tại {$cand->TenPhong}" : '')
+                            . ($cand->TenBacSi ? " (BS. {$cand->TenBacSi})" : '')
+                            . ". STT của bạn là #{$updated['SoThuTu']}.",
+                        true
+                    );
+                } catch (\Throwable $e) {
+                    // ignore notification errors
+                }
+            }
+        }
+
+        if (empty($checkedList)) {
+            return response()->json([
+                'success' => true,
+                'checked_in' => false,
+                'in_range' => true,
+                'distance_m' => $distanceM,
+                'radius_m' => $radiusM,
+                'count' => 0,
+                'appointments' => [],
+                'message' => 'Không có lịch khám hôm nay cần tự động check-in.',
+            ]);
+        }
+
+        $first = $checkedList[0];
+        return response()->json([
+            'success' => true,
+            'checked_in' => true,
+            'in_range' => true,
+            'distance_m' => $distanceM,
+            'radius_m' => $radiusM,
+            'count' => count($checkedList),
+            'appointments' => $checkedList,
+            'message' => "Đã tự động Check-in tại {$hospName} (cách {$distanceM}m) • STT #{$first['SoThuTu']}"
+                . (!empty($first['TenPhong']) ? " — Mời bạn đến {$first['TenPhong']}!" : '!'),
+        ]);
+    }
+
+    /**
      * Check-out bệnh nhân
      * PATCH /admin/lich-kham/{maLichKham}/check-out
      */

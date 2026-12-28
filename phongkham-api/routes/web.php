@@ -194,6 +194,7 @@ Route::middleware('auth.token')->group(function () {
 
     // Lịch khám bệnh nhân
     Route::get('/lich-kham/my-appointments', [BenhNhanLichKhamController::class, 'getMyAppointments']);
+    Route::post('/benhnhan/auto-checkin-gps', [BenhNhanLichKhamController::class, 'autoCheckInByGps']);
     Route::post('/lich-kham/book', [BenhNhanLichKhamController::class, 'bookAppointment']);
     Route::post('/lich-kham/slots/{slotId}/lock', [SlotController::class, 'lockSlot']);
     Route::post('/lich-kham/slots/{slotId}/unlock', [SlotController::class, 'unlockSlot']);

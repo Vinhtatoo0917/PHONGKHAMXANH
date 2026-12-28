@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/api_config.dart';
@@ -148,6 +150,9 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       'moTa': 'Giữ ấm, rửa tay thường xuyên, tiêm phòng đầy đủ và đưa trẻ đi khám sớm khi sốt cao kéo dài.',
     },
   ];
+
+  DateTime? _lastGpsAutoCheckInAt;
+  bool _gpsAutoCheckInBusy = false;
 
   @override
   void initState() {
@@ -375,6 +380,7 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       };
       _applyHomePayload(payload, notify: true);
       _saveHomeCache(payload);
+      unawaited(_tryAutoCheckInByGps(payload));
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -384,6 +390,81 @@ class _HomeViewState extends State<HomeView> with WidgetsBindingObserver {
       }
     } finally {
       _loadingInFlight = false;
+    }
+  }
+
+  Future<void> _tryAutoCheckInByGps(Map<String, dynamic> payload) async {
+    if (_gpsAutoCheckInBusy || !mounted || kIsWeb) return;
+    if (_lastGpsAutoCheckInAt != null &&
+        DateTime.now().difference(_lastGpsAutoCheckInAt!).inMinutes < 3) {
+      return;
+    }
+
+    // Chỉ bật GPS khi bệnh nhân có lịch khám HÔM NAY chưa check-in
+    final upcoming = payload['upcoming_appointment'] is Map
+        ? Map<String, dynamic>.from(payload['upcoming_appointment'] as Map)
+        : null;
+    if (upcoming == null) return;
+    final st = upcoming['TrangThai']?.toString() ?? '';
+    final checkedInAt = upcoming['ThoiDiemCheckIn'];
+    if (checkedInAt != null || (st != 'pending' && st != 'confirmed')) return;
+
+    final ngay = upcoming['Ngay']?.toString() ?? '';
+    final now = DateTime.now();
+    final todayPrefix =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    if (!ngay.startsWith(todayPrefix)) return;
+
+    _gpsAutoCheckInBusy = true;
+    _lastGpsAutoCheckInAt = now;
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return;
+
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+      if (!mounted) return;
+
+      final res = await HospitalApiService.post('/benhnhan/auto-checkin-gps', {
+        'lat': pos.latitude,
+        'lng': pos.longitude,
+      });
+      if (!mounted) return;
+      if (res['checked_in'] == true) {
+        final msg = res['message']?.toString() ??
+            'Đã tự động Check-in bằng GPS khi bạn đến Bệnh viện MediCore!';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.location_on_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(msg, style: const TextStyle(fontWeight: FontWeight.w700))),
+              ],
+            ),
+            backgroundColor: const Color(0xFF059669),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+        _loadData(silent: true);
+      }
+    } catch (_) {
+      // Im lặng nếu thiết bị không có GPS hoặc hết thời gian chờ
+    } finally {
+      _gpsAutoCheckInBusy = false;
     }
   }
 
