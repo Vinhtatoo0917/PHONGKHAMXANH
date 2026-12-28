@@ -1219,6 +1219,8 @@ class LichKhamController extends Controller
                 return response()->json(['success' => false, 'message' => 'Bạn không có quyền'], 403);
             }
 
+            \App\Services\AppointmentOverdueService::syncIfDue();
+
             $ngay = $request->query('ngay', now()->toDateString());
             $search = trim((string) $request->query('search', ''));
             $filter = $request->query('filter', 'all'); // all, not_checked_in, checked_in, examining, completed, priority

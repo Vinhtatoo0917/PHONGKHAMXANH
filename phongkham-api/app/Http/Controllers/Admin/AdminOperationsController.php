@@ -117,6 +117,17 @@ class AdminOperationsController extends Controller
         }
 
         $isApprove = $v['trang_thai'] === 'da_hoan';
+        if ($isApprove && !empty($row->MaLichKham)) {
+            \App\Services\AppointmentOverdueService::syncIfDue();
+            $lkRefund = DB::table('lichkham')->where('MaLichKham', $row->MaLichKham)->first();
+            if ($lkRefund && ($lkRefund->trang_thai_coc === 'mat_coc' || $lkRefund->TrangThai === 'no-show')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Không thể duyệt hoàn tiền: lịch khám đã quá giờ và bị mất tiền cọc (mat_coc) theo chính sách.',
+                ], 422);
+            }
+        }
+
         DB::table('yeu_cau_hoan_tien')->where('id', $id)->update([
             'trang_thai' => $v['trang_thai'],
             'ghi_chu_thu_ngan' => trim((string) ($v['ghi_chu_thu_ngan'] ?? ($isApprove ? 'Admin đã duyệt hoàn tiền' : 'Admin từ chối yêu cầu hoàn tiền'))),

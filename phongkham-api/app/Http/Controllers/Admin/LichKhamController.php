@@ -109,6 +109,7 @@ class LichKhamController extends Controller
     public function index(Request $request)
     {
         try {
+            \App\Services\AppointmentOverdueService::syncIfDue();
             $validated = $request->validate([
                 'trang_thai' => 'nullable|string',
                 'ngay_bat_dau' => 'nullable|date',

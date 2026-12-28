@@ -1151,9 +1151,9 @@ function renderTodayTable() {
       } else if (i.TrangThai === 'cho_ket_qua_xn') {
         queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-purple-100 text-purple-800 font-extrabold text-sm">${sttLabel}</div>
           <div class="text-[10px] font-semibold text-purple-700 mt-0.5">Đang chờ KQ CLS</div>`;
-      } else if (i.TrangThai === 'vang_mat') {
+      } else if (i.TrangThai === 'vang_mat' || i.TrangThai === 'no-show') {
         queuePosHtml = `<div class="inline-flex items-center px-2 py-0.5 rounded-lg bg-red-100 text-red-800 font-extrabold text-sm">${sttLabel}</div>
-          <div class="text-[10px] font-bold text-red-600 mt-0.5">Gọi vắng mặt</div>`;
+          <div class="text-[10px] font-bold text-red-600 mt-0.5">${i.TrangThai === 'no-show' ? 'Quá giờ / Vắng mặt' : 'Gọi vắng mặt'}</div>`;
       } else {
         const idxInQueue = g.waitingOrdered.findIndex(w => w.MaLichKham === i.MaLichKham);
         const ahead = idxInQueue >= 0 ? idxInQueue : 0;
@@ -1166,9 +1166,11 @@ function renderTodayTable() {
 
       const payLabel = i.TrangThaiThanhToan === 'paid'
         ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Đã TT</span>'
-        : (i.trang_thai_coc === 'da_thu'
-            ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">Cọc ${Number(i.tien_coc || 0).toLocaleString('vi-VN')}đ</span>`
-            : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Chưa TT</span>');
+        : (i.trang_thai_coc === 'mat_coc'
+            ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold border border-rose-200">Mất cọc ${Number(i.tien_coc || 0).toLocaleString('vi-VN')}đ</span>`
+            : (i.trang_thai_coc === 'da_thu' || i.trang_thai_coc === 'da_coc'
+                ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">Cọc ${Number(i.tien_coc || 0).toLocaleString('vi-VN')}đ</span>`
+                : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Chưa TT</span>'));
 
       return `<tr class="align-top ${!isCheckedIn ? 'bg-amber-50/40 hover:bg-amber-50/70' : (i.TrangThai === 'examining' ? 'bg-blue-50/40 hover:bg-blue-50/70' : 'hover:bg-slate-50/70')}">
         <td class="p-2 whitespace-nowrap">

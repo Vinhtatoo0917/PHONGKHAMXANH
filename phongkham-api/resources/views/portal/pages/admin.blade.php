@@ -1206,10 +1206,18 @@ async function loadAllAppointments() {
     const doctorName = a.BacSi?.HoTen || a.TenBacSi || 'BS';
     const ngay = a.LichLamViec?.Ngay || a.Ngay || '';
     const ca = a.LichLamViec?.TenCa || a.TenCa || '';
+    const isMatCoc = a.trang_thai_coc === 'mat_coc';
+    const isNoShow = a.TrangThai === 'no-show' || a.TrangThai === 'vang_mat';
+    const stBadge = isNoShow
+      ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold ml-1">Quá giờ / Vắng mặt</span>`
+      : `<span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${a.TrangThai}</span>`;
+    const cocBadge = isMatCoc
+      ? `<span class="px-2 py-0.5 rounded bg-red-600 text-white font-bold ml-1 text-[11px]">Mất cọc ${Number(a.tien_coc || 0).toLocaleString('vi-VN')}đ</span>`
+      : '';
     return `
     <div class="p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2">
-      <div><strong>#${a.MaLichKham}</strong> • ${patientName} → <strong>${doctorName}</strong> (${ngay} ${ca}) <span class="px-2 py-0.5 rounded bg-slate-100 ml-1">${a.TrangThai}</span></div>
-      ${['cancelled', 'completed', 'examining', 'cho_ket_qua_xn'].includes(a.TrangThai) ? '' : `<button onclick="cancelApptAdmin(${a.MaLichKham})" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-semibold">Hủy lịch</button>`}
+      <div><strong>#${a.MaLichKham}</strong> • ${patientName} → <strong>${doctorName}</strong> (${ngay} ${ca}) ${stBadge}${cocBadge}</div>
+      ${['cancelled', 'completed', 'examining', 'cho_ket_qua_xn', 'no-show'].includes(a.TrangThai) ? '' : `<button onclick="cancelApptAdmin(${a.MaLichKham})" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-semibold">Hủy lịch</button>`}
     </div>`;
   }).join('');
 }

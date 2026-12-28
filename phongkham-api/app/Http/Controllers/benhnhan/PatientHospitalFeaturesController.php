@@ -1073,6 +1073,8 @@ class PatientHospitalFeaturesController extends Controller
             'ly_do' => 'nullable|string|max:255',
         ]);
 
+        \App\Services\AppointmentOverdueService::syncIfDue();
+
         $bnIds = $this->linkedPatientIds($request);
 
         $result = DB::transaction(function () use ($v, $bnIds) {
@@ -1086,6 +1088,9 @@ class PatientHospitalFeaturesController extends Controller
             }
             if (!in_array((int) $lk->MaBenhNhan, $bnIds, true)) {
                 return ['status' => 403, 'body' => ['success' => false, 'message' => 'Bạn không có quyền yêu cầu hoàn tiền cho lịch khám này']];
+            }
+            if ($lk->trang_thai_coc === 'mat_coc' || $lk->TrangThai === 'no-show') {
+                return ['status' => 422, 'body' => ['success' => false, 'message' => 'Lịch khám đã quá giờ / mất tiền cọc theo chính sách bệnh viện, không thể yêu cầu hoàn tiền']];
             }
             if (!in_array($lk->trang_thai_coc, ['hoan_coc', 'can_hoan_tien'], true) || (float) ($lk->tien_coc ?? 0) <= 0) {
                 return ['status' => 422, 'body' => ['success' => false, 'message' => 'Lịch khám này không thuộc diện được hoàn cọc']];

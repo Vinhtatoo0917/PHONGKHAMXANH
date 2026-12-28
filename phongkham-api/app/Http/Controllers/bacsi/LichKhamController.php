@@ -41,6 +41,7 @@ class LichKhamController extends Controller
     public function index(Request $request)
     {
         try {
+            \App\Services\AppointmentOverdueService::syncIfDue();
             $maBacSi = $this->currentDoctorId($request);
             if (!$maBacSi) {
                 return response()->json(['success' => false, 'message' => 'Khong tim thay thong tin bac si'], 401);
