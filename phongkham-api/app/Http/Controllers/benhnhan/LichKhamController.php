@@ -201,12 +201,13 @@ class LichKhamController extends Controller
                 if ($affected > 0 && $benhNhan && !empty($benhNhan->MaTaiKhoan)) {
                     \App\Services\NotificationService::send(
                         (int) $benhNhan->MaTaiKhoan,
-                        'lich_kham',
+                        'thong_bao_chung',
                         'Trễ giờ khám & mất tiền cọc - #' . $lich->MaLichKham,
                         'Lịch khám #' . $lich->MaLichKham . ' ngày ' . $ngayKhamStr
                             . ($gioKetThucStr ? ' (kết thúc ' . substr($gioKetThucStr, 0, 5) . ')' : '')
                             . ' đã quá giờ khám nhưng bạn chưa đến. Tiền cọc '
-                            . number_format($tienCoc, 0, ',', '.') . ' đ bị mất theo chính sách bệnh viện.'
+                            . number_format($tienCoc, 0, ',', '.') . ' đ bị mất theo chính sách bệnh viện.',
+                        true
                     );
                 }
             } catch (\Throwable $e) {
