@@ -708,9 +708,46 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
     final bhyt = _toDouble(inv['GiamBHYT']);
     final daCoc = _toDouble(inv['da_coc']);
     final daTra = _toDouble(inv['DaThanhToan']);
+    final invLoaiRaw = (inv['LoaiHoaDon']?.toString() ?? '').toLowerCase();
     final loaiLabel = _invoiceTypeLabel(inv['LoaiHoaDon']?.toString() ?? '');
     final doctor = (inv['TenBacSi']?.toString() ?? '').trim();
     final dept = (inv['ChuyenKhoa']?.toString() ?? '').trim();
+
+    // Phân nhóm sao kê: Tiền khám, Dịch vụ kèm theo / CLS, Thuốc kê đơn
+    final khamItems = <Map<String, dynamic>>[];
+    final dichVuItems = <Map<String, dynamic>>[];
+    final thuocItems = <Map<String, dynamic>>[];
+    final cocItems = <Map<String, dynamic>>[];
+    for (final d in details) {
+      final loai = (d['Loai']?.toString() ?? '').toLowerCase();
+      if (loai == 'thuoc' ||
+          loai.contains('thuoc') ||
+          d['MaThuoc'] != null ||
+          ((invLoaiRaw == 'ban_thuoc' || invLoaiRaw == 'don_thuoc') &&
+              loai != 'dich_vu' &&
+              loai != 'kham' &&
+              loai != 'dat_coc')) {
+        thuocItems.add(d);
+      } else if (loai == 'dat_coc' || invLoaiRaw == 'dat_coc') {
+        cocItems.add(d);
+      } else if (loai == 'kham' || loai == 'dich_vu') {
+        khamItems.add(d);
+      } else {
+        dichVuItems.add(d);
+      }
+    }
+    final saoKeMap = inv['SaoKe'] is Map
+        ? Map<String, dynamic>.from(inv['SaoKe'] as Map)
+        : <String, dynamic>{};
+    final tienKham = saoKeMap.containsKey('tien_kham')
+        ? _toDouble(saoKeMap['tien_kham'])
+        : khamItems.fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien'] ?? d['DonGia']));
+    final tienDichVu = saoKeMap.containsKey('tien_dich_vu_kem_theo')
+        ? _toDouble(saoKeMap['tien_dich_vu_kem_theo'])
+        : dichVuItems.fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien'] ?? d['DonGia']));
+    final tienThuoc = saoKeMap.containsKey('tien_thuoc')
+        ? _toDouble(saoKeMap['tien_thuoc'])
+        : thuocItems.fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien'] ?? d['DonGia']));
 
     showModalBottomSheet<void>(
       context: context,
@@ -848,9 +885,9 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                             ),
                           ),
                           const SizedBox(height: 16),
-                          // Chi tiết hạng mục
+                          // Bảng sao kê chi tiết theo nhóm (Khám / Dịch vụ kèm theo / Thuốc)
                           Text(
-                            'Chi tiết hạng mục (${details.length})',
+                            'Sao kê chi tiết (${details.length} hạng mục)',
                             style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
@@ -863,79 +900,43 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                               'Không có danh sách hạng mục chi tiết.',
                               style: TextStyle(fontSize: 13, color: _muted),
                             )
-                          else
-                            Container(
-                              decoration: BoxDecoration(
-                                border:
-                                    Border.all(color: const Color(0xFFE2E8F0)),
-                                borderRadius: BorderRadius.circular(14),
+                          else ...[
+                            if (cocItems.isNotEmpty)
+                              _statementGroup(
+                                title: 'Tiền đặt cọc giữ lịch khám',
+                                icon: Icons.event_available_rounded,
+                                accent: _brandBlue,
+                                items: cocItems,
+                                subtotal: cocItems.fold<double>(
+                                    0, (s, d) => s + _toDouble(d['ThanhTien'] ?? d['DonGia'])),
                               ),
-                              child: Column(
-                                children: List.generate(details.length, (idx) {
-                                  final d = details[idx];
-                                  final name = d['TenHienThi']?.toString() ??
-                                      d['TenDichVu']?.toString() ??
-                                      d['TenThuoc']?.toString() ??
-                                      'Dịch vụ y tế';
-                                  final qty = d['SoLuong'] ?? 1;
-                                  final unit = _toDouble(d['DonGia']);
-                                  final lineTotal =
-                                      _toDouble(d['ThanhTien'] ?? d['DonGia']);
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
-                                    decoration: BoxDecoration(
-                                      border: idx > 0
-                                          ? const Border(
-                                              top: BorderSide(
-                                                  color: Color(0xFFE2E8F0)),
-                                            )
-                                          : null,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                name,
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: _ink,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'SL: $qty × ${_vnd(unit)}',
-                                                style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: _muted),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Text(
-                                          _vnd(lineTotal),
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: _ink,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }),
+                            if (khamItems.isNotEmpty)
+                              _statementGroup(
+                                title: 'Phí khám bệnh',
+                                icon: Icons.medical_services_rounded,
+                                accent: _brandBlue,
+                                items: khamItems,
+                                subtotal: tienKham,
                               ),
-                            ),
+                            if (dichVuItems.isNotEmpty)
+                              _statementGroup(
+                                title: 'Dịch vụ kèm theo / Cận lâm sàng',
+                                icon: Icons.biotech_rounded,
+                                accent: const Color(0xFF0369A1),
+                                items: dichVuItems,
+                                subtotal: tienDichVu,
+                              ),
+                            if (thuocItems.isNotEmpty)
+                              _statementGroup(
+                                title: 'Thuốc kê đơn',
+                                icon: Icons.medication_rounded,
+                                accent: const Color(0xFF7E22CE),
+                                items: thuocItems,
+                                subtotal: tienThuoc,
+                              ),
+                          ],
                           const SizedBox(height: 16),
-                          // Tổng kết tài chính
+                          // Tổng kết sao kê tài chính
                           Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
@@ -946,8 +947,16 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                             ),
                             child: Column(
                               children: [
+                                if (tienKham > 0)
+                                  _metaRow('Tiền khám bệnh', _vnd(tienKham)),
+                                if (tienDichVu > 0)
+                                  _metaRow('Dịch vụ kèm theo / CLS', _vnd(tienDichVu)),
+                                if (tienThuoc > 0)
+                                  _metaRow('Tiền thuốc kê đơn', _vnd(tienThuoc)),
+                                if (tienKham > 0 || tienDichVu > 0 || tienThuoc > 0)
+                                  const Divider(height: 14),
                                 _metaRow(
-                                    'Tổng chi phí', _vnd(inv['TongTien'])),
+                                    'Tổng chi phí gốc', _vnd(inv['TongTien'])),
                                 if (bhyt > 0)
                                   _metaRow(
                                     'BHYT chi trả',
@@ -956,23 +965,23 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                                   ),
                                 if (daCoc > 0)
                                   _metaRow(
-                                    'Đã đặt cọc',
+                                    'Trừ tiền cọc đã đóng',
                                     '-${_vnd(daCoc)}',
-                                    valueColor: _brandBlue,
+                                    valueColor: const Color(0xFF0F766E),
                                   ),
                                 if (_isPartial(inv) && daTra > 0)
                                   _metaRow(
                                     'Đã thanh toán trước',
-                                    _vnd(daTra),
+                                    '-${_vnd(daTra)}',
                                     valueColor: const Color(0xFF0369A1),
                                   ),
                                 const Divider(height: 18),
                                 Row(
                                   children: [
                                     Text(
-                                      _isPartial(inv)
-                                          ? 'Còn phải thanh toán'
-                                          : 'Tổng thanh toán',
+                                      _isPaid(inv)
+                                          ? 'Tổng đã thanh toán'
+                                          : 'Còn phải thanh toán',
                                       style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w800,
@@ -1197,6 +1206,111 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _statementGroup({
+    required String title,
+    required IconData icon,
+    required Color accent,
+    required List<Map<String, dynamic>> items,
+    required double subtotal,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.07),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 15, color: accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                Text(
+                  _vnd(subtotal),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...List.generate(items.length, (idx) {
+            final d = items[idx];
+            final name = d['TenHienThi']?.toString() ??
+                d['TenDichVu']?.toString() ??
+                d['TenThuoc']?.toString() ??
+                'Dịch vụ y tế';
+            final qty = d['SoLuong'] ?? 1;
+            final unit = _toDouble(d['DonGia']);
+            final lineTotal = _toDouble(d['ThanhTien'] ?? d['DonGia']);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: idx == 0 ? const Color(0xFFE2E8F0) : const Color(0xFFF1F5F9),
+                  ),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'SL: $qty × ${_vnd(unit)}',
+                          style: const TextStyle(fontSize: 11.5, color: _muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    _vnd(lineTotal),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
       ),
     );
   }
@@ -1606,19 +1720,28 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
           d['MaThuoc'] != null ||
           (invLoai.contains('thuoc') && loai != 'dich_vu' && loai != 'kham' && loai != 'dat_coc');
     }
-    final tienKham = details
-        .where((d) => !isDrugDetail(d) && (d['Loai'] == 'dich_vu' || d['Loai'] == 'kham'))
-        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
-    final tienThuoc = details
-        .where(isDrugDetail)
-        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
-    final tienPhatSinh = details
-        .where((d) =>
-            !isDrugDetail(d) &&
-            d['Loai'] != 'dich_vu' &&
-            d['Loai'] != 'kham' &&
-            d['Loai'] != 'dat_coc')
-        .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
+    final saoKeMap = inv['SaoKe'] is Map
+        ? Map<String, dynamic>.from(inv['SaoKe'] as Map)
+        : <String, dynamic>{};
+    final tienKham = saoKeMap.containsKey('tien_kham')
+        ? _toDouble(saoKeMap['tien_kham'])
+        : details
+            .where((d) => !isDrugDetail(d) && (d['Loai'] == 'dich_vu' || d['Loai'] == 'kham'))
+            .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
+    final tienThuoc = saoKeMap.containsKey('tien_thuoc')
+        ? _toDouble(saoKeMap['tien_thuoc'])
+        : details
+            .where(isDrugDetail)
+            .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
+    final tienPhatSinh = saoKeMap.containsKey('tien_dich_vu_kem_theo')
+        ? _toDouble(saoKeMap['tien_dich_vu_kem_theo'])
+        : details
+            .where((d) =>
+                !isDrugDetail(d) &&
+                d['Loai'] != 'dich_vu' &&
+                d['Loai'] != 'kham' &&
+                d['Loai'] != 'dat_coc')
+            .fold<double>(0, (s, d) => s + _toDouble(d['ThanhTien']));
     final doctor = (inv['TenBacSi']?.toString() ?? '').trim();
     final method = inv['PhuongThucGanNhat']?.toString();
 
@@ -1789,17 +1912,17 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
                                       fontWeight: FontWeight.w700,
                                       color: Color(0xFF7E22CE))),
                             if (tienPhatSinh > 0)
-                              Text('Phát sinh/CLS: ${_vnd(tienPhatSinh)}',
+                              Text('DV kèm theo/CLS: ${_vnd(tienPhatSinh)}',
                                   style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
                                       color: Color(0xFF0369A1))),
                             if (daCoc > 0)
-                              Text('Đã cọc: -${_vnd(daCoc)}',
+                              Text('Trừ cọc: -${_vnd(daCoc)}',
                                   style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
-                                      color: Color(0xFFB45309))),
+                                      color: Color(0xFF0F766E))),
                             if (bhytGiam > 0)
                               Text('BHYT: -${_vnd(bhytGiam)}',
                                   style: const TextStyle(

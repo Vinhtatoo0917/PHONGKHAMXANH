@@ -624,10 +624,13 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
 
         final booked = Map<String, dynamic>.from(bookRes['data'] ?? {});
         final maLk = booked['MaLichKham']?.toString() ?? '';
-        bool waitingDeposit = booked['TrangThai'] == 'pending' && _totalPrice > 50000;
+        final depositAmt = double.tryParse('${_policy['so_tien_coc'] ?? 0}') ?? 0;
+        final bookedDeposit = double.tryParse('${booked['tien_coc'] ?? 0}') ?? 0;
+        bool waitingDeposit = booked['TrangThai'] == 'pending' &&
+            depositAmt > 0 &&
+            (_totalPrice >= depositAmt || bookedDeposit > 0);
 
         if (waitingDeposit) {
-          final depositAmt = double.tryParse('${_policy['so_tien_coc'] ?? 0}') ?? 0;
           final payNow = await showDialog<bool>(
             context: context,
             barrierDismissible: false,
@@ -2238,11 +2241,11 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                       const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
                       _ticketRow('Phí khám ban đầu', 'Tính theo dịch vụ bác sĩ chỉ định'),
                     ],
-                    if (reqDeposit && depositAmt > 0 && _totalPrice > 50000) ...[
+                    if (reqDeposit && depositAmt > 0 && _totalPrice >= depositAmt) ...[
                       const SizedBox(height: 6),
                       _ticketRow(
                         'Tiền cọc giữ chỗ',
-                        '${_moneyFmt.format(depositAmt)} (trừ vào hóa đơn)',
+                        '${_moneyFmt.format(depositAmt)} (trừ vào sao kê)',
                       ),
                       if (pickedServices.isNotEmpty)
                         _ticketRow(
@@ -2256,7 +2259,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
             ],
           ),
         ),
-        if (reqDeposit && depositAmt > 0 && _totalPrice > 50000) ...[
+        if (reqDeposit && depositAmt > 0 && _totalPrice >= depositAmt) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
@@ -2272,7 +2275,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Chính sách đặt cọc (áp dụng phí khám > 50.000 đ): ${_moneyFmt.format(depositAmt)} (khấu trừ vào viện phí, hoàn cọc 100% nếu hủy lịch trước ${_policy['hoan_coc_truoc_gio'] ?? 24} giờ).',
+                    'Chính sách đặt cọc: ${_moneyFmt.format(depositAmt)} (được khấu trừ trực tiếp vào bảng sao kê viện phí khi thanh toán; hoàn cọc 100% nếu hủy lịch trước ${_policy['hoan_coc_truoc_gio'] ?? 24} giờ).',
                     style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E), height: 1.4),
                   ),
                 ),

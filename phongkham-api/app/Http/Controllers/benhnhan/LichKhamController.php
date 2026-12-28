@@ -819,9 +819,10 @@ class LichKhamController extends Controller
                     }
                 }
 
+                $depositAmount = (float) ($policy->so_tien_coc ?? 0);
                 $requireDeposit = (bool) ($policy->yeu_cau_coc ?? false)
-                    && (float) ($policy->so_tien_coc ?? 0) > 0
-                    && $tongTien > 50000;
+                    && $depositAmount > 0
+                    && $tongTien >= $depositAmount;
 
                 $updatePayload = [
                     'TongTien' => $tongTien,
@@ -1180,6 +1181,7 @@ class LichKhamController extends Controller
                     'hd.LoaiHoaDon',
                     'hd.TongTien',
                     'hd.GiamBHYT',
+                    'hd.da_coc',
                     'hd.SoTienPhaiTra',
                     'hd.TrangThai',
                     'hd.NgayTao'
@@ -1190,10 +1192,10 @@ class LichKhamController extends Controller
                 return response()->json(['success' => false, 'message' => 'Hoá đơn không tồn tại'], 404);
             }
 
-            // Lấy chi tiết hoá đơn
+            // Lấy chi tiết hoá đơn (kèm phân loại để sao kê rõ Tiền khám / Dịch vụ kèm theo / Thuốc)
             $chiTiet = DB::table('ct_hoadon')
                 ->where('MaHoaDon', $hoaDon->MaHoaDon)
-                ->select('TenHienThi', 'SoLuong', 'DonGia', 'ThanhTien')
+                ->select('Loai', 'MaThamChieu', 'TenHienThi', 'SoLuong', 'DonGia', 'ThanhTien')
                 ->get();
 
             return response()->json([
@@ -1818,6 +1820,8 @@ class LichKhamController extends Controller
                     DB::raw("TRIM(CONCAT(COALESCE(bs.ho, ''), ' ', COALESCE(bs.ten, ''))) as TenBacSi"),
                     'bs.ChuyenKhoa',
                     'lk.TrangThai as TrangThaiLichKham',
+                    'lk.tien_coc as TienCocLichKham',
+                    'lk.trang_thai_coc as TrangThaiCocLichKham',
                     'hd.LoaiHoaDon',
                     'hd.TongTien',
                     'hd.GiamBHYT',
@@ -1841,6 +1845,8 @@ class LichKhamController extends Controller
                     ->whereIn('MaHoaDon', $invoiceIds)
                     ->select(
                         'MaHoaDon',
+                        'Loai',
+                        'MaThamChieu',
                         'TenHienThi',
                         'SoLuong',
                         'DonGia',
@@ -1883,12 +1889,47 @@ class LichKhamController extends Controller
                     : max(0.0, $soTienPhaiTra - $completedPaid);
 
                 $latestPayment = $payments->first();
+                $daThanhToan = $status === 'paid' ? max($completedPaid, $soTienPhaiTra) : $completedPaid;
+
+                // Sao kê chi tiết theo nhóm: Tiền khám, Dịch vụ kèm theo/CLS, Thuốc, Trừ cọc & BHYT
+                $tienKham = 0.0;
+                $tienDichVuKemTheo = 0.0;
+                $tienThuoc = 0.0;
+                $invLoaiLower = strtolower((string) ($invoice->LoaiHoaDon ?? ''));
+                foreach ($details as $d) {
+                    $itemLoai = strtolower((string) ($d->Loai ?? ''));
+                    $amt = (float) ($d->ThanhTien ?? 0);
+                    if ($itemLoai === 'thuoc' || str_contains($itemLoai, 'thuoc')) {
+                        $tienThuoc += $amt;
+                    } elseif (in_array($itemLoai, ['kham', 'dich_vu'], true)) {
+                        $tienKham += $amt;
+                    } elseif ($itemLoai === 'dat_coc') {
+                        // Khoản đặt cọc riêng, không gộp vào phí khám/CLS
+                    } elseif ($invLoaiLower === 'ban_thuoc' || $invLoaiLower === 'don_thuoc') {
+                        $tienThuoc += $amt;
+                    } else {
+                        $tienDichVuKemTheo += $amt;
+                    }
+                }
+
+                $saoKe = [
+                    'tien_kham' => round($tienKham, 2),
+                    'tien_dich_vu_kem_theo' => round($tienDichVuKemTheo, 2),
+                    'tien_thuoc' => round($tienThuoc, 2),
+                    'tong_chi_phi' => (float) ($invoice->TongTien ?? 0),
+                    'giam_bhyt' => (float) ($invoice->GiamBHYT ?? 0),
+                    'tien_coc_da_dong' => (float) ($invoice->da_coc ?? 0),
+                    'so_tien_phai_tra' => $soTienPhaiTra,
+                    'da_thanh_toan' => $daThanhToan,
+                    'con_phai_tra' => $conLai,
+                ];
 
                 return (object) array_merge((array) $invoice, [
-                    'DaThanhToan' => $status === 'paid' ? max($completedPaid, $soTienPhaiTra) : $completedPaid,
+                    'DaThanhToan' => $daThanhToan,
                     'ConLai' => $conLai,
                     'PhuongThucGanNhat' => $latestPayment->PhuongThuc ?? null,
                     'ThoiDiemThanhToan' => $latestPayment->ThoiDiem ?? null,
+                    'SaoKe' => $saoKe,
                     'ChiTiet' => $details,
                     'GiaoDich' => $payments,
                 ]);
