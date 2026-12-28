@@ -612,13 +612,11 @@ class NoiTruController extends Controller
         }
 
         if ($request->filled('ngay')) {
-            $query->where('pct.ngay', $request->string('ngay')->toString());
+            $query->whereDate('pct.ngay', $request->string('ngay')->toString());
         }
         if ($request->filled('tu_ngay') && $request->filled('den_ngay')) {
-            $query->whereBetween('pct.ngay', [
-                $request->string('tu_ngay')->toString(),
-                $request->string('den_ngay')->toString(),
-            ]);
+            $query->whereDate('pct.ngay', '>=', $request->string('tu_ngay')->toString())
+                  ->whereDate('pct.ngay', '<=', $request->string('den_ngay')->toString());
         }
         if ($request->filled('ma_khoa')) {
             $query->where('pct.MaKhoa', (int) $request->query('ma_khoa'));

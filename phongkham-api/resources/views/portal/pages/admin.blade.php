@@ -2784,7 +2784,7 @@ function renderEnrolledFaces() {
     : rows.map(r => `
       <div class="p-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          ${r.anh_chuan_url ? `<img src="${escHtml(r.anh_chuan_url)}" class="w-10 h-10 rounded-lg object-cover border" alt="face">` : '<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">👤</div>'}
+          ${r.anh_chuan_url ? `<img src="${escHtml(r.anh_chuan_url)}" onerror="this.onerror=null;this.outerHTML='<div class=&quot;w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-xs&quot;>👤</div>'" class="w-10 h-10 rounded-lg object-cover border" alt="face">` : '<div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">👤</div>'}
           <div class="min-w-0">
             <div class="font-bold text-slate-900 truncate">${escHtml(r.HoTen || r.email)}</div>
             <div class="text-[11px] text-slate-500">${escHtml(ROLE_LABELS[r.VaiTro] || r.VaiTro)}${r.la_truong_khoa ? ' (Trưởng khoa)' : ''} • ĐK: ${escHtml(String(r.dang_ky_luc || '').slice(0, 16))}</div>
