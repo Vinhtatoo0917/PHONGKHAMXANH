@@ -65,6 +65,8 @@ class LichKhamController extends Controller
             'TrangThai' => $lich->TrangThai,
             'TrangThaiThanhToan' => $lich->TrangThaiThanhToan,
             'TongTien' => (float) ($lich->TongTien ?? 0),
+            'tien_coc' => (float) ($lich->tien_coc ?? 0),
+            'trang_thai_coc' => $lich->trang_thai_coc ?? null,
             'ly_do_kham' => $lich->ly_do_kham ?? null,
             'la_uu_tien' => (bool) ($lich->la_uu_tien ?? false),
             'doi_tuong_uu_tien' => $lich->doi_tuong_uu_tien ?? null,
