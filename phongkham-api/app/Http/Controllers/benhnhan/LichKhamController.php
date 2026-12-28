@@ -823,10 +823,16 @@ class LichKhamController extends Controller
                     && (float) ($policy->so_tien_coc ?? 0) > 0
                     && $tongTien > 50000;
 
-                $lichKham->update([
+                $updatePayload = [
                     'TongTien' => $tongTien,
                     'TrangThai' => $requireDeposit ? 'pending' : 'confirmed',
-                ]);
+                ];
+                if ($requireDeposit) {
+                    $updatePayload['tien_coc'] = (float) $policy->so_tien_coc;
+                    $updatePayload['trang_thai_coc'] = 'cho_coc';
+                }
+
+                $lichKham->update($updatePayload);
 
                 return $lichKham->fresh();
             });
