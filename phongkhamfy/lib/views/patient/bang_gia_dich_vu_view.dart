@@ -140,8 +140,28 @@ class _BangGiaDichVuViewState extends State<BangGiaDichVuView> {
     return map.entries.map((e) => {'id': e.key, 'name': e.value}).toList();
   }
 
+  static String _foldVi(String input) {
+    var s = input.toLowerCase();
+    const map = {
+      'a': 'àáạảãâầấậẩẫăằắặẳẵ',
+      'e': 'èéẹẻẽêềếệểễ',
+      'i': 'ìíịỉĩ',
+      'o': 'òóọỏõôồốộổỗơờớợởỡ',
+      'u': 'ùúụủũưừứựửữ',
+      'y': 'ỳýỵỷỹ',
+      'd': 'đ',
+    };
+    map.forEach((base, chars) {
+      for (var i = 0; i < chars.length; i++) {
+        s = s.replaceAll(chars[i], base);
+      }
+    });
+    return s;
+  }
+
   List<Map<String, dynamic>> get _filteredItems {
     final q = _searchQuery.trim().toLowerCase();
+    final qFold = _foldVi(q);
     final list = _allItems.where((item) {
       if (_selectedLoai != 'all' && item['loai_dich_vu']?.toString() != _selectedLoai) return false;
       if (_selectedKhoaId != null && _toInt(item['MaKhoa']) != _selectedKhoaId) return false;
@@ -149,7 +169,9 @@ class _BangGiaDichVuViewState extends State<BangGiaDichVuView> {
         final ten = (item['TenDichVu']?.toString() ?? '').toLowerCase();
         final ma = (item['madichvuyte']?.toString() ?? '').toLowerCase();
         final khoa = (item['TenKhoa']?.toString() ?? '').toLowerCase();
-        if (!ten.contains(q) && !ma.contains(q) && !khoa.contains(q)) return false;
+        final matchExact = ten.contains(q) || ma.contains(q) || khoa.contains(q);
+        final matchFold = _foldVi(ten).contains(qFold) || _foldVi(khoa).contains(qFold);
+        if (!matchExact && !matchFold) return false;
       }
       return true;
     }).toList();
