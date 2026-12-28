@@ -822,7 +822,7 @@ class LichKhamController extends Controller
                 $depositAmount = (float) ($policy->so_tien_coc ?? 0);
                 $requireDeposit = (bool) ($policy->yeu_cau_coc ?? false)
                     && $depositAmount > 0
-                    && $tongTien >= $depositAmount;
+                    && ($tongTien == 0 || $tongTien >= $depositAmount);
 
                 $updatePayload = [
                     'TongTien' => $tongTien,

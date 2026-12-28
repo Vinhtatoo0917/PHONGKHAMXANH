@@ -1209,6 +1209,7 @@ class LichKhamController extends Controller
             $hasClsInvoice = DB::table('hoadon')
                 ->where('MaLichKham', $maLichKham)
                 ->where('LoaiHoaDon', 'can_lam_sang')
+                ->whereNotIn('TrangThai', ['cancelled', 'da_huy'])
                 ->whereNull('deleted_at')
                 ->exists();
             $xetNghiem = $hasClsInvoice ? collect() : DB::table('phieuchidinh as pc')

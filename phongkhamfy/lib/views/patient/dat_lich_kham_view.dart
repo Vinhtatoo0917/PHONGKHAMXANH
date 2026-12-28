@@ -628,7 +628,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
         final bookedDeposit = double.tryParse('${booked['tien_coc'] ?? 0}') ?? 0;
         bool waitingDeposit = booked['TrangThai'] == 'pending' &&
             depositAmt > 0 &&
-            (_totalPrice >= depositAmt || bookedDeposit > 0);
+            (_totalPrice == 0 || _totalPrice >= depositAmt || bookedDeposit > 0);
 
         if (waitingDeposit) {
           final payNow = await showDialog<bool>(
@@ -2241,7 +2241,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
                       const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
                       _ticketRow('Phí khám ban đầu', 'Tính theo dịch vụ bác sĩ chỉ định'),
                     ],
-                    if (reqDeposit && depositAmt > 0 && _totalPrice >= depositAmt) ...[
+                    if (reqDeposit && depositAmt > 0 && (_totalPrice == 0 || _totalPrice >= depositAmt)) ...[
                       const SizedBox(height: 6),
                       _ticketRow(
                         'Tiền cọc giữ chỗ',
@@ -2259,7 +2259,7 @@ class _DatLichKhamViewState extends State<DatLichKhamView> {
             ],
           ),
         ),
-        if (reqDeposit && depositAmt > 0 && _totalPrice >= depositAmt) ...[
+        if (reqDeposit && depositAmt > 0 && (_totalPrice == 0 || _totalPrice >= depositAmt)) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),

@@ -100,6 +100,8 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
     switch (raw.toLowerCase()) {
       case 'dat_coc':
         return 'Đặt cọc lịch khám';
+      case 'can_lam_sang':
+        return 'Dịch vụ Cận lâm sàng (CLS)';
       case 'xet_nghiem_rieng':
         return 'Xét nghiệm riêng';
       case 'cdha_rieng':
@@ -122,6 +124,7 @@ class _HoaDonCuaToiViewState extends State<HoaDonCuaToiView> {
     switch (raw.toLowerCase()) {
       case 'dat_coc':
         return Icons.event_available_rounded;
+      case 'can_lam_sang':
       case 'xet_nghiem_rieng':
         return Icons.biotech_rounded;
       case 'cdha_rieng':
