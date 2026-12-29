@@ -605,7 +605,8 @@ class NoiTruController extends Controller
             ->orderByDesc('pct.ngay')
             ->orderBy('pct.MaCa');
 
-        if ($request->boolean('mine') && $account) {
+        $isMobileClient = strtolower(trim((string) $request->header('X-Client-Platform', ''))) === 'mobile';
+        if (($request->boolean('mine') || ($isMobileClient && !$request->boolean('dept_only') && !$request->boolean('all'))) && $account) {
             $query->where('pct.MaTaiKhoan', $account->MaTaiKhoan);
         } elseif ($request->boolean('dept_only') && $myKhoaId) {
             $query->where('pct.MaKhoa', $myKhoaId);

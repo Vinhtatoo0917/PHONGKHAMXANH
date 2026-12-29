@@ -5,6 +5,7 @@
 
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../services/hospital_api_service.dart';
 import '../services/session_manager.dart';
 import '../config/api_config.dart';
 import '../utils/loading_utils.dart';
@@ -95,6 +96,7 @@ class DichVuXacThuc {
         final refreshToken = decoded['data']['refresh_token']?.toString();
 
         // LƯU TOKEN, REFRESH TOKEN VÀ USER INFO
+        HospitalApiService.clearCache();
         await _sessionManager.saveSession(
           token: token,
           userInfo: userData,
@@ -223,7 +225,8 @@ class DichVuXacThuc {
     } catch (e) {
       print('❌ [LOGOUT] Lỗi: $e');
     } finally {
-      // Xóa token local
+      // Xóa token local & bộ nhớ đệm phiên cũ
+      HospitalApiService.clearCache();
       await _sessionManager.clearSession();
       LoadingUtils.hideLoading();
       print('🚪 [AUTH] Đã đăng xuất');

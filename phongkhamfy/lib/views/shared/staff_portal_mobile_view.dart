@@ -78,7 +78,7 @@ class _StaffPortalMobileViewState extends State<StaffPortalMobileView> {
   bool _faceEnrolled = false;
   String? _enrolledAt;
   String? _enrolledPhotoUrl;
-  double _matchThreshold = 0.72;
+  double _matchThreshold = 0.65;
   List<double> _refDescriptor = [];
 
   // Attendance data
@@ -261,12 +261,13 @@ class _StaffPortalMobileViewState extends State<StaffPortalMobileView> {
       final futures = <Future<Map<String, dynamic>>>[
         HospitalApiService.get(
           '/nhan-vien/cham-cong/hom-nay?thang=$_selectedMonth&nam=$_selectedYear',
+          forceRefresh: true,
         ).catchError((_) => <String, dynamic>{}),
-        HospitalApiService.get('/thong-bao')
+        HospitalApiService.get('/thong-bao', forceRefresh: true)
             .catchError((_) => <String, dynamic>{}),
-        HospitalApiService.get('/nhan-vien/khuon-mat/trang-thai')
+        HospitalApiService.get('/nhan-vien/khuon-mat/trang-thai', forceRefresh: true)
             .catchError((_) => <String, dynamic>{}),
-        HospitalApiService.get('/noi-tru/lich-truc')
+        HospitalApiService.get('/noi-tru/lich-truc?mine=1', forceRefresh: true)
             .catchError((_) => <String, dynamic>{}),
       ];
 
@@ -321,7 +322,7 @@ class _StaffPortalMobileViewState extends State<StaffPortalMobileView> {
       var enrolled = false;
       String? enrolledAt;
       String? enrolledPhotoUrl;
-      var threshold = 0.72;
+      var threshold = 0.65;
       var refDesc = <double>[];
       final faceData = results[2]['data'];
       if (faceData is Map) {
@@ -329,7 +330,7 @@ class _StaffPortalMobileViewState extends State<StaffPortalMobileView> {
         enrolledAt = faceData['dang_ky_luc']?.toString();
         enrolledPhotoUrl = faceData['anh_chuan_url']?.toString();
         threshold =
-            double.tryParse('${faceData['nguong_khop'] ?? 0.72}') ?? 0.72;
+            double.tryParse('${faceData['nguong_khop'] ?? 0.65}') ?? 0.65;
         if (faceData['face_descriptor'] is List) {
           refDesc = (faceData['face_descriptor'] as List)
               .map((e) => double.tryParse('$e') ?? 0.0)

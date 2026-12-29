@@ -32,7 +32,10 @@ class HospitalApiService {
     '/goi-kham',
   ];
 
-  static void clearCache() => _getCache.clear();
+  static void clearCache() {
+    _getCache.clear();
+    _inFlightGets.clear();
+  }
 
   static bool _isCacheable(String path) =>
       _cacheablePrefixes.any((p) => path.startsWith(p));
