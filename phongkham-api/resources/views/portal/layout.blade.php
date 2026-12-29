@@ -1255,7 +1255,42 @@ window.confirmMyShift = async function(id, opts) {
     window.openAttPhotoModal(arr[idx]);
   };
 
+  window.closeAttPhotoLightbox = function() {
+    const lb = document.getElementById('attPhotoLightboxModal');
+    if (lb) lb.classList.add('hidden');
+  };
+
+  window.openAttPhotoLightbox = function(url, title) {
+    if (!url) return;
+    let lb = document.getElementById('attPhotoLightboxModal');
+    if (!lb) {
+      lb = document.createElement('div');
+      lb.id = 'attPhotoLightboxModal';
+      lb.className = 'fixed inset-0 z-[10000] hidden flex items-center justify-center bg-slate-950/90 backdrop-blur-sm p-4';
+      lb.addEventListener('click', (e) => {
+        if (e.target === lb) window.closeAttPhotoLightbox();
+      });
+      document.body.appendChild(lb);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !lb.classList.contains('hidden')) window.closeAttPhotoLightbox();
+      });
+    }
+    lb.innerHTML = `
+      <div class="relative max-w-4xl w-full flex flex-col items-center gap-3">
+        <div class="w-full flex items-center justify-between gap-3 bg-slate-900/90 border border-white/15 rounded-2xl px-4 py-2.5 text-white">
+          <div class="font-bold text-sm truncate">${esc(title || 'Ảnh chấm công')}</div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="${esc(url)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold">Mở tab mới ↗</a>
+            <button type="button" onclick="window.closeAttPhotoLightbox()" class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1 shadow">✕ Đóng</button>
+          </div>
+        </div>
+        <img src="${esc(url)}" alt="${esc(title || 'Ảnh chấm công')}" class="max-h-[82vh] max-w-full rounded-2xl border border-white/20 shadow-2xl object-contain bg-black">
+      </div>`;
+    lb.classList.remove('hidden');
+  };
+
   window.closeAttPhotoModal = function() {
+    window.closeAttPhotoLightbox();
     const modal = document.getElementById('attPhotoCompareModal');
     if (modal) modal.classList.add('hidden');
   };
@@ -1272,6 +1307,8 @@ window.confirmMyShift = async function(id, opts) {
       });
       document.body.appendChild(modal);
       document.addEventListener('keydown', (e) => {
+        const lb = document.getElementById('attPhotoLightboxModal');
+        if (lb && !lb.classList.contains('hidden')) return;
         if (e.key === 'Escape' && !modal.classList.contains('hidden')) window.closeAttPhotoModal();
       });
     }
@@ -1289,13 +1326,13 @@ window.confirmMyShift = async function(id, opts) {
       <div class="rounded-2xl border border-slate-200 bg-slate-50/70 overflow-hidden flex flex-col">
         <div class="px-3.5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
           <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeCls}">${esc(title)}</span>
-          ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="text-[11px] font-semibold text-[#0F4C81] hover:underline">Mở ảnh gốc ↗</a>` : ''}
+          ${url ? `<button type="button" onclick="window.openAttPhotoLightbox('${esc(url)}', '${esc(title)} — ${esc(name)}')" class="text-[11px] font-semibold text-[#0F4C81] hover:underline">Phóng to ⤢</button>` : ''}
         </div>
         <div class="p-3 flex-1 flex flex-col gap-2">
           ${url
-            ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="block rounded-xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-[3/4] max-h-72">
+            ? `<button type="button" onclick="window.openAttPhotoLightbox('${esc(url)}', '${esc(title)} — ${esc(name)}')" class="block w-full text-left rounded-xl overflow-hidden border border-slate-200 bg-slate-900/5 aspect-[3/4] max-h-72 cursor-zoom-in">
                  <img src="${esc(url)}" alt="${esc(title)}" class="w-full h-full object-cover hover:scale-[1.02] transition">
-               </a>`
+               </button>`
             : `<div class="rounded-xl border border-dashed border-slate-300 bg-white aspect-[3/4] max-h-72 flex flex-col items-center justify-center text-slate-400 text-xs p-4 text-center">
                  <div class="text-2xl mb-1 opacity-50">📷</div>
                  <div>${esc(emptyMsg)}</div>
@@ -1319,7 +1356,7 @@ window.confirmMyShift = async function(id, opts) {
     modal.innerHTML = `
       <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-y-auto">
         <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 sticky top-0 bg-white z-10">
-          <div>
+          <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <h3 class="font-extrabold text-base text-slate-900">Ảnh chấm công — ${esc(name)}</h3>
               ${roleLabel ? `<span class="px-2 py-0.5 rounded-full bg-sky-50 text-[#0F4C81] border border-sky-200 text-[11px] font-bold">${esc(roleLabel)}</span>` : ''}
@@ -1328,12 +1365,15 @@ window.confirmMyShift = async function(id, opts) {
               Ngày <strong>${esc(rec.ngay || '—')}</strong> • Vào: <strong>${esc(fmtTime(rec.gio_checkin))}</strong> → Ra: <strong>${esc(rec.gio_checkout ? fmtTime(rec.gio_checkout) : 'Chưa ra')}</strong>${rec.email ? ' • ' + esc(rec.email) : ''}
             </div>
           </div>
-          <button type="button" onclick="window.closeAttPhotoModal()" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center">✕</button>
+          <button type="button" onclick="window.closeAttPhotoModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm">✕ Đóng</button>
         </div>
         <div class="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
           ${card('1. Ảnh mặt chuẩn (Lần đầu)', 'bg-sky-100 text-sky-800', refUrl, refMeta, 'Chưa đăng ký khuôn mặt chuẩn')}
           ${card('2. Ảnh chấm công vào ca', 'bg-emerald-100 text-emerald-800', inUrl, inMeta, 'Chưa có ảnh vào ca')}
           ${card('3. Ảnh chấm công ra ca', 'bg-indigo-100 text-indigo-800', outUrl, outMeta, 'Chưa có ảnh ra ca')}
+        </div>
+        <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+          <button type="button" onclick="window.closeAttPhotoModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs">✕ Đóng cửa sổ</button>
         </div>
       </div>`;
 
