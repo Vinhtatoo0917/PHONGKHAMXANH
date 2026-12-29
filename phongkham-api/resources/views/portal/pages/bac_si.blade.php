@@ -350,6 +350,10 @@
           Chưa chọn bệnh nhân — chọn bệnh nhân phía trên trước khi chỉ định.
         </div>
       </div>
+      <div id="clsLockedBanner" class="hidden px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold text-xs">
+        🔒 Hồ sơ khám đã được ký &amp; niêm phong (RULE-08) — đã khóa hoàn toàn chức năng tạo chỉ định XN / CĐHA cho ca khám này.
+      </div>
+      <div id="clsOrderFormWrap" class="space-y-3">
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Bác sĩ / KTV thực hiện</label>
@@ -373,8 +377,8 @@
             <select id="clsTemplateSelect" class="px-2 py-1 rounded-lg border bg-white max-w-[130px]">
               <option value="">-- Mẫu CLS --</option>
             </select>
-            <button type="button" onclick="applyClsTemplate()" class="px-2 py-1 rounded-lg border bg-white hover:bg-slate-100 text-[11px] font-semibold">Áp dụng</button>
-            <button type="button" onclick="saveClsTemplate()" class="px-2 py-1 rounded-lg border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 text-[11px] font-semibold">Lưu mẫu</button>
+            <button id="btnApplyClsTpl" type="button" onclick="applyClsTemplate()" class="px-2 py-1 rounded-lg border bg-white hover:bg-slate-100 text-[11px] font-semibold">Áp dụng</button>
+            <button id="btnSaveClsTpl" type="button" onclick="saveClsTemplate()" class="px-2 py-1 rounded-lg border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 text-[11px] font-semibold">Lưu mẫu</button>
           </div>
         </div>
         <input id="cls_service_search" oninput="filterClsServices()" placeholder="Tìm nhanh: Công thức máu, Sinh hóa, Siêu âm, X-Quang..." class="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white">
@@ -384,7 +388,8 @@
         <label class="block font-semibold text-slate-600 mb-1">Ghi chú / Yêu cầu lâm sàng cho phòng Lab/CĐHA</label>
         <input id="cls_note" placeholder="VD: Nghi sốt xuất huyết, kiểm tra tiểu cầu & men gan..." class="w-full px-3 py-2 rounded-xl border border-slate-300">
       </div>
-      <button onclick="createLabOrder()" class="w-full py-2.5 rounded-xl bg-[#0F4C81] text-white font-bold text-xs hover:opacity-95 shadow-sm">Tạo phiếu chỉ định XN / CĐHA</button>
+      <button id="btnCreateLabOrder" onclick="createLabOrder()" class="w-full py-2.5 rounded-xl bg-[#0F4C81] text-white font-bold text-xs hover:opacity-95 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">Tạo phiếu chỉ định XN / CĐHA</button>
+      </div>
       <div id="patientClsResults" class="space-y-2 pt-2 border-t border-slate-100">
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-500">
           <div class="font-bold text-slate-700 mb-0.5">Kết quả XN &amp; CĐHA (Realtime 5s)</div>
@@ -2669,6 +2674,20 @@ function setStep3InputsDisabled(disabled, lockIcd = false) {
   renderSecondaryIcds();
 }
 
+function setClsOrderingLocked(locked) {
+  window._clsOrderingLocked = !!locked;
+  const banner = document.getElementById('clsLockedBanner');
+  if (banner) banner.classList.toggle('hidden', !locked);
+  const wrap = document.getElementById('clsOrderFormWrap');
+  if (wrap) {
+    wrap.classList.toggle('opacity-50', !!locked);
+    wrap.classList.toggle('pointer-events-none', !!locked);
+    wrap.querySelectorAll('input, select, button, textarea').forEach(el => {
+      el.disabled = !!locked;
+    });
+  }
+}
+
 function updateEmrControls(kl) {
   const badge = document.getElementById('emrStatusBadge');
   const btnLock = document.getElementById('btnLockHs');
@@ -2680,6 +2699,7 @@ function updateEmrControls(kl) {
 
   if (!kl) {
     setStep3InputsDisabled(false, false);
+    setClsOrderingLocked(false);
     badge.className = 'text-xs px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold';
     badge.textContent = 'Trạng thái hồ sơ: Chưa lưu kết luận khám — hãy bấm "Lưu thông tin khám & Đơn thuốc" trước khi Khóa/Ký.';
     if (btnLock) btnLock.disabled = true;
@@ -2696,6 +2716,7 @@ function updateEmrControls(kl) {
 
   if (isSigned) {
     setStep3InputsDisabled(true, true);
+    setClsOrderingLocked(true);
     badge.className = 'text-xs px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold';
     badge.textContent = `Trạng thái: ĐÃ KÝ & NIÊM PHONG (${kl.ma_icd10_chinh || ''}) lúc ${kl.ky_luc || ''}${st === 'co_bo_sung' ? ' • Có ghi chú bổ sung' : ''}`;
     if (btnLock) btnLock.disabled = true;
@@ -2705,6 +2726,7 @@ function updateEmrControls(kl) {
     if (btnTransfer) btnTransfer.disabled = true;
   } else if (isLocked) {
     setStep3InputsDisabled(true, false);
+    setClsOrderingLocked(false);
     badge.className = 'text-xs px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[#0F4C81] font-semibold';
     badge.textContent = `Trạng thái: ĐÃ KHÓA ĐỂ RÀ SOÁT (BS #${kl.dang_chinh_sua_boi}) — các ô Bước 3 đã khóa tạm; bấm "Mở khóa" nếu cần sửa hoặc "Bước B: Ký hồ sơ".`;
     if (btnLock) btnLock.disabled = true;
@@ -2714,6 +2736,7 @@ function updateEmrControls(kl) {
     if (btnTransfer) btnTransfer.disabled = false;
   } else {
     setStep3InputsDisabled(false, false);
+    setClsOrderingLocked(false);
     badge.className = 'text-xs px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 font-semibold';
     badge.textContent = 'Trạng thái: Đang mở (Nháp) — có thể sửa Bước 3, hoặc bấm "Bước A: Khóa" để rà soát trước khi Ký.';
     if (btnLock) btnLock.disabled = false;
@@ -2833,6 +2856,10 @@ async function viewFullRecord(maLkParam) {
 }
 
 async function createLabOrder() {
+  if (window._clsOrderingLocked) {
+    toast('Hồ sơ khám đã ký & niêm phong (RULE-08), không thể tạo thêm chỉ định CLS.', false);
+    return;
+  }
   const maLk = +document.getElementById('bs_lk').value;
   const maBs = +document.getElementById('cls_doctor').value;
   const svcs = Array.from(document.querySelectorAll('input[name="cls_svc"]:checked')).map(el => ({ ma_dich_vu: +el.value }));

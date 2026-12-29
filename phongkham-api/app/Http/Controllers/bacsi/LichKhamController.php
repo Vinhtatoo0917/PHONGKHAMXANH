@@ -869,6 +869,22 @@ class LichKhamController extends Controller
                 'dich_vu.*.ma_dich_vu' => 'required|exists:dichvu,MaDichVu',
             ]);
 
+            // RULE-08: Hồ sơ bệnh án đã ký & niêm phong là bất biến -> khóa triệt để không cho tạo thêm chỉ định CLS
+            $signedEmr = DB::table('ketluankham')
+                ->where('MaLichKham', $validated['ma_lich_kham'])
+                ->whereNull('deleted_at')
+                ->where(function ($q) {
+                    $q->whereIn('trang_thai', ['da_ky', 'co_bo_sung'])
+                      ->orWhereNotNull('ky_luc');
+                })
+                ->exists();
+            if ($signedEmr) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Hồ sơ bệnh án đã được ký & niêm phong (RULE-08), không thể tạo thêm chỉ định Xét nghiệm / CĐHA cho ca khám này.',
+                ], 422);
+            }
+
             DB::beginTransaction();
             try {
                 $phieu = PhieuChiDinh::create([

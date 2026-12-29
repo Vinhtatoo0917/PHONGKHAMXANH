@@ -659,8 +659,10 @@ class LichKhamController extends Controller
                     ], 422));
                 }
 
+                // Chỉ chặn trùng lịch với các ca ĐANG HOẠT ĐỘNG trong ngày;
+                // Bệnh nhân đã khám xong (completed), đã hủy hoặc vắng mặt vẫn có thể đặt thêm ca khác trong ngày nếu còn slot & chưa qua giờ.
                 $trungLich = LichKham::where('MaBenhNhan', $maBenhNhan)
-                    ->whereNotIn('TrangThai', ['cancelled', 'rejected'])
+                    ->whereNotIn('TrangThai', ['cancelled', 'da_huy', 'rejected', 'completed', 'no-show'])
                     ->whereHas('lichLamViec', function ($q) use ($lichLamViec) {
                         $q->where('Ngay', $this->dateValue($lichLamViec->Ngay))
                           ->where(function ($sub) use ($lichLamViec) {
