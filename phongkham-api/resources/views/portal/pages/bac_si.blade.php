@@ -3506,7 +3506,7 @@ function switchP360Tab(tab) {
           <span class="text-slate-500">${String(c.NgayChiDinh || '').slice(0, 16)} • <strong>${stLabel}</strong></span>
         </div>
         <div><strong>Kết quả:</strong> ${c.KetQua || (hasFilm ? 'Đã có phim CĐHA — chờ bác sĩ đọc & ký' : 'Đang chờ')} ${c.ChiSo ? `(Chỉ số: ${c.ChiSo})` : ''} ${c.la_gia_tri_nguy_hiem ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-red-600 text-white font-bold">NGUY HIỂM</span>' : ''}</div>
-        ${c.mo_ta_hinh_anh ? `<div class="text-xs text-slate-600"><strong>Mô tả kỹ thuật:</strong> ${c.mo_ta_hinh_anh}</div>` : ''}
+        ${c.mo_ta_cdha ? `<div class="text-xs text-slate-600"><strong>Mô tả kỹ thuật:</strong> ${c.mo_ta_cdha}</div>` : ''}
         ${hasFilm ? `<div class="pt-1 flex flex-wrap items-center gap-3">
           ${isImg ? `<a href="${filmUrl}" target="_blank" rel="noopener"><img src="${filmUrl}" alt="Phim CĐHA" class="h-24 rounded-lg border border-slate-300 object-cover bg-slate-900 hover:opacity-90" onerror="this.style.display='none'"></a>` : ''}
           <a href="${filmUrl}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-[#0F4C81] hover:bg-[#0B3A63] text-white text-xs font-semibold">🖼️ Xem phim / Tệp kết quả gốc</a>

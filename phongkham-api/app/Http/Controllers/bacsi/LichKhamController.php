@@ -542,7 +542,7 @@ class LichKhamController extends Controller
                 'ct.ChiSo',
                 'ct.FileKetQua',
                 'ct.ma_mau',
-                'ct.mo_ta_hinh_anh',
+                'ct.mo_ta_cdha',
                 'ct.la_gia_tri_nguy_hiem',
                 'ct.danh_gia_bs'
             )
