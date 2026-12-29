@@ -212,8 +212,9 @@ class DichVuXacThuc {
 
     LoadingUtils.showLoading(message: 'Đang đăng xuất...');
     try {
-      // Hủy đăng ký FCM token khỏi tài khoản trước khi xóa session
+      // Hủy đăng ký FCM token & báo thức nhắc thuốc khỏi tài khoản trước khi xóa session
       await PushNotificationService.unregisterToken();
+      await PushNotificationService.cancelAllMedicationReminders();
       if (token != null) {
         // Gọi API logout để xóa token trong database
         await _client

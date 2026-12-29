@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/hospital_api_service.dart';
+import '../../services/push_notification_service.dart';
 import 'ket_qua_kham_chi_tiet_view.dart';
 
 class NhacUongThuocView extends StatefulWidget {
@@ -108,6 +109,7 @@ class _NhacUongThuocViewState extends State<NhacUongThuocView> {
           _takenTimes = taken;
           _loading = false;
         });
+        _syncMedicationNotifications(list, savedHours);
       } else {
         setState(() {
           _error = res['message']?.toString() ?? 'Không tải được đơn thuốc.';
@@ -213,6 +215,31 @@ class _NhacUongThuocViewState extends State<NhacUongThuocView> {
     }).toList();
   }
 
+  Future<int> _syncMedicationNotifications(
+    List<Map<String, dynamic>> items,
+    Map<String, String> hours,
+  ) async {
+    final sessionMeds = <String, List<String>>{
+      'sang': [],
+      'trua': [],
+      'chieu': [],
+      'toi': [],
+    };
+    for (final item in items) {
+      final name = (item['TenThuoc'] ?? 'Thuốc').toString().trim();
+      for (final s in _sessionsForItem(item)) {
+        final list = sessionMeds[s];
+        if (list != null && !list.contains(name)) {
+          list.add(name);
+        }
+      }
+    }
+    return PushNotificationService.scheduleMedicationReminders(
+      sessionHours: hours,
+      sessionMeds: sessionMeds,
+    );
+  }
+
   Future<void> _openReminderTimeSheet() async {
     final temp = Map<String, String>.from(_reminderHours);
     final saved = await showModalBottomSheet<bool>(
@@ -266,17 +293,51 @@ class _NhacUongThuocViewState extends State<NhacUongThuocView> {
                     );
                   }),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _brandBlue,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final ok = await PushNotificationService
+                                .scheduleTestMedicationReminderInSeconds(5);
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Đã hẹn chuông nhắc thử sau 5 giây — bạn có thể thoát ra màn hình chính để xem!'
+                                        : 'Chỉ hỗ trợ hẹn giờ thông báo trên điện thoại Android/iOS.',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                  backgroundColor: _emerald,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                          label: const Text('Thử sau 5s', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _brandBlue,
+                            side: const BorderSide(color: _brandBlue),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
                       ),
-                      child: const Text('Lưu khung giờ nhắc', style: TextStyle(fontWeight: FontWeight.w800)),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _brandBlue,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('Lưu & Đặt báo thức', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -293,6 +354,20 @@ class _NhacUongThuocViewState extends State<NhacUongThuocView> {
       }
       if (mounted) {
         setState(() => _reminderHours = temp);
+      }
+      final cnt = await _syncMedicationNotifications(_items, temp);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              cnt > 0
+                  ? 'Đã đặt lịch thông báo uống thuốc đúng giờ cho $cnt cữ mỗi ngày!'
+                  : 'Đã lưu khung giờ nhắc (chưa có đơn thuốc đang dùng để hẹn báo thức).',
+            ),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: _emerald,
+          ),
+        );
       }
     }
   }
