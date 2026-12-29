@@ -3493,7 +3493,8 @@ function switchP360Tab(tab) {
   } else if (tab === 'cls') {
     const list = _p360Data.lich_su_cls || [];
     body.innerHTML = !list.length ? '<div class="p-4 text-slate-400">Chưa có phiếu Cận lâm sàng nào.</div>' : list.map(c => {
-      const filmUrl = c.FileKetQua ? resolveMediaUrl(c.FileKetQua) : '';
+      const rawFilm = String(c.FileKetQua || '').trim();
+      const filmUrl = !rawFilm ? '' : ((rawFilm.startsWith('http://') || rawFilm.startsWith('https://') || rawFilm.startsWith('/')) ? rawFilm : ('/' + rawFilm));
       const hasFilm = !!filmUrl;
       const stLabel = (c.TrangThai === 'processing' && hasFilm)
         ? '📷 Đã chụp • Chờ BS đọc'
