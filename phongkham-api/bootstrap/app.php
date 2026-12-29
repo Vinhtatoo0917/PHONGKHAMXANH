@@ -48,6 +48,8 @@ return Application::configure(basePath: dirname(__DIR__))
             '/noi-tru/*',
             '/bhyt/*',
             '/thong-bao/*',
+            '/device-tokens',
+            '/device-tokens/*',
             '/cap-cuu/*',
             '/so-kham-benh/*',
             '/vnpay/*',
