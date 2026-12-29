@@ -114,9 +114,12 @@ class LichKhamController extends Controller
             \App\Services\AppointmentOverdueService::syncIfDue();
             $validated = $request->validate([
                 'trang_thai' => 'nullable|string',
+                'trang_thai_coc' => 'nullable|string',
+                'ngay' => 'nullable|date',
                 'ngay_bat_dau' => 'nullable|date',
                 'ngay_ket_thuc' => 'nullable|date',
                 'ma_bac_si' => 'nullable|integer',
+                'search' => 'nullable|string|max:120',
                 'page' => 'nullable|integer|min:1',
                 'per_page' => 'nullable|integer|min:1|max:100',
             ]);
@@ -135,21 +138,48 @@ class LichKhamController extends Controller
                 $query->where('TrangThai', $validated['trang_thai']);
             }
 
+            if (!empty($validated['trang_thai_coc'])) {
+                $query->where('trang_thai_coc', $validated['trang_thai_coc']);
+            }
+
+            if (!empty($validated['ngay'])) {
+                $query->whereHas('lichLamViec', function ($q) use ($validated) {
+                    $q->whereDate('Ngay', $validated['ngay']);
+                });
+            }
+
             if (!empty($validated['ngay_bat_dau'])) {
                 $query->whereHas('lichLamViec', function ($q) use ($validated) {
-                    $q->where('Ngay', '>=', $validated['ngay_bat_dau']);
+                    $q->whereDate('Ngay', '>=', $validated['ngay_bat_dau']);
                 });
             }
 
             if (!empty($validated['ngay_ket_thuc'])) {
                 $query->whereHas('lichLamViec', function ($q) use ($validated) {
-                    $q->where('Ngay', '<=', $validated['ngay_ket_thuc']);
+                    $q->whereDate('Ngay', '<=', $validated['ngay_ket_thuc']);
                 });
             }
 
             if (!empty($validated['ma_bac_si'])) {
                 $query->whereHas('lichLamViec', function ($q) use ($validated) {
                     $q->where('MaBacSi', $validated['ma_bac_si']);
+                });
+            }
+
+            if (!empty($validated['search'])) {
+                $kw = trim($validated['search']);
+                $cleanId = ltrim($kw, '#');
+                $query->where(function ($q) use ($kw, $cleanId) {
+                    if (ctype_digit($cleanId)) {
+                        $q->orWhere('MaLichKham', (int) $cleanId);
+                    }
+                    $q->orWhereHas('benhNhan', function ($bnQ) use ($kw) {
+                        $bnQ->whereRaw("TRIM(CONCAT(COALESCE(ho,''), ' ', COALESCE(ten,''))) LIKE ?", ["%{$kw}%"])
+                            ->orWhere('cccd', 'like', "%{$kw}%")
+                            ->orWhereHas('taiKhoan', fn ($tkQ) => $tkQ->where('sdt', 'like', "%{$kw}%"));
+                    })->orWhereHas('lichLamViec.bacSi', function ($bsQ) use ($kw) {
+                        $bsQ->whereRaw("TRIM(CONCAT(COALESCE(ho,''), ' ', COALESCE(ten,''))) LIKE ?", ["%{$kw}%"]);
+                    });
                 });
             }
 

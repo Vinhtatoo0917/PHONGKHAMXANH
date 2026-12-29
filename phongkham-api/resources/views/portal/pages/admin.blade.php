@@ -486,9 +486,35 @@
     </div>
   </div>
   <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-    <div class="flex items-center justify-between gap-2 mb-3">
-      <h3 class="font-bold text-base text-slate-800">Lịch khám toàn viện (50 lịch gần nhất)</h3>
-      <button onclick="loadAllAppointments()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Làm mới</button>
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div>
+        <h3 class="font-bold text-base text-slate-800">Lịch khám toàn viện</h3>
+        <div id="apptAdminCount" class="text-[11px] text-slate-500">Hiển thị các lịch khám gần nhất</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="resetAdminApptFilter()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600">Xóa lọc</button>
+        <button onclick="loadAllAppointments()" class="px-3 py-1.5 rounded-xl bg-[#0F4C81] hover:bg-[#0B3A63] text-white text-xs font-semibold">Lọc / Làm mới</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-2 mb-3 text-xs">
+      <input id="apptAdminSearch" type="text" placeholder="Tìm #mã lịch, tên BN, SĐT, bác sĩ..." onkeydown="if(event.key==='Enter') loadAllAppointments()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F4C81]">
+      <input id="apptAdminDate" type="date" onchange="loadAllAppointments()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F4C81]">
+      <select id="apptAdminStatus" onchange="loadAllAppointments()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F4C81]">
+        <option value="">-- Tất cả trạng thái --</option>
+        <option value="pending">Chờ xác nhận (pending)</option>
+        <option value="confirmed">Đã xác nhận (confirmed)</option>
+        <option value="examining">Đang khám (examining)</option>
+        <option value="cho_ket_qua_xn">Chờ kết quả CLS</option>
+        <option value="completed">Hoàn thành (completed)</option>
+        <option value="no-show">Quá giờ / Vắng mặt (no-show)</option>
+        <option value="cancelled">Đã hủy (cancelled)</option>
+      </select>
+      <select id="apptAdminCoc" onchange="loadAllAppointments()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#0F4C81]">
+        <option value="">-- Tất cả trạng thái cọc --</option>
+        <option value="cho_coc">Chờ đóng cọc</option>
+        <option value="da_coc">Đã đóng cọc</option>
+        <option value="mat_coc">Mất cọc (trễ giờ)</option>
+      </select>
     </div>
     <div id="apptAdminList" class="space-y-2 text-xs max-h-96 overflow-y-auto">Đang tải...</div>
   </div>
@@ -1198,10 +1224,40 @@ async function togglePatient(id, st) {
   toast(r.message, r.success); loadPatients();
 }
 
+function resetAdminApptFilter() {
+  const s = document.getElementById('apptAdminSearch');
+  const d = document.getElementById('apptAdminDate');
+  const st = document.getElementById('apptAdminStatus');
+  const c = document.getElementById('apptAdminCoc');
+  if (s) s.value = '';
+  if (d) d.value = '';
+  if (st) st.value = '';
+  if (c) c.value = '';
+  loadAllAppointments();
+}
+
 async function loadAllAppointments() {
-  const res = await api('/admin/lich-kham?per_page=50');
+  const params = new URLSearchParams({ per_page: '50' });
+  const kw = (document.getElementById('apptAdminSearch')?.value || '').trim();
+  const ngay = (document.getElementById('apptAdminDate')?.value || '').trim();
+  const status = (document.getElementById('apptAdminStatus')?.value || '').trim();
+  const coc = (document.getElementById('apptAdminCoc')?.value || '').trim();
+  if (kw) params.set('search', kw);
+  if (ngay) params.set('ngay', ngay);
+  if (status) params.set('trang_thai', status);
+  if (coc) params.set('trang_thai_coc', coc);
+
+  const res = await api('/admin/lich-kham?' + params.toString());
   const rows = res?.data || [];
-  document.getElementById('apptAdminList').innerHTML = rows.slice(0, 50).map(a => {
+  const total = res?.pagination?.total ?? rows.length;
+  const cntEl = document.getElementById('apptAdminCount');
+  if (cntEl) cntEl.textContent = `Hiển thị ${rows.length} / Tổng ${total} lịch khám phù hợp`;
+  const listEl = document.getElementById('apptAdminList');
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="p-4 text-center text-slate-400">Không tìm thấy lịch khám nào khớp bộ lọc.</div>';
+    return;
+  }
+  listEl.innerHTML = rows.slice(0, 50).map(a => {
     const patientName = a.BenhNhan?.HoTen || a.TenBenhNhan || 'BN';
     const doctorName = a.BacSi?.HoTen || a.TenBacSi || 'BS';
     const ngay = a.LichLamViec?.Ngay || a.Ngay || '';
