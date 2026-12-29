@@ -104,7 +104,7 @@ class NotificationService
             }
         }
 
-        return DB::table('thong_bao')->insertGetId([
+        $id = DB::table('thong_bao')->insertGetId([
             'ma_tai_khoan' => $maTaiKhoan,
             'loai' => $loai,
             'tieu_de' => $tieuDe,
@@ -114,6 +114,17 @@ class NotificationService
             'trang_thai' => 'da_gui',
             'created_at' => now(),
         ]);
+
+        // Bắn đồng thời Push Notification (FCM HTTP v1) ra thanh trạng thái Android/iOS (non-blocking, an toàn)
+        if ($kenh === 'app') {
+            FcmPushService::sendToAccount($maTaiKhoan, $tieuDe, $noiDung, [
+                'thong_bao_id' => (string) $id,
+                'loai' => $loai,
+                'la_khan_cap' => $isMandatory ? '1' : '0',
+            ]);
+        }
+
+        return $id;
     }
 
     /**

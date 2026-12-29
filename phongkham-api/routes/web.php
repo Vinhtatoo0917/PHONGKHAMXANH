@@ -207,6 +207,9 @@ Route::middleware('auth.token')->group(function () {
     Route::delete('/thong-bao/{id}', [ThongBaoController::class, 'destroy']);
     Route::get('/thong-bao/cai-dat', [ThongBaoController::class, 'getSettings']);
     Route::post('/thong-bao/cai-dat', [ThongBaoController::class, 'updateSetting']);
+    Route::post('/device-tokens', [\App\Http\Controllers\DeviceTokenController::class, 'store']);
+    Route::delete('/device-tokens', [\App\Http\Controllers\DeviceTokenController::class, 'destroy']);
+    Route::post('/device-tokens/test', [\App\Http\Controllers\DeviceTokenController::class, 'testPush']);
     Route::get('/so-kham-benh/cua-toi', [SoKhamBenhController::class, 'myBook']);
     Route::get('/so-kham-benh/benh-nhan/{maBenhNhan}', [SoKhamBenhController::class, 'showByPatient']);
     Route::put('/so-kham-benh/benh-nhan/{maBenhNhan}', [SoKhamBenhController::class, 'updateBook']);

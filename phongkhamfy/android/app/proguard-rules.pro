@@ -34,6 +34,8 @@
 -keep class com.crazecoder.openfile.** { *; }
 -keep class dev.fluttercommunity.** { *; }
 -keep class com.google.firebase.** { *; }
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
 -dontwarn com.crazecoder.openfile.**
 -dontwarn com.baseflow.geolocator.**
 -dontwarn com.google.firebase.**
+-dontwarn com.dexterous.flutterlocalnotifications.**

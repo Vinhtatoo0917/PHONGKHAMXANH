@@ -6,6 +6,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../services/hospital_api_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/session_manager.dart';
 import '../config/api_config.dart';
 import '../utils/loading_utils.dart';
@@ -102,6 +103,8 @@ class DichVuXacThuc {
           userInfo: userData,
           refreshToken: refreshToken,
         );
+        // Đồng bộ FCM token của máy với tài khoản vừa đăng nhập (non-blocking)
+        PushNotificationService.syncTokenWithBackend();
 
         userData['token'] = token;
         return KetQuaDangNhap(thanhCong: true, thongTinNguoiDung: userData);
@@ -209,6 +212,8 @@ class DichVuXacThuc {
 
     LoadingUtils.showLoading(message: 'Đang đăng xuất...');
     try {
+      // Hủy đăng ký FCM token khỏi tài khoản trước khi xóa session
+      await PushNotificationService.unregisterToken();
       if (token != null) {
         // Gọi API logout để xóa token trong database
         await _client
