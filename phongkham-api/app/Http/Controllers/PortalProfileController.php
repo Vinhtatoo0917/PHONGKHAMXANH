@@ -21,6 +21,7 @@ class PortalProfileController extends Controller
             'MaTaiKhoan' => $account->MaTaiKhoan,
             'sdt' => $account->sdt,
             'email' => $account->email,
+            'ho_ten' => $account->ho_ten ?? '',
             'VaiTro' => $account->VaiTro,
             'avatar' => $account->avatar ?? "/uploads/avatars/avatar_{$account->MaTaiKhoan}.svg",
             'cho_phep_chinh_sua' => (bool) ($account->cho_phep_chinh_sua ?? false),
