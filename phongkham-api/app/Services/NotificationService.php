@@ -10,9 +10,24 @@ class NotificationService
         'xac_nhan_dat_lich',
         'den_luot',
         'ket_qua_nguy_hiem',
+        'critical_cls',
         'lich_bi_huy',
         'cap_cuu',
         'admin_cap_nhat',
+        'doi_bac_si',
+    ];
+
+    /**
+     * Chỉ các loại nhắc lịch tự động / quảng bá mới chịu giới hạn 3 tin/ngày & khung giờ yên tĩnh.
+     * Mọi thông báo giao dịch thực tế (đặt lịch, check-in, gọi khám, kết quả CLS, đơn thuốc,
+     * thanh toán, nhận thuốc, chấm công, hoàn tiền, gói khám...) luôn được gửi và bắn FCM Push ngay lập tức.
+     */
+    public const RATE_LIMITED_TYPES = [
+        'nhac_lich_24h',
+        'nhac_lich_2h',
+        'nhac_tai_kham',
+        'khuyen_mai',
+        'marketing',
     ];
 
     /**
@@ -76,7 +91,9 @@ class NotificationService
         $isMandatory = $laKhanCap || in_array($loai, self::MANDATORY_TYPES, true);
 
         if (!$isMandatory) {
-            // Thông báo nhắc lịch chỉ gửi trong khung 07:00 - 21:00 (MediCore 12.3)
+            $isRateLimitedType = in_array($loai, self::RATE_LIMITED_TYPES, true);
+
+            // Thông báo nhắc lịch tự động chỉ gửi trong khung 07:00 - 21:00 (MediCore 12.3)
             if (in_array($loai, ['nhac_lich_24h', 'nhac_lich_2h', 'nhac_tai_kham'], true)) {
                 $hour = (int) now()->format('H');
                 if ($hour < 7 || $hour >= 21) {
@@ -93,14 +110,18 @@ class NotificationService
                 return null;
             }
 
-            $sentToday = DB::table('thong_bao')
-                ->where('ma_tai_khoan', $maTaiKhoan)
-                ->where('la_khan_cap', false)
-                ->whereDate('created_at', now()->toDateString())
-                ->count();
+            // Chỉ áp dụng giới hạn 3 tin/ngày cho nhóm nhắc lịch tự động / quảng bá,
+            // KHÔNG bao giờ chặn ngầm thông báo giao dịch thực (thanh toán, check-in, CLS, đơn thuốc, cấp thuốc, chấm công...)
+            if ($isRateLimitedType) {
+                $sentToday = DB::table('thong_bao')
+                    ->where('ma_tai_khoan', $maTaiKhoan)
+                    ->whereIn('loai', self::RATE_LIMITED_TYPES)
+                    ->whereDate('created_at', now()->toDateString())
+                    ->count();
 
-            if ($sentToday >= 3) {
-                return null;
+                if ($sentToday >= 3) {
+                    return null;
+                }
             }
         }
 

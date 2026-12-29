@@ -916,16 +916,13 @@ class PatientHospitalFeaturesController extends Controller
         try {
             $account = $request->attributes->get('auth_account');
             if ($account) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $account->MaTaiKhoan,
-                    'loai' => 'goi_kham',
-                    'tieu_de' => 'Đăng ký ' . $pkg->ten_goi . ' thành công',
-                    'noi_dung' => 'Mã đăng ký #' . $result->id . ' • Ngày khám dự kiến: ' . $v['ngay_kham_du_kien'] . '. Vui lòng thanh toán trực tuyến hoặc đến trực tiếp theo lịch hẹn.',
-                    'kenh' => 'app',
-                    'la_khan_cap' => 0,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $account->MaTaiKhoan,
+                    'goi_kham',
+                    'Đăng ký ' . $pkg->ten_goi . ' thành công',
+                    'Mã đăng ký #' . $result->id . ' • Ngày khám dự kiến: ' . $v['ngay_kham_du_kien'] . '. Vui lòng thanh toán trực tuyến hoặc đến trực tiếp theo lịch hẹn.',
+                    false
+                );
             }
         } catch (\Throwable $ignore) {
         }
@@ -988,16 +985,13 @@ class PatientHospitalFeaturesController extends Controller
         try {
             $account = $request->attributes->get('auth_account');
             if ($account) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $account->MaTaiKhoan,
-                    'loai' => 'goi_kham',
-                    'tieu_de' => 'Đã hủy đăng ký gói khám #' . $id,
-                    'noi_dung' => 'Đăng ký gói khám #' . $id . ' và hóa đơn chờ thanh toán liên quan đã được hủy đồng bộ.',
-                    'kenh' => 'app',
-                    'la_khan_cap' => 0,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $account->MaTaiKhoan,
+                    'goi_kham',
+                    'Đã hủy đăng ký gói khám #' . $id,
+                    'Đăng ký gói khám #' . $id . ' và hóa đơn chờ thanh toán liên quan đã được hủy đồng bộ.',
+                    false
+                );
             }
         } catch (\Throwable $ignore) {
         }

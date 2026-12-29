@@ -850,16 +850,13 @@ class LichKhamController extends Controller
                             ? substr($formatted['KhungGioSlot']['gio_bat_dau'], 0, 5)
                             : ($formatted['TenCa'] ?? ''));
                     $sttText = $lichKham->SoThuTu !== null ? 'STT #' . $lichKham->SoThuTu . ' • ' : '';
-                    DB::table('thong_bao')->insert([
-                        'ma_tai_khoan' => $account->MaTaiKhoan,
-                        'loai' => 'lich_kham',
-                        'tieu_de' => 'Đặt lịch khám #' . $lichKham->MaLichKham . ' thành công',
-                        'noi_dung' => $sttText . 'BS. ' . ($formatted['TenBacSi'] ?? '') . ' • ' . ($formatted['Ngay'] ?? '') . ' (Dự kiến ' . $slotText . ') tại ' . ($formatted['TenPhong'] ?? 'Phòng khám') . '.',
-                        'kenh' => 'app',
-                        'la_khan_cap' => 0,
-                        'trang_thai' => 'da_gui',
-                        'created_at' => now(),
-                    ]);
+                    \App\Services\NotificationService::send(
+                        (int) $account->MaTaiKhoan,
+                        'xac_nhan_dat_lich',
+                        'Đặt lịch khám #' . $lichKham->MaLichKham . ' thành công',
+                        $sttText . 'BS. ' . ($formatted['TenBacSi'] ?? '') . ' • ' . ($formatted['Ngay'] ?? '') . ' (Dự kiến ' . $slotText . ') tại ' . ($formatted['TenPhong'] ?? 'Phòng khám') . '.',
+                        true
+                    );
                 }
             } catch (\Throwable $ignore) {
             }

@@ -470,16 +470,13 @@ class ChinhSachVaTaiKhamController extends Controller
 
         try {
             if ($account) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $account->MaTaiKhoan,
-                    'loai' => 'lich_kham',
-                    'tieu_de' => 'Đã hủy lịch khám #' . $maLichKham,
-                    'noi_dung' => 'Lịch khám #' . $maLichKham . ' đã được hủy thành công.' . ($trangThaiCoc === 'hoan_coc' ? ' Tiền cọc đủ điều kiện hoàn lại.' : ''),
-                    'kenh' => 'app',
-                    'la_khan_cap' => 0,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $account->MaTaiKhoan,
+                    'lich_bi_huy',
+                    'Đã hủy lịch khám #' . $maLichKham,
+                    'Lịch khám #' . $maLichKham . ' đã được hủy thành công.' . ($trangThaiCoc === 'hoan_coc' ? ' Tiền cọc đủ điều kiện hoàn lại.' : ''),
+                    true
+                );
             }
         } catch (\Throwable $ignore) {
         }

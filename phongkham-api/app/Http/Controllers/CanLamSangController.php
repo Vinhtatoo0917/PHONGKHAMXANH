@@ -244,16 +244,13 @@ class CanLamSangController extends Controller
                 }
             }
             foreach ($targets->unique() as $accId) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $accId,
-                    'loai' => 'critical_cls',
-                    'tieu_de' => "🚨 NHẮC KHẨN CRITICAL VALUE: {$row->TenDichVu}",
-                    'noi_dung' => $msg,
-                    'kenh' => 'app',
-                    'la_khan_cap' => 1,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $accId,
+                    'critical_cls',
+                    "🚨 NHẮC KHẨN CRITICAL VALUE: {$row->TenDichVu}",
+                    $msg,
+                    true
+                );
                 $notified++;
             }
         } catch (\Throwable $e) {
@@ -646,16 +643,13 @@ class CanLamSangController extends Controller
                 if ($ct->ma_mau) $extraParts[] = "Mã mẫu: {$ct->ma_mau}";
                 if ($mayXn) $extraParts[] = "Máy: {$mayXn}";
                 $extraStr = $extraParts ? (' (' . implode(' • ', $extraParts) . ')') : '';
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $info->DocAcc,
-                    'loai' => $isCritical ? 'critical_cls' : 'ket_qua_cls',
-                    'tieu_de' => $isCritical ? "CẢNH BÁO NGUY HIỂM: {$ct->TenDichVu}" : "Có kết quả XN mới: {$ct->TenDichVu}",
-                    'noi_dung' => "BN {$info->TenBenhNhan} (Ca khám #{$info->MaLichKham}, Phiếu #{$ct->MaPhieu}): {$chiSo}{$extraStr}. Mời Bác sĩ kiểm tra trước khi kết luận.",
-                    'kenh' => 'app',
-                    'la_khan_cap' => $isCritical,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $info->DocAcc,
+                    $isCritical ? 'critical_cls' : 'ket_qua_cls',
+                    $isCritical ? "CẢNH BÁO NGUY HIỂM: {$ct->TenDichVu}" : "Có kết quả XN mới: {$ct->TenDichVu}",
+                    "BN {$info->TenBenhNhan} (Ca khám #{$info->MaLichKham}, Phiếu #{$ct->MaPhieu}): {$chiSo}{$extraStr}. Mời Bác sĩ kiểm tra trước khi kết luận.",
+                    (bool) $isCritical
+                );
             }
             if ($info && $info->PatAcc) {
                 \App\Services\NotificationService::send(
@@ -1145,16 +1139,13 @@ class CanLamSangController extends Controller
                 )
                 ->first();
             if ($info && $info->DocAcc) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $info->DocAcc,
-                    'loai' => $isUrgent ? 'critical_cls' : 'ket_qua_cls',
-                    'tieu_de' => $isUrgent ? "🚨 CĐHA KHẨN — ĐỀ NGHỊ BS ĐỌC GẤP: {$ct->TenDichVu}" : "Phim CĐHA mới chờ đọc & ký: {$ct->TenDichVu}",
-                    'noi_dung' => "BN {$info->TenBenhNhan} (Ca #{$info->MaLichKham}, Mã ca {$studyCode}) đã có ảnh phim CĐHA. Mời Bác sĩ xem phim & ký kết luận.",
-                    'kenh' => 'app',
-                    'la_khan_cap' => $isUrgent ? 1 : 0,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $info->DocAcc,
+                    $isUrgent ? 'critical_cls' : 'ket_qua_cls',
+                    $isUrgent ? "🚨 CĐHA KHẨN — ĐỀ NGHỊ BS ĐỌC GẤP: {$ct->TenDichVu}" : "Phim CĐHA mới chờ đọc & ký: {$ct->TenDichVu}",
+                    "BN {$info->TenBenhNhan} (Ca #{$info->MaLichKham}, Mã ca {$studyCode}) đã có ảnh phim CĐHA. Mời Bác sĩ xem phim & ký kết luận.",
+                    (bool) $isUrgent
+                );
             }
             if ($info && $info->PatAcc) {
                 \App\Services\NotificationService::send(
@@ -1206,16 +1197,13 @@ class CanLamSangController extends Controller
 
         try {
             if ($row->DocAcc) {
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $row->DocAcc,
-                    'loai' => $row->la_gia_tri_nguy_hiem ? 'critical_cls' : 'ket_qua_cls',
-                    'tieu_de' => "🔔 Nhắc Bác sĩ đọc & ký phim CĐHA: {$row->TenDichVu}",
-                    'noi_dung' => "Phim CĐHA của BN {$row->TenBenhNhan} (Ca #{$row->MaLichKham}, Mã ca " . ($row->ma_mau ?: '#' . $row->MaChiTietPhieu) . ") đã upload lên hệ thống, mời Bác sĩ xem phim & ký kết luận.",
-                    'kenh' => 'app',
-                    'la_khan_cap' => (int) ($row->la_gia_tri_nguy_hiem ?? 0),
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                \App\Services\NotificationService::send(
+                    (int) $row->DocAcc,
+                    $row->la_gia_tri_nguy_hiem ? 'critical_cls' : 'ket_qua_cls',
+                    "🔔 Nhắc Bác sĩ đọc & ký phim CĐHA: {$row->TenDichVu}",
+                    "Phim CĐHA của BN {$row->TenBenhNhan} (Ca #{$row->MaLichKham}, Mã ca " . ($row->ma_mau ?: '#' . $row->MaChiTietPhieu) . ") đã upload lên hệ thống, mời Bác sĩ xem phim & ký kết luận.",
+                    (bool) ($row->la_gia_tri_nguy_hiem ?? false)
+                );
             }
         } catch (\Throwable $e) {
         }

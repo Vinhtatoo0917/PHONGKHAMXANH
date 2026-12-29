@@ -139,18 +139,15 @@ class AdminOperationsController extends Controller
             $bn = DB::table('benhnhan')->where('MaBenhNhan', $row->MaBenhNhan)->first();
             if ($bn && $bn->MaTaiKhoan) {
                 $amt = number_format((float) $row->so_tien, 0, ',', '.');
-                DB::table('thong_bao')->insert([
-                    'ma_tai_khoan' => $bn->MaTaiKhoan,
-                    'loai' => 'hoan_tien',
-                    'tieu_de' => $isApprove ? 'Yêu cầu hoàn tiền đã được duyệt' : 'Yêu cầu hoàn tiền bị từ chối',
-                    'noi_dung' => $isApprove
+                \App\Services\NotificationService::send(
+                    (int) $bn->MaTaiKhoan,
+                    'hoan_tien',
+                    $isApprove ? 'Yêu cầu hoàn tiền đã được duyệt' : 'Yêu cầu hoàn tiền bị từ chối',
+                    $isApprove
                         ? "Yêu cầu hoàn {$amt}đ (#{$id}) đã được bệnh viện xác nhận hoàn trả."
                         : "Yêu cầu hoàn {$amt}đ (#{$id}) bị từ chối. Lý do: " . ($v['ghi_chu_thu_ngan'] ?? 'Không đủ điều kiện.'),
-                    'kenh' => 'app',
-                    'la_khan_cap' => 0,
-                    'trang_thai' => 'da_gui',
-                    'created_at' => now(),
-                ]);
+                    true
+                );
             }
         } catch (\Throwable $ignore) {
         }
