@@ -1,7 +1,7 @@
 {
-  "version": "1.0.43",
-  "build_number": 44,
+  "version": "1.0.44",
+  "build_number": 45,
   "force_update": false,
-  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.43/app-release.apk",
-  "release_notes": "Sửa triệt để đồng bộ chấm công & lịch trực theo từng tài khoản nhân viên, xóa sạch cache khi chuyển tài khoản, đồng bộ ngưỡng khuôn mặt 0.65 và loại bỏ lịch khám ngày cũ khỏi mục Sắp tới."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.44/app-release.apk",
+  "release_notes": "Tích hợp thông báo đẩy hệ thống Android (FCM HTTP v1 + banner trượt, chuông & rung khi có lịch khám, gọi STT, kết quả CLS, hóa đơn, duyệt chấm công — hoạt động cả khi tắt app)."
 }
