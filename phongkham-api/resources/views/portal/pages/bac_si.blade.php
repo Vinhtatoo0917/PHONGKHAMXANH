@@ -3492,15 +3492,28 @@ function switchP360Tab(tab) {
       </div>`).join('');
   } else if (tab === 'cls') {
     const list = _p360Data.lich_su_cls || [];
-    body.innerHTML = !list.length ? '<div class="p-4 text-slate-400">Chưa có phiếu Cận lâm sàng nào.</div>' : list.map(c => `
-      <div class="p-3 rounded-xl border ${c.la_gia_tri_nguy_hiem ? 'border-red-300 bg-red-50/50' : 'border-slate-200 bg-slate-50/60'} space-y-1">
+    body.innerHTML = !list.length ? '<div class="p-4 text-slate-400">Chưa có phiếu Cận lâm sàng nào.</div>' : list.map(c => {
+      const filmUrl = c.FileKetQua ? resolveMediaUrl(c.FileKetQua) : '';
+      const hasFilm = !!filmUrl;
+      const stLabel = (c.TrangThai === 'processing' && hasFilm)
+        ? '📷 Đã chụp • Chờ BS đọc'
+        : ({pending:'Chờ thực hiện',processing:'Đang thực hiện',completed:'Đã có kết quả',cancelled:'Đã hủy'}[c.TrangThai] || c.TrangThai);
+      const isImg = hasFilm && !filmUrl.toLowerCase().endsWith('.pdf');
+      return `
+      <div class="p-3 rounded-xl border ${c.la_gia_tri_nguy_hiem ? 'border-red-300 bg-red-50/50' : 'border-slate-200 bg-slate-50/60'} space-y-1.5">
         <div class="flex justify-between gap-2">
-          <strong class="text-slate-800">${c.TenDichVu || 'Dịch vụ CLS'} (#Phiếu ${c.MaPhieu})</strong>
-          <span class="text-slate-500">${String(c.NgayChiDinh || '').slice(0, 16)} • <strong>${({pending:'Chờ thực hiện',processing:'Đang thực hiện',completed:'Đã có kết quả',cancelled:'Đã hủy'}[c.TrangThai] || c.TrangThai)}</strong></span>
+          <strong class="text-slate-800">${c.TenDichVu || 'Dịch vụ CLS'} (#Phiếu ${c.MaPhieu}${c.ma_mau ? ' • ' + c.ma_mau : ''})</strong>
+          <span class="text-slate-500">${String(c.NgayChiDinh || '').slice(0, 16)} • <strong>${stLabel}</strong></span>
         </div>
-        <div><strong>Kết quả:</strong> ${c.KetQua || 'Đang chờ'} ${c.ChiSo ? `(Chỉ số: ${c.ChiSo})` : ''} ${c.la_gia_tri_nguy_hiem ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-red-600 text-white font-bold">NGUY HIỂM</span>' : ''}</div>
+        <div><strong>Kết quả:</strong> ${c.KetQua || (hasFilm ? 'Đã có phim CĐHA — chờ bác sĩ đọc & ký' : 'Đang chờ')} ${c.ChiSo ? `(Chỉ số: ${c.ChiSo})` : ''} ${c.la_gia_tri_nguy_hiem ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-red-600 text-white font-bold">NGUY HIỂM</span>' : ''}</div>
+        ${c.mo_ta_hinh_anh ? `<div class="text-xs text-slate-600"><strong>Mô tả kỹ thuật:</strong> ${c.mo_ta_hinh_anh}</div>` : ''}
+        ${hasFilm ? `<div class="pt-1 flex flex-wrap items-center gap-3">
+          ${isImg ? `<a href="${filmUrl}" target="_blank" rel="noopener"><img src="${filmUrl}" alt="Phim CĐHA" class="h-24 rounded-lg border border-slate-300 object-cover bg-slate-900 hover:opacity-90" onerror="this.style.display='none'"></a>` : ''}
+          <a href="${filmUrl}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-[#0F4C81] hover:bg-[#0B3A63] text-white text-xs font-semibold">🖼️ Xem phim / Tệp kết quả gốc</a>
+        </div>` : ''}
         ${c.danh_gia_bs ? `<div class="text-indigo-800">Nhận xét BS: ${c.danh_gia_bs}</div>` : ''}
-      </div>`).join('');
+      </div>`;
+    }).join('');
   } else if (tab === 'inpatient') {
     const list = _p360Data.lich_su_noi_tru || [];
     body.innerHTML = !list.length ? '<div class="p-4 text-slate-400">Chưa có lịch sử nhập viện nội trú.</div>' : list.map(n => `
