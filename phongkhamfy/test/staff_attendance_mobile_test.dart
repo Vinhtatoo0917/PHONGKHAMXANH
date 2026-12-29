@@ -93,7 +93,7 @@ void main() {
       if (path == '/thong-bao') {
         return {'success': true, 'data': []};
       }
-      if (path == '/noi-tru/lich-truc') {
+      if (path.startsWith('/noi-tru/lich-truc')) {
         return {
           'success': true,
           'data': [
