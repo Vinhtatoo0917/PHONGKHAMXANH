@@ -770,10 +770,9 @@ async function callPatientForRx(maDon, tenBn, nguon) {
   if (r?.success) {
     try {
       const quay = nguon === 'bhyt' ? 'Quầy phát thuốc bảo hiểm y tế' : 'Quầy phát thuốc dịch vụ';
-      if ('speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(`Mời bệnh nhân ${tenBn}, đơn thuốc số ${maDon}, đến ${quay} để nhận thuốc.`);
-        u.lang = 'vi-VN';
-        window.speechSynthesis.speak(u);
+      const msg = `Xin mời bệnh nhân ${tenBn}, đơn thuốc số ${maDon}, đến ${quay} để nhận thuốc.`;
+      if (typeof window.mediCoreSpeakVi === 'function') {
+        window.mediCoreSpeakVi(msg, { rate: 1.0 });
       }
     } catch (_) {}
     await initDashboard();
