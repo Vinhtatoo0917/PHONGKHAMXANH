@@ -280,11 +280,15 @@ class PatientJourneyController extends Controller
             ->select('pcd.MaPhieu', 'dv.TenDichVu', 'ct.TrangThai', 'ct.KetQua')
             ->get();
 
-        $hoaDon = DB::table('hoadon')
+        $allInvoices = DB::table('hoadon')
             ->where('MaLichKham', $maLichKham)
             ->whereNull('deleted_at')
-            ->orderByDesc('MaHoaDon')
-            ->first();
+            ->whereNotIn('TrangThai', ['cancelled', 'da_huy'])
+            ->orderBy('MaHoaDon')
+            ->get();
+
+        $depositInvoices = $allInvoices->filter(fn($h) => ($h->LoaiHoaDon ?? '') === 'dat_coc');
+        $serviceInvoices = $allInvoices->filter(fn($h) => ($h->LoaiHoaDon ?? '') !== 'dat_coc');
 
         $donThuoc = DB::table('donthuoc')
             ->where('MaLichKham', $maLichKham)
@@ -292,68 +296,148 @@ class PatientJourneyController extends Controller
             ->orderByDesc('MaDonThuoc')
             ->first();
 
+        $isNoShow = ($visit->TrangThai ?? '') === 'no-show';
+        $isCancelled = in_array($visit->TrangThai ?? '', ['cancelled', 'da_huy', 'rejected'], true);
+        $isClosedWithoutExam = $isNoShow || $isCancelled;
+
         $checkedIn = !empty($visit->ThoiDiemCheckIn);
         $clsTotal = $clsOrders->count();
         $clsPending = $clsOrders->filter(fn($c) => empty($c->KetQua) && ($c->TrangThai ?? '') !== 'completed')->count();
         $examDone = $visit->TrangThai === 'completed' || $hasConclusion;
         $examInProgress = in_array($visit->TrangThai, ['examining', 'cho_ket_qua_xn'], true) || ($checkedIn && $hasVitals);
-        $paid = $hoaDon && in_array($hoaDon->TrangThai ?? $hoaDon->TrangThaiThanhToan ?? '', ['paid', 'da_thanh_toan'], true);
+
+        $depositStatus = (string) ($visit->trang_thai_coc ?? '');
+        $depositAmount = (float) ($visit->tien_coc ?? 0);
+        if ($depositAmount <= 0 && $depositInvoices->isNotEmpty()) {
+            $depositAmount = (float) $depositInvoices->sum('TongTien');
+        }
+        $hasDepositFlow = $depositAmount > 0 || $depositInvoices->isNotEmpty() || in_array($depositStatus, ['chua_coc', 'da_coc', 'mat_coc', 'hoan_coc'], true);
+        $depositPaid = $depositInvoices->contains(fn($h) => in_array($h->TrangThai ?? '', ['paid', 'da_thanh_toan'], true))
+            || in_array($depositStatus, ['da_coc', 'mat_coc', 'hoan_coc'], true);
+        $fmtDeposit = number_format($depositAmount, 0, ',', '.') . 'đ';
+
+        $serviceUnpaid = $serviceInvoices->filter(fn($h) => !in_array($h->TrangThai ?? '', ['paid', 'da_thanh_toan'], true));
+        $serviceUnpaidCount = $serviceUnpaid->count();
+        $serviceUnpaidAmount = (float) $serviceUnpaid->sum(fn($h) => (float) ($h->so_tien_benh_nhan_tra ?? $h->TongTien ?? 0));
+        $servicePaidAmount = (float) $serviceInvoices
+            ->filter(fn($h) => in_array($h->TrangThai ?? '', ['paid', 'da_thanh_toan'], true))
+            ->sum(fn($h) => (float) ($h->so_tien_benh_nhan_tra ?? $h->TongTien ?? 0));
+        $allServicePaid = $serviceInvoices->isNotEmpty() && $serviceUnpaidCount === 0;
+        $fmtUnpaid = number_format($serviceUnpaidAmount, 0, ',', '.') . 'đ';
+        $fmtPaidService = number_format($servicePaidAmount, 0, ',', '.') . 'đ';
+
         $rxStatus = strtolower((string) ($donThuoc->trang_thai ?? $donThuoc->TrangThai ?? ''));
         $rxDispensed = $donThuoc && in_array($rxStatus, ['da_cap', 'da_phat', 'completed'], true);
 
         $roomLabel = trim(($visit->TenPhong ?? 'Phòng khám') . ($visit->Khu ? " ({$visit->Khu})" : ''));
 
-        $steps = [
-            [
-                'key' => 'checkin',
-                'title' => 'Check-in & Lấy số thứ tự',
-                'status' => $checkedIn ? 'completed' : 'current',
-                'detail' => $checkedIn
-                    ? ($visit->SoThuTu !== null ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Đã tiếp nhận (Nội trú / Cấp cứu)')
-                    : 'Đến trực tiếp phòng khám hoặc xác nhận tại quầy theo STT',
-            ],
-            [
-                'key' => 'vitals',
-                'title' => 'Đo sinh hiệu (Điều dưỡng)',
-                'status' => $hasVitals ? 'completed' : ($checkedIn ? 'current' : 'pending'),
-                'detail' => $hasVitals ? 'Đã ghi nhận mạch, huyết áp, nhiệt độ, BMI' : 'Vui lòng đến bàn Điều dưỡng đo sinh hiệu',
-            ],
-            [
-                'key' => 'exam',
-                'title' => 'Khám Bác sĩ chuyên khoa',
-                'status' => $examDone ? 'completed' : ($examInProgress ? 'current' : 'pending'),
-                'detail' => "{$roomLabel} • BS. {$visit->TenBacSi}",
-            ],
-            [
-                'key' => 'cls',
-                'title' => 'Xét nghiệm & Chẩn đoán hình ảnh',
-                'status' => $clsTotal === 0 ? 'skipped' : ($clsPending === 0 ? 'completed' : 'current'),
-                'detail' => $clsTotal === 0
-                    ? 'Không có chỉ định CLS'
-                    : ($clsPending === 0 ? "Đã hoàn tất {$clsTotal}/{$clsTotal} dịch vụ CLS" : "Còn {$clsPending}/{$clsTotal} dịch vụ chờ thực hiện/kết quả"),
-            ],
-            [
-                'key' => 'payment',
-                'title' => 'Thanh toán Viện phí / BHYT',
-                'status' => !$hoaDon ? 'pending' : ($paid ? 'completed' : 'current'),
-                'detail' => !$hoaDon
-                    ? 'Chưa phát sinh hóa đơn'
-                    : ($paid ? 'Đã thanh toán đầy đủ' : 'Vui lòng thanh toán tại quầy Thu ngân hoặc qua VNPay'),
-            ],
-            [
-                'key' => 'pharmacy',
-                'title' => 'Nhận thuốc tại Nhà thuốc',
-                'status' => !$donThuoc ? 'skipped' : ($rxDispensed ? 'completed' : ($paid ? 'current' : 'pending')),
-                'detail' => !$donThuoc
-                    ? 'Không có đơn thuốc'
-                    : ($rxDispensed ? 'Đã nhận thuốc đầy đủ' : "Đơn thuốc #{$donThuoc->MaDonThuoc} — đến Quầy Dược nhận thuốc"),
-            ],
+        $steps = [];
+
+        if ($hasDepositFlow) {
+            if ($depositStatus === 'mat_coc') {
+                $depStepStatus = 'skipped';
+                $depDetail = "Đã đóng cọc {$fmtDeposit} • Mất cọc do quá giờ / không đến khám";
+            } elseif ($depositStatus === 'hoan_coc') {
+                $depStepStatus = 'completed';
+                $depDetail = "Đã hoàn lại tiền cọc {$fmtDeposit} theo chính sách";
+            } elseif ($depositPaid) {
+                $depStepStatus = 'completed';
+                $depDetail = "Đã đóng cọc giữ lịch {$fmtDeposit} (khấu trừ vào viện phí cuối buổi — chưa phải toàn bộ viện phí)";
+            } else {
+                $depStepStatus = $isClosedWithoutExam ? 'skipped' : 'current';
+                $depDetail = $isClosedWithoutExam
+                    ? 'Lịch khám đã hủy / quá giờ trước khi đóng cọc'
+                    : "Cần đóng cọc giữ lịch {$fmtDeposit} qua PayOS QR hoặc quầy Thu ngân";
+            }
+
+            $steps[] = [
+                'key' => 'deposit',
+                'title' => 'Đặt cọc giữ lịch hẹn',
+                'status' => $depStepStatus,
+                'detail' => $depDetail,
+            ];
+        }
+
+        $steps[] = [
+            'key' => 'checkin',
+            'title' => 'Check-in & Lấy số thứ tự',
+            'status' => $checkedIn
+                ? 'completed'
+                : ($isClosedWithoutExam ? 'skipped' : ($hasDepositFlow && !$depositPaid ? 'pending' : 'current')),
+            'detail' => $checkedIn
+                ? ($visit->SoThuTu !== null ? "Đã check-in • STT #{$visit->SoThuTu}" : 'Đã tiếp nhận (Nội trú / Cấp cứu)')
+                : ($isNoShow
+                    ? 'Đã quá giờ khám (không đến check-in)'
+                    : ($isCancelled ? 'Lịch khám đã hủy' : 'Mở app tại bệnh viện (tự động check-in GPS) hoặc xác nhận tại quầy')),
+        ];
+
+        $steps[] = [
+            'key' => 'vitals',
+            'title' => 'Đo sinh hiệu (Điều dưỡng)',
+            'status' => $hasVitals ? 'completed' : ($isClosedWithoutExam ? 'skipped' : ($checkedIn ? 'current' : 'pending')),
+            'detail' => $hasVitals
+                ? 'Đã ghi nhận mạch, huyết áp, nhiệt độ, BMI'
+                : ($isClosedWithoutExam ? 'Không thực hiện' : 'Vui lòng đến bàn Điều dưỡng đo sinh hiệu'),
+        ];
+
+        $steps[] = [
+            'key' => 'exam',
+            'title' => 'Khám Bác sĩ chuyên khoa',
+            'status' => $examDone ? 'completed' : ($isClosedWithoutExam ? 'skipped' : ($examInProgress ? 'current' : 'pending')),
+            'detail' => "{$roomLabel} • BS. {$visit->TenBacSi}",
+        ];
+
+        $steps[] = [
+            'key' => 'cls',
+            'title' => 'Xét nghiệm & Chẩn đoán hình ảnh',
+            'status' => $clsTotal === 0 ? 'skipped' : ($clsPending === 0 ? 'completed' : 'current'),
+            'detail' => $clsTotal === 0
+                ? 'Không có chỉ định CLS'
+                : ($clsPending === 0 ? "Đã hoàn tất {$clsTotal}/{$clsTotal} dịch vụ CLS" : "Còn {$clsPending}/{$clsTotal} dịch vụ chờ thực hiện/kết quả"),
+        ];
+
+        if ($serviceInvoices->isEmpty()) {
+            $payStatus = $isClosedWithoutExam ? 'skipped' : 'pending';
+            $payDetail = $isClosedWithoutExam
+                ? 'Không phát sinh viện phí khám do lịch đã hủy / vắng mặt'
+                : 'Chưa phát sinh viện phí cuối buổi (tiền cọc tách riêng; thanh toán khám + CLS + thuốc sau khi khám)';
+        } elseif ($allServicePaid) {
+            $payStatus = 'completed';
+            $deductTxt = ($depositPaid && $depositStatus !== 'mat_coc' && $depositAmount > 0)
+                ? " • đã khấu trừ cọc {$fmtDeposit}"
+                : '';
+            $payDetail = "Đã thanh toán đầy đủ toàn bộ viện phí ({$fmtPaidService}{$deductTxt})";
+        } else {
+            $payStatus = 'current';
+            $payDetail = "Còn {$serviceUnpaidCount} hóa đơn viện phí chưa thanh toán ({$fmtUnpaid}, đã trừ cọc nếu có). Thanh toán qua PayOS QR hoặc quầy Thu ngân";
+        }
+
+        $steps[] = [
+            'key' => 'payment',
+            'title' => 'Thanh toán toàn bộ Viện phí / BHYT',
+            'status' => $payStatus,
+            'detail' => $payDetail,
+        ];
+
+        $steps[] = [
+            'key' => 'pharmacy',
+            'title' => 'Nhận thuốc tại Nhà thuốc',
+            'status' => !$donThuoc ? 'skipped' : ($rxDispensed ? 'completed' : ($allServicePaid ? 'current' : 'pending')),
+            'detail' => !$donThuoc
+                ? 'Không có đơn thuốc'
+                : ($rxDispensed ? 'Đã nhận thuốc đầy đủ' : "Đơn thuốc #{$donThuoc->MaDonThuoc} — thanh toán xong đến Quầy Dược nhận thuốc"),
         ];
 
         $currentStep = collect($steps)->firstWhere('status', 'current');
-        $nextInstruction = $currentStep
-            ? "{$currentStep['title']}: {$currentStep['detail']}"
-            : 'Bạn đã hoàn thành toàn bộ quy trình khám hôm nay. Chúc bạn mau khỏe!';
+        if ($isNoShow) {
+            $nextInstruction = 'Lịch khám đã quá giờ (vắng mặt)' . ($depositStatus === 'mat_coc' ? " • Mất cọc {$fmtDeposit} theo chính sách." : '.');
+        } elseif ($isCancelled) {
+            $nextInstruction = 'Lịch khám đã được hủy' . ($depositStatus === 'hoan_coc' ? " • Tiền cọc {$fmtDeposit} đã được xử lý hoàn." : '.');
+        } else {
+            $nextInstruction = $currentStep
+                ? "{$currentStep['title']}: {$currentStep['detail']}"
+                : 'Bạn đã hoàn thành toàn bộ quy trình khám hôm nay. Chúc bạn mau khỏe!';
+        }
 
         return response()->json([
             'success' => true,
