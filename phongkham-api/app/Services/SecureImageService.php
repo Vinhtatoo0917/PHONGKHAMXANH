@@ -145,12 +145,19 @@ class SecureImageService
     }
 
     /**
-     * Lưu avatar SVG mặc định vào thư mục bảo mật media_vault.
+     * Lưu avatar SVG mặc định (ưu tiên đẩy lên Cloudinary CDN, fallback media_vault).
      */
     public static function storeRawSvg(string $svgContent, string $category = 'avatars', string $prefix = 'avatar'): string
     {
-        $dir = self::vaultDir($category);
         $filename = self::safeFilename($prefix, 'svg');
+        if ($svgContent !== '' && CloudinaryService::isConfigured()) {
+            $cloudUrl = CloudinaryService::uploadBytes($svgContent, $filename, $category, 'image');
+            if ($cloudUrl !== null) {
+                return $cloudUrl;
+            }
+        }
+
+        $dir = self::vaultDir($category);
         $dest = $dir . DIRECTORY_SEPARATOR . $filename;
         file_put_contents($dest, $svgContent);
         @chmod($dest, 0640);
