@@ -1,7 +1,7 @@
 {
-  "version": "1.0.44",
-  "build_number": 45,
+  "version": "1.0.45",
+  "build_number": 46,
   "force_update": false,
-  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.44/app-release.apk",
-  "release_notes": "Tích hợp thông báo đẩy hệ thống Android (FCM HTTP v1 + banner trượt, chuông & rung khi có lịch khám, gọi STT, kết quả CLS, hóa đơn, duyệt chấm công — hoạt động cả khi tắt app)."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.45/app-release.apk",
+  "release_notes": "Bật thông báo thực (FCM Push) cho 100% sự kiện bệnh viện (đặt lịch, check-in, kết quả CLS, thanh toán, nhận thuốc, gói khám, hoàn tiền, chấm công) và tích hợp báo thức nhắc uống thuốc đúng giờ hàng ngày trên Android (kèm nút Thử sau 5s)."
 }
