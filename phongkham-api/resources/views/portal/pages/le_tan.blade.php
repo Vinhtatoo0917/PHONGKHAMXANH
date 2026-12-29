@@ -1456,8 +1456,8 @@ async function submitBhytApproveModal() {
   if (den) payload.ngay_het_han = den;
 
   const r = await api(`/admin/giay-to-bhyt/${id}/duyet`, 'PATCH', payload);
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     document.getElementById('bhytApproveModal').classList.add('hidden');
     loadBhytDocs();
     init();
@@ -1494,8 +1494,8 @@ async function submitBhytDeskModal() {
   if (den) payload.ngay_het_han = den;
 
   const r = await api('/le-tan/giay-to-bhyt', 'POST', payload);
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     document.getElementById('bhytDeskModal').classList.add('hidden');
     loadBhytDocs();
     init();
@@ -1510,8 +1510,8 @@ async function reviewBhyt(id, st) {
     note = input.trim() || 'Thông tin giấy tờ chưa hợp lệ';
   }
   const r = await api(`/admin/giay-to-bhyt/${id}/duyet`, 'PATCH', { trang_thai: st, ghi_chu_duyet: note });
-  toast(r.message, r.success);
-  if (r.success) { loadBhytDocs(); init(); }
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) { loadBhytDocs(); init(); }
 }
 
 async function checkBhytCardPortal() {
@@ -1637,8 +1637,8 @@ async function lookupCheckInPortal() {
 
 async function confirmLookupCheckIn(maLk) {
   const r = await api(`/admin/lich-kham/${maLk}/check-in`, 'POST');
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     document.getElementById('qr_input').value = '';
     document.getElementById('checkinLookupBox').classList.add('hidden');
     await init();
@@ -1904,8 +1904,8 @@ async function registerBookPortal(bnId, isReissue = false) {
     payload.ly_do_cap_lai = lyDo;
   }
   const r = await api(`/le-tan/benh-nhan/${bnId}/so-kham-benh`, 'POST', payload);
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     const p = _wkPatients.find(x => x.MaBenhNhan == bnId);
     if (p && r.data) {
       p.ma_so_kham = r.data.ma_so_kham;
@@ -2053,8 +2053,8 @@ async function createWalkinPatient() {
     BHYT: document.getElementById('new_bhyt')?.value.trim() || null,
     diachi: document.getElementById('new_diachi')?.value.trim() || null,
   });
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     document.getElementById('wk_search').value = sdt;
     searchWalkinPatient();
   }
@@ -2864,8 +2864,8 @@ async function intakeEmergency() {
   if (rr) payload.nhip_tho = rr;
 
   const r = await api('/cap-cuu/tiep-nhan', 'POST', payload);
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     _lastEmergencyRecord = r.data;
     const resBox = document.getElementById('erResultBox');
     if (resBox) {
@@ -2916,8 +2916,8 @@ async function submitErIdentify() {
     nguoi_lien_he_khan: document.getElementById('er_id_contact').value.trim() || null,
     sdt_khan_cap: document.getElementById('er_id_phone').value.trim() || null,
   });
-  toast(r.message, r.success);
-  if (r.success) {
+  toast(r?.message || 'Lỗi kết nối máy chủ, vui lòng thử lại', !!r?.success);
+  if (r?.success) {
     document.getElementById('erIdentifyModal').classList.add('hidden');
     await init();
   }

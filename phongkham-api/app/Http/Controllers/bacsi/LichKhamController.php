@@ -937,7 +937,7 @@ class LichKhamController extends Controller
                 }
 
                 AuditLogger::log('create', 'phieuchidinh', $phieu->MaPhieu, null, $phieu->toArray(), $request);
-                return response()->json(['success' => true, 'message' => 'Tao phieu chi dinh thanh cong', 'data' => $phieu]);
+                return response()->json(['success' => true, 'message' => 'Tạo phiếu chỉ định cận lâm sàng thành công', 'data' => $phieu]);
             } catch (\Exception $e) {
                 DB::rollBack();
                 throw $e;
