@@ -1,7 +1,7 @@
 {
-  "version": "1.0.45",
-  "build_number": 46,
+  "version": "1.0.46",
+  "build_number": 47,
   "force_update": false,
-  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.45/app-release.apk",
-  "release_notes": "Bật thông báo thực (FCM Push) cho 100% sự kiện bệnh viện (đặt lịch, check-in, kết quả CLS, thanh toán, nhận thuốc, gói khám, hoàn tiền, chấm công) và tích hợp báo thức nhắc uống thuốc đúng giờ hàng ngày trên Android (kèm nút Thử sau 5s)."
+  "apk_url": "https://github.com/Vinhtatoo0917/PHONGKHAMXANH/releases/download/v1.0.46/app-release.apk",
+  "release_notes": "Bản phát hành hoàn thiện cho báo cáo đồ án: đồng bộ lưu trữ ảnh Cloudinary CDN (Avatar, BHYT, CĐHA, Chấm công AI), bật 100% thông báo thực FCM Push toàn viện, báo thức nhắc uống thuốc đúng giờ trên Android và cọc 10.000đ + sao kê chi tiết."
 }
