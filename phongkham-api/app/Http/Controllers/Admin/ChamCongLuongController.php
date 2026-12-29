@@ -216,6 +216,18 @@ class ChamCongLuongController extends Controller
             ]);
         }
 
+        $decodedVec = $this->decodeStoredDescriptor((string) $row->face_descriptor);
+        if (empty($decodedVec)) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'da_dang_ky' => false,
+                    'nguong_khop' => self::FACE_MATCH_THRESHOLD,
+                    'can_re_enroll' => true,
+                ],
+            ]);
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -224,7 +236,7 @@ class ChamCongLuongController extends Controller
                 'so_chieu' => (int) $row->so_chieu,
                 'dang_ky_luc' => $row->dang_ky_luc,
                 'nguong_khop' => self::FACE_MATCH_THRESHOLD,
-                'face_descriptor' => $this->decodeStoredDescriptor((string) $row->face_descriptor),
+                'face_descriptor' => $decodedVec,
             ],
         ]);
     }
@@ -246,7 +258,8 @@ class ChamCongLuongController extends Controller
         ]);
 
         $existing = DB::table('nhan_vien_khuon_mat')->where('MaTaiKhoan', $user->MaTaiKhoan)->first();
-        if ($existing) {
+        $existingValid = $existing && !empty($this->decodeStoredDescriptor((string) $existing->face_descriptor));
+        if ($existingValid) {
             return response()->json([
                 'success' => false,
                 'code' => 'FACE_ALREADY_ENROLLED',
@@ -273,15 +286,21 @@ class ChamCongLuongController extends Controller
         }
 
         $now = now();
-        DB::table('nhan_vien_khuon_mat')->insert([
-            'MaTaiKhoan' => $user->MaTaiKhoan,
+        $facePayload = [
             'anh_chuan_url' => $faceUrl,
             'face_descriptor' => Crypt::encryptString(json_encode($normalized)),
             'so_chieu' => count($normalized),
             'dang_ky_luc' => $now,
-            'created_at' => $now,
             'updated_at' => $now,
-        ]);
+        ];
+        if ($existing) {
+            DB::table('nhan_vien_khuon_mat')->where('id', $existing->id)->update($facePayload);
+        } else {
+            DB::table('nhan_vien_khuon_mat')->insert($facePayload + [
+                'MaTaiKhoan' => $user->MaTaiKhoan,
+                'created_at' => $now,
+            ]);
+        }
 
         return response()->json([
             'success' => true,
