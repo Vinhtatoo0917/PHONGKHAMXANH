@@ -114,6 +114,23 @@ class SinhHieuController extends Controller
             'di_ung' => 'nullable|string|max:1000',
             'ly_do_kham' => 'nullable|string|max:1000',
             'ghi_chu' => 'nullable|string|max:1000',
+        ], [
+            'nhiet_do.min' => 'Nhiệt độ phải từ 30 đến 45 °C.',
+            'nhiet_do.max' => 'Nhiệt độ phải từ 30 đến 45 °C.',
+            'huyet_ap_tam_thu.min' => 'Huyết áp tâm thu phải từ 40 đến 300 mmHg.',
+            'huyet_ap_tam_thu.max' => 'Huyết áp tâm thu phải từ 40 đến 300 mmHg.',
+            'huyet_ap_tam_truong.min' => 'Huyết áp tâm trương phải từ 20 đến 200 mmHg.',
+            'huyet_ap_tam_truong.max' => 'Huyết áp tâm trương phải từ 20 đến 200 mmHg.',
+            'nhip_tim.min' => 'Mạch / Nhịp tim phải từ 20 đến 250 lần/phút.',
+            'nhip_tim.max' => 'Mạch / Nhịp tim phải từ 20 đến 250 lần/phút.',
+            'nhip_tho.min' => 'Nhịp thở phải từ 5 đến 80 lần/phút.',
+            'nhip_tho.max' => 'Nhịp thở phải từ 5 đến 80 lần/phút.',
+            'spo2.min' => 'SpO2 phải từ 50 đến 100%.',
+            'spo2.max' => 'SpO2 phải từ 50 đến 100%.',
+            'can_nang.min' => 'Cân nặng phải từ 1 đến 350 kg.',
+            'can_nang.max' => 'Cân nặng phải từ 1 đến 350 kg.',
+            'chieu_cao.min' => 'Chiều cao phải từ 30 đến 250 cm.',
+            'chieu_cao.max' => 'Chiều cao phải từ 30 đến 250 cm.',
         ]);
 
         $account = $request->attributes->get('auth_account');

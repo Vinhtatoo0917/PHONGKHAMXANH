@@ -212,36 +212,36 @@
     </div>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Nhiệt độ (°C)</label>
-        <input id="sh_temp" type="number" step="0.1" oninput="updateLiveVitalsCalc()" placeholder="VD: 36.8" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Nhiệt độ (°C) <span class="text-[11px] font-normal text-slate-400">(30–45)</span></label>
+        <input id="sh_temp" type="number" min="30" max="45" step="0.1" oninput="updateLiveVitalsCalc()" placeholder="VD: 36.8 (30–45)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Mạch / Nhịp tim (lần/phút)</label>
-        <input id="sh_hr" type="number" oninput="updateLiveVitalsCalc()" placeholder="VD: 78" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Mạch / Nhịp tim <span class="text-[11px] font-normal text-slate-400">(20–250 l/p)</span></label>
+        <input id="sh_hr" type="number" min="20" max="250" oninput="updateLiveVitalsCalc()" placeholder="VD: 78 (20–250)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Nhịp thở (lần/phút)</label>
-        <input id="sh_rr" type="number" oninput="updateLiveVitalsCalc()" placeholder="VD: 18" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Nhịp thở <span class="text-[11px] font-normal text-slate-400">(5–80 l/p)</span></label>
+        <input id="sh_rr" type="number" min="5" max="80" oninput="updateLiveVitalsCalc()" placeholder="VD: 18 (5–80)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">SpO2 (%)</label>
-        <input id="sh_spo2" type="number" oninput="updateLiveVitalsCalc()" placeholder="VD: 98" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">SpO2 (%) <span class="text-[11px] font-normal text-slate-400">(50–100)</span></label>
+        <input id="sh_spo2" type="number" min="50" max="100" oninput="updateLiveVitalsCalc()" placeholder="VD: 98 (50–100)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Huyết áp tâm thu (mmHg)</label>
-        <input id="sh_sys" type="number" oninput="updateLiveVitalsCalc()" placeholder="VD: 120" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Huyết áp tâm thu <span class="text-[11px] font-normal text-slate-400">(40–300 mmHg)</span></label>
+        <input id="sh_sys" type="number" min="40" max="300" oninput="updateLiveVitalsCalc()" placeholder="VD: 120 (40–300)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Huyết áp tâm trương (mmHg)</label>
-        <input id="sh_dia" type="number" oninput="updateLiveVitalsCalc()" placeholder="VD: 80" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Huyết áp tâm trương <span class="text-[11px] font-normal text-slate-400">(20–200 mmHg)</span></label>
+        <input id="sh_dia" type="number" min="20" max="200" oninput="updateLiveVitalsCalc()" placeholder="VD: 80 (20–200)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Cân nặng (kg)</label>
-        <input id="sh_kg" type="number" step="0.1" oninput="updateLiveVitalsCalc()" placeholder="VD: 60" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Cân nặng (kg) <span class="text-[11px] font-normal text-slate-400">(1–350)</span></label>
+        <input id="sh_kg" type="number" min="1" max="350" step="0.1" oninput="updateLiveVitalsCalc()" placeholder="VD: 60 (1–350)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
       <div>
-        <label class="block font-semibold text-slate-600 mb-1">Chiều cao (cm)</label>
-        <input id="sh_cm" type="number" step="0.5" oninput="updateLiveVitalsCalc()" placeholder="VD: 168" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
+        <label class="block font-semibold text-slate-600 mb-1">Chiều cao (cm) <span class="text-[11px] font-normal text-slate-400">(30–250)</span></label>
+        <input id="sh_cm" type="number" min="30" max="250" step="0.5" oninput="updateLiveVitalsCalc()" placeholder="VD: 168 (30–250)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white">
       </div>
     </div>
   </div>
