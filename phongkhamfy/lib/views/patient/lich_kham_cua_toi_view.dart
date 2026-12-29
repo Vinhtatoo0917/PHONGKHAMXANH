@@ -189,6 +189,14 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
   bool _isUpcomingStatus(String? s) =>
       s == 'pending' || s == 'confirmed' || s == 'checked_in' || s == 'examining' || s == 'cho_ket_qua_xn';
 
+  bool _isActiveUpcoming(Map<String, dynamic> e) {
+    final st = e['TrangThai']?.toString();
+    if (!_isUpcomingStatus(st)) return false;
+    if (e['da_qua_gio'] == true) return false;
+    if (_isPastDate(e['Ngay']?.toString())) return false;
+    return true;
+  }
+
   void _showSnack(String msg, {bool isError = false, bool isSuccess = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -217,7 +225,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     final q = _searchQuery.trim().toLowerCase();
     return all.where((e) {
       final st = e['TrangThai']?.toString();
-      if (_filter == 'upcoming' && !_isUpcomingStatus(st)) return false;
+      if (_filter == 'upcoming' && !_isActiveUpcoming(e)) return false;
       if (_filter == 'completed' && st != 'completed') return false;
       if (_filter == 'cancelled' && st != 'cancelled' && st != 'rejected' && st != 'vang_mat' && st != 'no-show') return false;
 
@@ -1159,7 +1167,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
               final all = List<Map<String, dynamic>>.from(_controller.myAppointments);
               final patients = _extractDistinctPatients(all);
               final list = _filtered(all);
-              final upcomingCount = all.where((e) => _isUpcomingStatus(e['TrangThai']?.toString())).length;
+              final upcomingCount = all.where(_isActiveUpcoming).length;
               final doneCount = all.where((e) => e['TrangThai'] == 'completed').length;
               final cancelCount = all.where((e) => e['TrangThai'] == 'cancelled' || e['TrangThai'] == 'rejected' || e['TrangThai'] == 'vang_mat' || e['TrangThai'] == 'no-show').length;
 

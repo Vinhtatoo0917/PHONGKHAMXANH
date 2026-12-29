@@ -109,6 +109,38 @@ class AppointmentOverdueService
                 }
             }
 
+            // Pass 2: Đóng triệt để các lịch khám của NGÀY CŨ (Ngay < hôm nay) còn treo ở trạng thái đang xử lý
+            $stalePast = DB::table('lichkham as lk')
+                ->join('lichlamviec as llv', 'lk.MaLichLamViec', '=', 'llv.MaLichLamViec')
+                ->whereNull('lk.deleted_at')
+                ->whereDate('llv.Ngay', '<', $today)
+                ->whereIn('lk.TrangThai', ['pending', 'confirmed', 'checked_in', 'examining', 'cho_ket_qua_xn'])
+                ->select('lk.MaLichKham', 'lk.TrangThai', 'lk.ThoiDiemCheckIn', 'llv.Ngay')
+                ->limit(200)
+                ->get();
+
+            if ($stalePast->isNotEmpty()) {
+                $staleIds = $stalePast->pluck('MaLichKham')->all();
+                $hasConclusion = DB::table('ketluankham')
+                    ->whereIn('MaLichKham', $staleIds)
+                    ->whereNull('deleted_at')
+                    ->pluck('MaLichKham')
+                    ->flip();
+
+                foreach ($stalePast as $sp) {
+                    $wasExamined = isset($hasConclusion[$sp->MaLichKham])
+                        || in_array($sp->TrangThai, ['examining', 'cho_ket_qua_xn'], true);
+                    $newStatus = $wasExamined ? 'completed' : 'no-show';
+                    $affectedPast = DB::table('lichkham')
+                        ->where('MaLichKham', $sp->MaLichKham)
+                        ->whereIn('TrangThai', ['pending', 'confirmed', 'checked_in', 'examining', 'cho_ket_qua_xn'])
+                        ->update(['TrangThai' => $newStatus]);
+                    if ($affectedPast > 0) {
+                        $updatedCount++;
+                    }
+                }
+            }
+
             return $updatedCount;
         } catch (\Throwable $e) {
             Log::warning('AppointmentOverdueService::syncIfDue error', ['error' => $e->getMessage()]);

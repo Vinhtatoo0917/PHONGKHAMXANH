@@ -891,6 +891,7 @@ class LichKhamController extends Controller
     public function getMyAppointments(Request $request)
     {
         try {
+            \App\Services\AppointmentOverdueService::syncIfDue();
             $account = $this->currentAccount($request);
             $bnIds = [];
             if ($account) {
