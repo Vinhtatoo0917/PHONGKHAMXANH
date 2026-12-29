@@ -80,14 +80,21 @@ class SecureImageService
         $mime = self::detectMime($realPath);
 
         if ($allowPdf && $mime === 'application/pdf') {
-            $dir = self::vaultDir($category);
             $filename = self::safeFilename($prefix, 'pdf');
+            $pdfBytes = @file_get_contents($realPath);
+            if ($pdfBytes !== false && $pdfBytes !== '' && CloudinaryService::isConfigured()) {
+                $cloudUrl = CloudinaryService::uploadBytes($pdfBytes, $filename, $category, 'raw');
+                if ($cloudUrl !== null) {
+                    return $cloudUrl;
+                }
+            }
+
+            $dir = self::vaultDir($category);
             $dest = $dir . DIRECTORY_SEPARATOR . $filename;
             if (!copy($realPath, $dest)) {
                 throw new RuntimeException('Không thể lưu tệp PDF.');
             }
             @chmod($dest, 0640);
-            $pdfBytes = @file_get_contents($dest);
             if ($pdfBytes !== false && $pdfBytes !== '') {
                 self::persistBlob($category, $filename, 'application/pdf', $pdfBytes);
             }
@@ -347,6 +354,13 @@ class SecureImageService
 
             $savedBytes = @file_get_contents($dest);
             if ($savedBytes !== false && $savedBytes !== '') {
+                if (CloudinaryService::isConfigured()) {
+                    $cloudUrl = CloudinaryService::uploadBytes($savedBytes, $filename, $category, 'image');
+                    if ($cloudUrl !== null) {
+                        @unlink($dest);
+                        return $cloudUrl;
+                    }
+                }
                 self::persistBlob($category, $filename, $outMime, $savedBytes);
             }
 

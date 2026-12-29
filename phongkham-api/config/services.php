@@ -62,4 +62,11 @@ return [
         'web_api_key' => env('FIREBASE_WEB_API_KEY', 'AIzaSyDbIBJbjcPraIqC-qgrtGDmAizCNRFFO9s'),
     ],
 
+    'cloudinary' => [
+        'cloud_name' => env('CLOUDINARY_CLOUD_NAME', ''),
+        'api_key' => env('CLOUDINARY_API_KEY', ''),
+        'api_secret' => env('CLOUDINARY_API_SECRET', ''),
+        'folder' => env('CLOUDINARY_FOLDER', 'medicore'),
+    ],
+
 ];
