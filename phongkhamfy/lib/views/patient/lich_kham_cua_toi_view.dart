@@ -193,7 +193,7 @@ class _LichKhamCuaToiViewState extends State<LichKhamCuaToiView> {
     final st = e['TrangThai']?.toString();
     if (!_isUpcomingStatus(st)) return false;
     if (e['da_qua_gio'] == true) return false;
-    if (_isPastDate(e['Ngay']?.toString())) return false;
+    if (_isPastAppointmentDate(e['Ngay'])) return false;
     return true;
   }
 
