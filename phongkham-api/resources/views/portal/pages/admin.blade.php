@@ -345,7 +345,7 @@
         <input type="date" id="hr_att_date" onchange="loadHrData()" class="hidden px-3 py-1.5 rounded-xl border bg-white">
         <button onclick="loadHrData()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold">Tải lại</button>
         <button onclick="exportHrAttendanceCsv()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold">Xuất Excel (CSV)</button>
-        <button onclick="adminApproveAllAtt()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Duyệt tất cả</button>
+        <span class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-600 font-semibold">Chỉ tra cứu &amp; lọc • Trưởng khoa duyệt công</span>
       </div>
     </div>
 
@@ -2385,8 +2385,6 @@ function renderHrAttList() {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          ${ap !== 'da_duyet' && !chiefOnly ? `<button type="button" onclick="adminApproveOneAtt(${r.id}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px]">Duyệt công</button>` : ''}
-          ${ap !== 'tu_choi' && !chiefOnly ? `<button type="button" onclick="adminApproveOneAtt(${r.id}, 'tu_choi')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px]">Từ chối</button>` : ''}
           ${hasAnyPhoto ? `<button type="button" onclick="window.openAttPhotoModalByKey('_adminAttRows', ${idx})" class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">Xem ảnh đối chiếu</button>` : ''}
         </div>
       </div>`;

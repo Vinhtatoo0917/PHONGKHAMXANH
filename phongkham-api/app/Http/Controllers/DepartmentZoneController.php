@@ -617,13 +617,6 @@ class DepartmentZoneController extends Controller
             return response()->json(['success' => false, 'message' => 'Không tìm thấy bản ghi chấm công'], 404);
         }
 
-        if ((int) $row->MaTaiKhoan === (int) $account->MaTaiKhoan) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Trưởng khoa không thể tự duyệt chấm công của chính mình (do Admin duyệt).',
-            ], 403);
-        }
-
         $deptStaffIds = DB::table('bacsi')->where('MaKhoa', $doc->MaKhoa)->pluck('MaTaiKhoan')->all();
         $deptNurseIds = DB::table('taikhoan as tk')
             ->leftJoin('khu_dieu_tri as kz', 'tk.MaKhu', '=', 'kz.id')
@@ -676,10 +669,7 @@ class DepartmentZoneController extends Controller
             ->pluck('tk.MaTaiKhoan')
             ->all();
         $dutyAccountIds = DB::table('phan_cong_truc')->where('MaKhoa', $doc->MaKhoa)->whereDate('ngay', $ngay)->pluck('MaTaiKhoan')->all();
-        $allIds = array_values(array_filter(
-            array_unique(array_merge($staffAccountIds, $nurseAccountIds, $dutyAccountIds)),
-            fn ($accId) => (int) $accId !== (int) $account->MaTaiKhoan
-        ));
+        $allIds = array_values(array_unique(array_merge($staffAccountIds, $nurseAccountIds, $dutyAccountIds)));
 
         $count = empty($allIds) ? 0 : DB::table('cham_cong_nhan_vien')
             ->whereIn('MaTaiKhoan', $allIds)

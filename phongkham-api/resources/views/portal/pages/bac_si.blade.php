@@ -6583,10 +6583,8 @@ function renderChiefAttendance() {
 
         <div class="lg:col-span-2 flex flex-wrap items-center justify-end gap-1.5">
           ${hasAnyPhoto ? `<button type="button" onclick="window.openAttPhotoModalByKey('_chiefAttFilteredRows', ${idx})" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">Xem ảnh</button>` : ''}
-          ${Number(a.MaTaiKhoan) === Number((() => { try { return JSON.parse(localStorage.getItem('medicore_user') || '{}')?.MaTaiKhoan || 0; } catch(_) { return 0; } })())
-            ? `<span class="px-2.5 py-1 rounded-lg bg-sky-50 text-[#0F4C81] border border-sky-200 font-semibold text-[11px]">${appSt === 'da_duyet' ? '✓ Admin đã duyệt' : 'Chờ Admin duyệt'}</span>`
-            : `${appSt !== 'da_duyet' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Duyệt</button>` : ''}
-               ${appSt !== 'tu_choi' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'tu_choi')" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs">Từ chối</button>` : ''}`}
+          ${appSt !== 'da_duyet' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'da_duyet')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs">Duyệt</button>` : ''}
+          ${appSt !== 'tu_choi' ? `<button type="button" onclick="chiefApproveAtt(${Number(a.id)}, 'tu_choi')" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs">Từ chối</button>` : ''}
         </div>
       </div>`;
   }).join('');
